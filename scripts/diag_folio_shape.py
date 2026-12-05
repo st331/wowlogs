@@ -150,6 +150,9 @@ def main():
         print(f"   by ability: {len(ab)} rows; keys of a row {sorted(ab[0]) if ab else None}")
         for e in ab:
             print(f"     {short({k: v for k, v in e.items() if k not in ('subentries', 'targets', 'sources')}, 300)}")
+            # the parts the composite ability is made of: which rune each share of the damage was
+            subs = e.get("subentries") or []
+            print(f"     its {len(subs)} subentries: " + short([{k: x.get(k) for k in ('name', 'guid', 'total', 'hitCount', 'tickCount')} for x in subs if isinstance(x, dict)], 1500))
         ev = ((r.get("ev") or {}).get("data") or [])
         bysrc = {}
         for e in ev:
@@ -157,6 +160,32 @@ def main():
         print(f"   buff applications: {len(ev)} rows, next page {(r.get('ev') or {}).get('nextPageTimestamp')}; runes by SOURCE:")
         for sid, ab2 in sorted(bysrc.items(), key=lambda kv: str(kv[0])):
             print(f"     source {sid} {roster.get(sid, '?')}: {sorted(ab2)}")
+        # part 3: the damage EVENTS filtered to the same ids, on their own so the cost is theirs. The table above
+        # matched on the part ids, so the events carry them: grouped by source and ability this says which damage
+        # rune each player runs (Unleashed Fire, Orbs, Lingering, Echoes, Critical Mass), if the row count allows.
+        q3 = ('{ reportData { r: report(code: "' + codef + '") { '
+              f'dev: events({ff}, dataType: DamageDone, limit: 10000, filterExpression: "{dexpr}") {{ data nextPageTimestamp }} '
+              '} } }')
+        try:
+            d3 = client.query(q3, est_cost=4.0)
+        except Exception as e:
+            print(f"   damage events: REFUSED {type(e).__name__}: {str(e)[:300]}")
+            continue
+        spent3 = (d3.get("rateLimitData") or {}).get("pointsSpentThisHour")
+        dev = (((d3.get("reportData") or {}).get("r") or {}).get("dev")) or {}
+        rows3 = dev.get("data") or []
+        print(f"   damage events: {len(rows3)} rows, next page {dev.get('nextPageTimestamp')}"
+              + (f", +{spent3 - last:.2f} points" if last is not None and spent3 is not None else "")
+              + f"; keys of a row {sorted(rows3[0]) if rows3 else None}")
+        last = spent3 if spent3 is not None else last
+        per = {}
+        for e in rows3:
+            k = (e.get("sourceID"), e.get("abilityGameID"))
+            c = per.setdefault(k, [0, 0])
+            c[0] += 1
+            c[1] += int(e.get("amount") or 0)
+        for (sid, ab3), (n3, amt) in sorted(per.items(), key=lambda kv: (str(kv[0][0]), str(kv[0][1]))):
+            print(f"     source {sid} {roster.get(sid, '?')}: ability {ab3}: {n3} events, {amt:,} damage")
 
 
 if __name__ == "__main__":
