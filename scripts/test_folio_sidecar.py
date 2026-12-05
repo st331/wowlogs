@@ -78,6 +78,30 @@ with tempfile.TemporaryDirectory() as tmp:
             bad.write_text(text)
         check(bsd.load_folio_runes(bad) == [], f"load_folio_runes: {label} -> no table")
 
+# the table itself, once, as a literal: which logged id means which rune (the four stat auras' names are the logs' own:
+# 1287772 "Rune of Critical Power", 1287774 "Rune of Burning Haste", 1287771 "Rune of Masterful Cunning", 1287770 "Rune of
+# the Versatile Warrior"). A swap of two names, or an id moved to another rune, fails here and nowhere else.
+PINNED = [
+    ("core", "Core", "none seen", False, [
+        ("Unleashed Fire", 1279599, "inv_summerfest_firespirit", {"d": [1286970], "h": [1263002]}),
+        ("Void-Touched Orbs", 1279596, "inv_12_dh_void_ability_soulfragments", {"d": [1286716], "h": [1286721], "a": [1287425]})]),
+    ("def", "Defensive", "none seen", False, [
+        ("Self-Mending", 1279603, "spell_shadow_felmending", {"h": [1287908]}),
+        ("Void-Tainted Shell", 1279604, "ability_rhyolith_magmaflow_wave", {"a": [1287955]}),
+        ("Lynxlike Reflexes", 1279605, "inv_babyarathilynx_gold", {"a": [1287978]})]),
+    ("stat", "Stat", "none seen", False, [
+        ("Critical Power", 1279609, "spell_mage_overpowered", {"a": [1287772]}),
+        ("Burning Haste", 1279610, "spell_fire_burningspeed", {"a": [1287774]}),
+        ("Masterful Cunning", 1279612, "ability_hunter_fervor", {"a": [1287771]}),
+        ("Versatile Warrior", 1279613, "ability_warrior_stalwartprotector", {"a": [1287770]})]),
+    ("amp", "Amplifier", "Overload, Residual Energy or none", True, [
+        ("Echoes", 1279616, "spell_rogue_shadow_reflection", {"d": [1303048], "c": [1289063], "h": [1303071]})]),
+    ("mass", "Critical Mass", "none seen", False, [
+        ("Critical Mass", 1324904, "inv_12_dualityphoenix_lightvoid_explosion", {"d": [1325140, 1325431], "h": [1325540, 1325432]})]),
+]
+check([(nd["key"], nd["name"], nd["rest"], bool(nd.get("rest_leads")), [(r["name"], r["spell"], r["icon"], r["seen"]) for r in nd["runes"]])
+       for nd in nodes] == PINNED, "the rune table: every node's name and residual, every rune's name, trait spell, icon and ids, as pinned")
+
 # --- 2. one record -> one row ---------------------------------------------------------------------
 FIRE = {"a": {"1287772": 60, "1287955": 25}, "d": {"1286970": [70, 400000, 0], "1325140": [200, 5000000, 9]}, "t": 6000000}
 ORBS = {"a": {"1287425": 140, "1287770": 66}, "d": {"1286716": [150, 800000, 0]}, "h": {"1287908": [12, 90000]}, "t": 1200000}
@@ -89,6 +113,19 @@ check(bsd.folio_row(ORBS, nodes) == (3, [2, 1, 4, 0, 0], 1200000, 0), "row: Orbs
 check(bsd.folio_row(HEALER, nodes) == (3, [1, 3, 3, 0, 0], 0, 0), "row: a healer's core rune by its heal alone; a table total of 0 is known")
 check(bsd.folio_row(ECHO, nodes) == (3, [1, 0, 2, 1, 0], 10, 0), "row: Echoes by damage and curse; no defensive rune seen is code 0")
 check(bsd.folio_row({"a": {}, "d": {}, "t": 0}, nodes) == (3, [0, 0, 0, 0, 0], 0, 0), "row: asked and saw nothing is known, every node 0")
+for label, rec, want in (("the Orbs' heal alone", {"a": {}, "d": {}, "h": {"1286721": [3, 9]}}, [2, 0, 0, 0, 0]),
+                         ("Critical Mass by the damage of its Orbs form", {"a": {}, "d": {"1325431": [4, 9, 0]}}, [0, 0, 0, 0, 1]),
+                         ("Critical Mass by the heal of its Fire form", {"a": {}, "d": {}, "h": {"1325540": [4, 9]}}, [0, 0, 0, 0, 1]),
+                         ("Critical Mass by the heal of its Orbs form", {"a": {}, "d": {}, "h": {"1325432": [4, 9]}}, [0, 0, 0, 0, 1]),
+                         ("Echoes by its heal alone", {"a": {}, "d": {}, "h": {"1303071": [2, 9]}}, [0, 0, 0, 1, 0]),
+                         ("Echoes by its curse alone", {"a": {}, "d": {}, "c": {"1289063": 2}}, [0, 0, 0, 1, 0]),
+                         ("Lynxlike Reflexes", {"a": {"1287978": 1}, "d": {}}, [0, 3, 0, 0, 0]),
+                         ("Masterful Cunning", {"a": {"1287771": 1}, "d": {}}, [0, 0, 3, 0, 0]),
+                         ("Burning Haste", {"a": {"1287774": 1}, "d": {}}, [0, 0, 2, 0, 0])):
+    check(bsd.folio_row(rec, nodes)[1] == want, f"row: {label} -> {want}")
+asked_ids = {str(i) for i in folio.AURAS + folio.DAMAGE + folio.HEALS + folio.CURSES}
+check(all(any(bsd.folio_row({"a": {i: 1}, "d": {i: [1, 1, 0]}, "h": {i: [1, 1]}, "c": {i: 1}}, nodes)[1]) for i in asked_ids),
+      f"row: every one of the {len(asked_ids)} ids the request asks for lights a rune")
 check(bsd.folio_row({"t": 77}, nodes) == (2, [0, 0, 0, 0, 0], 77, 0), "row: the table alone -> damage known, runes not")
 check(bsd.folio_row(dict(FIRE, x=1), nodes) == (6, [0, 0, 0, 0, 0], 6000000, 0), "row: a cut page is NOT known and carries no codes; its table still counts")
 check(bsd.folio_row({k: v for k, v in FIRE.items() if k != "t"}, nodes) == (1, [1, 2, 1, 0, 1], None, 0), "row: events without the table -> runes known, damage not")
@@ -280,7 +317,7 @@ node_bin = shutil.which("node")
 if "function decodeFolioSidecar(" not in PAGE:
     check(False, "the page has a decodeFolioSidecar")
 elif not node_bin:
-    print("skip the page's decoder: node is not installed")
+    print("SKIP the page's decoder, row model, slice and scope line: node is not installed (exit status 3 when nothing else failed)")
 else:
     bsd._HEALTH.clear()
     df = frame([3, 7, 0, 5, 2, 6, 1, 4])
@@ -291,7 +328,8 @@ else:
           + "const C=decodeFolioSidecar(j);\n"
           + "if(!C){console.log(JSON.stringify({ok:false,warned}));}\n"
           + "else{const rows=[];for(let i=0;i<N;i++)rows.push([C.fl[i],C.nodes.map(nd=>nd.col[i]),C.bp[i]]);\n"
-          + "console.log(JSON.stringify({ok:true,rows,names:C.nodes.map(nd=>nd.n),keys:C.nodes.map(nd=>nd.k),rl:C.nodes.map(nd=>nd.rl),warned}));}\n")
+          + "console.log(JSON.stringify({ok:true,rows,names:C.nodes.map(nd=>nd.n),keys:C.nodes.map(nd=>nd.k),rl:C.nodes.map(nd=>nd.rl),warned,"
+          + "rest:C.nodes.map(nd=>nd.rest),runes:C.nodes.map(nd=>nd.r.map(r=>[r.n,r.s,r.ic]))}));}\n")
 
     def run_js(doc_s, n, built=""):
         r = subprocess.run([node_bin, "-e", js, str(n), built], input=doc_s, capture_output=True, text=True, timeout=60)
@@ -304,6 +342,9 @@ else:
     check(res.get("ok") and res["rows"] == want and res["keys"] == ["core", "def", "stat", "amp", "mass"],
           "page decoder: every row's flags, codes and share exactly as the builder wrote them" + ("" if res.get("ok") else f" {res}"))
     check(res.get("ok") and res["rl"] == [0, 0, 0, 1, 0], "page decoder: the amplifier's residual, and only it, is a choice of its own")
+    check(res.get("ok") and res["names"] == [n[1] for n in PINNED] and res["rest"] == [n[2] for n in PINNED]
+          and res["runes"] == [[[r[0], r[1], r[2]] for r in n[4]] for n in PINNED],
+          "page decoder: each node's name and residual wording, each rune's name, trait spell and icon, as the table has them")
     check(run_js(out, 9).get("ok") is False, "page decoder: a document whose n is not the payload's is refused")
     for label, nv in (("a string", "8"), ("a fraction past it", 8.5), ("wrapped past 2^32", 8 + 2 ** 32)):
         jn = json.loads(out)
@@ -370,11 +411,15 @@ if node_bin and "function csFolioModel(" in PAGE:
         alts = sorted(([nd["r"][v - 1]["n"], cnt[v], 100 * cnt[v] / len(idx)] for v in range(1, k + 1) if v != wv), key=lambda a: -a[1])
         if wv and cnt[0]:
             alts.append([None, cnt[0], 100 * cnt[0] / len(idx)])
-        ref.append({"k": nd["k"], "rune": nd["r"][wv - 1]["n"] if wv else nd["rest"], "n": cnt[wv], "share": 100 * cnt[wv] / len(idx), "alts": alts})
+        ref.append({"k": nd["k"], "rune": nd["r"][wv - 1]["n"] if wv else nd["rest"], "win": nd["r"][wv - 1]["n"] if wv else None,
+                    "n": cnt[wv], "share": 100 * cnt[wv] / len(idx), "alts": alts})
     same = "m" in got and len(got["m"]) == len(ref) and all(
-        g["k"] == w["k"] and g["rune"] == w["rune"] and g["n"] == w["n"] and abs(g["share"] - w["share"]) < 1e-9
+        g["k"] == w["k"] and g["rune"] == w["rune"] and g["win"] == w["win"] and g["n"] == w["n"] and abs(g["share"] - w["share"]) < 1e-9
         and [a[:2] for a in g["alts"]] == [a[:2] for a in w["alts"]] for g, w in zip(got["m"], ref))
-    check(same, "page model: per node the row's rune, its n and share, the others by n, the residual last" + ("" if same else f" {str(got)[:300]}"))
+    check(same, "page model: per node the row's rune (the name it sorts by AND the rune it draws), its n and share, the others by n, the residual last"
+          + ("" if same else f" {str(got)[:300]}"))
+    check(same and got["m"][1]["win"] not in (None, mnodes[1]["r"][0]["n"]),
+          "page model: the fixture's stat row is led by a rune that is not the node's first, so a pane drawing the first would differ")
     check(same and all(g["n"] + sum(a[1] for a in g["alts"]) == len(idx) for g in got["m"]),
           "page model: a node's named counts and its residual add up to the Folio-known count")
     m = {g["k"]: g for g in got.get("m", [])} if same else {}
@@ -400,7 +445,7 @@ if node_bin and "function csFolioModel(" in PAGE:
           "page model: no known row -> the residual at zero, no NaN")
 
     # --- 7. the window's slice and the section's scope line, under node ---------------------------------
-    FL = [3, 1, 2, 0, 7, 5, 3, 3, 1, 2]                # bit0 known, bit1 share known, bit2 cut
+    FL = [3, 1, 2, 0, 6, 4, 3, 3, 1, 2]                # bit0 known, bit1 share known, bit2 cut (a cut page is never known)
     BP = [100, 50, 900, 0, 300, 65535, 65535, 20, 65535, 40]
     WIN = [0, 1, 2, 3, 4, 5, 6, 7, 9]
     jss = (extract_js("csFolioSlice") + "\n" + extract_js("csFolioHead") + "\n" + extract_js("qp") + "\n" + extract_js("fmtInt") + "\n"
@@ -411,16 +456,17 @@ if node_bin and "function csFolioModel(" in PAGE:
            "none:csFolioHead(2,5,[],true),e:csFolioSlice([],Uint8Array.from(inp.fl),Uint16Array.from(inp.bp))}));\n")
     r = subprocess.run([node_bin, "-e", jss], input=json.dumps({"win": WIN, "fl": FL, "bp": BP}), capture_output=True, text=True, timeout=60)
     gs = json.loads(r.stdout) if r.returncode == 0 else {"crash": r.stderr[-300:]}
-    check(gs.get("idx") == [0, 1, 4, 5, 6, 7] and gs.get("bps") == [100, 300, 20],
-          "page slice: the Folio-known rows of the window; a damage share only from a known row whose table gave one" + ("" if "idx" in gs else f" {gs}"))
-    check(gs.get("head") == "n=6 Folio-known of 9 in window \u00b7 Folio 1.00% of damage, median (n=3)",
+    check(gs.get("idx") == [0, 1, 6, 7] and gs.get("bps") == [100, 20],
+          "page slice: the Folio-known rows of the window, a cut page or the table alone left out; a damage share only from a known row whose table gave one"
+          + ("" if "idx" in gs else f" {gs}"))
+    check(gs.get("head") == "n=4 Folio-known of 9 in window \u00b7 Folio 0.60% of damage, median (n=2)",
           f"page head: known of window, the median of the shares in percent, its n when it is smaller ({gs.get('head')})")
     check(gs.get("all") == "n=3 Folio-known of 1,234 in window \u00b7 Folio 0.20% of damage, median",
           f"page head: no n beside the median when every known row has a share ({gs.get('all')})")
-    check(gs.get("plain") == "n=6 Folio-known of 9 in window" and gs.get("none") == "n=2 Folio-known of 5 in window" and gs.get("e") == {"idx": [], "bps": []},
+    check(gs.get("plain") == "n=4 Folio-known of 9 in window" and gs.get("none") == "n=2 Folio-known of 5 in window" and gs.get("e") == {"idx": [], "bps": []},
           "page head: no damage clause for a healer or without a share; an empty window slices to nothing")
 elif node_bin:
     check(False, "the page has a csFolioModel")
 
-print(f"\n{'ALL OK' if not fails else f'{fails} FAILED'}")
-sys.exit(1 if fails else 0)
+print(f"\n{'ALL OK' if not fails else f'{fails} FAILED'}" + ("" if node_bin or fails else " (the page's half was SKIPPED: no node)"))
+sys.exit(1 if fails else (0 if node_bin else 3))

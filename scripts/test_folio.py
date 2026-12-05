@@ -267,6 +267,13 @@ class _Sess:
             return _Resp(400)
         if step == "junk":
             return _Resp(200, junk=True)
+        if step == "401":
+            return _Resp(401)
+        if step == "gone":           # one report deleted: the error's path ends at its alias, the data holds a null there
+            return _Resp(200, {"errors": [{"message": "This report does not exist.", "path": ["reportData", "a0"]},
+                                          {"message": "Internal server error", "path": ["reportData", "a1", "folio"]}],
+                               "data": {"reportData": {"a0": None, "a1": {"table": {"data": {}}, "folio": None}},
+                                        "rateLimitData": {"limitPerHour": 18000, "pointsSpentThisHour": 100, "pointsResetIn": 1800}}})
         if step == "gql":            # HTTP 200, the whole query refused: errors and no data
             return _Resp(200, {"errors": [{"message": "Internal server error"}], "data": None})
         return _Resp(200, {"data": {"reportData": {"a0": {"table": {"data": {}}}},
@@ -310,7 +317,7 @@ def fetch_through(script, marked, batch=None, keep_hot=False):
             _b, rep_, _e, _s = fd._fetch_batch(batch if batch is not None else [dict(plain, _folio=marked)])
     finally:
         fd._worker_client = real_client
-    fetch_through.last = (c.session, env)
+    fetch_through.last = (c.session, env, _e)
     return rep_, c.session.calls
 
 
@@ -337,6 +344,20 @@ check(rep_ is None and calls == 4 and fd.FOLIO_RUN["hot"] == 0,
 rep_, calls = fetch_through(["gql"], marked=True)
 check(rep_ is None and calls == 1 and fd.FOLIO_RUN["hot"] == 1 and fetch_through.last[1].inflight_after == 0.0,
       "transport: a marked request refused whole is counted by the workers and leaves no reservation behind")
+# what _fetch_batch hands the stage when single aliases fail: the stage's FAILED rule reads `top` off it
+rep_, calls = fetch_through(["gone"], marked=True, batch=[dict(plain, _folio=True), dict(plain, code="SecondOfBatch001", _folio=True)])
+em = fetch_through.last[2]
+check(rep_ is not None and rep_.get("a0") is None and isinstance(em, fd.AliasErrors) and em.get("a0", "").startswith("This report does not exist")
+      and em.top == {"a0"} and em.get("a1") == "Internal server error",
+      "fetch: the error map the stage gets says which error sits on a report itself and which on a sub-query under it")
+# an expired or refused token is not the Folio's: a marked request meeting a 401 ends the run as an unmarked one does
+for marked_ in (True, False):
+    try:
+        fetch_through(["401", "ok"], marked=marked_)
+        ended = False
+    except SystemExit as e:
+        ended = "auth failure" in str(e)
+    check(ended and fd.FOLIO_RUN["hot"] == 0, f"transport: a 401 on {'a marked' if marked_ else 'an unmarked'} request is an auth failure, not a lost Folio request")
 rep_, calls = fetch_through(["net"], marked=True)
 check(rep_ is None and fetch_through.last[1].inflight_after == 0.0,
       "transport: a marked request that gives up leaves no reservation behind")
@@ -371,14 +392,14 @@ check(c0.session.calls == 4 and "rateLimitData" in d0,
 # what a batch actually sends and reserves: the request text is batch_query's, the reservation batch_est_cost's
 mixed3 = [dict(plain, _folio=True), dict(bundled, _folio=True), dict(lean, _folio=False)]
 rep_, calls = fetch_through(["ok"], marked=True, batch=mixed3)
-sess, env = fetch_through.last
+sess, env = fetch_through.last[:2]
 check(sess.sent.startswith(fd.batch_query(mixed3).rstrip()[:-1]) and sess.sent.count("folio: events(") == 2
       and sess.sent.count("folioDmg: table(") == 2 and "rateLimitData" in sess.sent,
       "fetch: the text that leaves the process is batch_query's, with the two sub-queries for each marked run")
 check(env.reserved == [fd.batch_est_cost(mixed3)] and env.reserved[0] == 2.6 + 7.5 + 3.0 + 2 * 3.5,
       "fetch: the governor is asked for batch_est_cost of the batch, the Folio's share included")
 rep_, calls = fetch_through(["ok"], marked=False, batch=[dict(plain), dict(bundled)])
-sess, env = fetch_through.last
+sess, env = fetch_through.last[:2]
 check("folio" not in sess.sent and env.reserved == [2.6 + 7.5], "fetch: an unmarked batch sends and reserves what it always did")
 rr = fd._fetch_batch.__code__.co_names
 errs_ = fd.alias_error_map([{"message": "x", "path": ["reportData", "a0"]}])
@@ -867,6 +888,17 @@ with tempfile.TemporaryDirectory() as tmp:
               and h["folio.paused"] == "1" and h["folio.asked"] == "0" and h["folio.held"] == "0"
               and done.get("PausedRunCode006:8") == "OK" and done.get("StopRunCode00009:8") == "OK",
               "stage: FOLIO=off asks no run for it and says so")
+        # (z3) a stop signal: nothing more is submitted, marked or not (the last case: it leaves 72 runs unfetched)
+        def stop_at_first(batch):
+            fd.STOP = True
+            return fake_fetch(batch)
+        fd._fetch_batch = stop_at_first
+        try:
+            h, gear, done = stage(tp, [f"StopSig{i:09d}" for i in range(80)], spent=100)
+        finally:
+            fd._fetch_batch, fd.STOP = fake_fetch, False
+        check(len(sent) == 8 and sum(1 for c in done if c.startswith("StopSig")) == 8,
+              f"stage: after a stop signal the batch that is out is journaled and no other is sent ({len(sent)} runs sent of 80)")
     finally:
         folio.PAUSE_FILE = psaved
         for k, v in saved.items():

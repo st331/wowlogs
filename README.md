@@ -418,11 +418,12 @@ Summary (2.8 together, 9.0 with the six-table bundle; `scripts/diag_folio_batch.
   ceiling with it, each priced at what the governor reserves for a bundled run with the Folio
   (11 points) while the bundle is on, so a backlog hour marks nothing; first round only, a
   retry is asked as before, and a run fetched again for its gear is not asked for its Folio
-  again; a marked request gets one try, and on a network error, a timeout, a 4xx, a 5xx or a
-  reply that is not JSON it comes back to be asked plain in the retry round; marked batches go
-  out one at a time until one has come back with the Folio's events; when two marked batches
-  in a row bring none of the events, or eight marked runs have been answered and under half
-  brought them, the stage stops asking, the batches not yet sent go out plain, it prints a
+  again; a marked request gets one try, and on a network error, a timeout, a 4xx, a 5xx, a
+  reply that is not JSON or a query GraphQL refuses whole it comes back to be asked plain in
+  the retry round; marked batches go out one at a time until one has come back with the
+  Folio's events; when two marked batches in a row bring none of the events, or eight marked
+  runs have been answered and under half brought them (a deleted or private report is in
+  neither count), the stage stops asking, the batches not yet sent go out plain, it prints a
   workflow warning and writes `fetch.folio.tripped=1`, and the next hour tries again; a marked
   run is not marked FAILED on that answer unless the error is on the report itself; the parser
   cannot raise into the caller.
@@ -546,9 +547,12 @@ for t in scripts/test_*.py; do python3 "$t" >/dev/null; case $? in 0) echo "ok  
 (the quota gate), `test_exec_wiring.py` (the request, the caller's path, export and seed),
 `test_folio.py` (the Omnium Folio's request, parser and switches, and the real summary stage
 driven with a faked fetch and the real client driven with scripted replies: what it marks and
-reserves, the probe, the ways it stops asking, the retry that asks plain), `test_folio_sidecar.py` (the rune table against the request, the builder's
-sidecar row for row, and the page's decoder and row model cut out of `site/index.html` and
-executed under node),
+reserves, the probe, the ways it stops asking, the retry that asks plain, one journal handed to the builder directly and through the export),
+`test_folio_sidecar.py` (the rune table pinned and held against the request, the builder's
+sidecar row for row, and the page's decoder, window slice, row model and scope line cut out of
+`site/index.html` and executed under node), `test_folio_build.py` (the real `build()` twice
+in a temporary copy on the export: the sidecar beside the payload it belongs to, row-aligned,
+taken by the page's decoder; and a sidecar that raises costing itself, never the build),
 `test_build_baselines.py` (cells, tiers, shards, the round trip), `test_backfill.py` (the
 backfill switch and mode), `test_cadence.py` (the cadence file, the cap every client
 resolves, the Chain step's decision, the cron and the watchdog threshold pinned to the file),
@@ -588,4 +592,12 @@ the three panes fit with no horizontal scroll, no spec shows more than two hero 
 the talents document hides from it, and **export** on the lit build puts on the clipboard exactly
 the string `builds.json.gz` holds for that build (and, with the clipboard refused, shows it
 selected). Run it after any change to the tree panes, the build chips or `talents_doc`.
+
+`node scripts/check_folio_page.js <site URL>` opens the Folio tab of every spec on the ladder
+under each role at 1920x1080 and holds what it prints against `folio.json.gz`, which it
+fetches and decodes itself: the tab's count, the scope line and its median, every rune's share
+and n, which rune heads a node's row, the expander, the sort of each column, the wowhead link
+on the icon alone, the icons. Exit status 3 when the site has no sidecar (the page must then
+show no Folio tab). Run it after any change to the Folio pane, `folio_sidecar` or the rune
+table.
 
