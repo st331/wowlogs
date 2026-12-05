@@ -6,7 +6,9 @@ class talents: trait tree 1186, seven nodes, one rank each. Warcraft Logs does n
 build. The Summary table's combatantInfo has gear, talents and stats; the custom power sets are empty and the
 talent tree is the class tree alone (scripts/diag_folio.py). A rune is in a report only through what it does
 during the fight (scripts/diag_folio_shape.py, diag_folio_cost.py, diag_folio_one.py, diag_folio_batch.py, all
-run 2026-12-05). Every id below has been seen in a log, Echoes and the three heals in diag_folio_batch's run:
+run 2026-12-05). Every id below has been seen in a log (Echoes and the core runes' heals in diag_folio_batch's
+runs), but for two that the game's tables list and no sampled key showed: Echoes' heal 1303071 and the Orbs form
+of Critical Mass's heal 1325432. They are asked for all the same, from the first run collected:
 
   node                what a log shows of it                                    spell id
   core rune           Unleashed Fire: its damage, its heal                      1286970, 1263002
@@ -18,9 +20,10 @@ run 2026-12-05). Every id below has been seen in a log, Echoes and the three hea
   stat rune           the Versatile Warrior, Masterful Cunning, Critical        1287770, 1287771,
                       Power, Burning Haste: the aura each grants                1287772, 1287774
   Empowerment         nothing (it enlarges the stat rune)
-  amplifier           Echoes: its damage, its curse                             1303048, 1289063
+  amplifier           Echoes: its damage, its curse, its heal                   1303048, 1289063, 1303071
                       Overload, Residual Energy: nothing (they enlarge the core rune and Lingering)
-  Critical Mass       its damage (the Fire and the Orbs form), its heal         1325140, 1325431, 1325540
+  Critical Mass       its damage (the Fire and the Orbs form)                   1325140, 1325431
+                      its heal (the Fire and the Orbs form)                     1325540, 1325432
 
 Everything is attributed by SOURCE: the Lingering heal and the Orbs land on other players.
 
@@ -85,7 +88,7 @@ STAT_AURAS = (1287770, 1287771, 1287772, 1287774)
 AURAS = STAT_AURAS + (1287425, 1287955, 1287978)
 DAMAGE = (1286970, 1286716, 1303048, 1325140, 1325431)
 LINGERING_DAMAGE = 1287663
-HEALS = (1287908, 1263002, 1286721, 1325540)
+HEALS = (1287908, 1263002, 1286721, 1325540, 1325432, 1303071)
 CURSES = (1289063,)
 
 # The form of the request. Bump it whenever an id list or the filter below changes: a record's zero says "asked

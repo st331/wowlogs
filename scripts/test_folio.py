@@ -55,7 +55,7 @@ fd.LISTS = lists
 EXPECT = ('folio: events(fightIDs: [8], dataType: All, limit: 10000, filterExpression: "'
           '(type = \\"applybuff\\" and ability.id in (1287770, 1287771, 1287772, 1287774, 1287425, 1287955, 1287978)) '
           'or (type = \\"damage\\" and ability.id in (1286970, 1286716, 1303048, 1325140, 1325431)) '
-          'or (type = \\"heal\\" and ability.id in (1287908, 1263002, 1286721, 1325540)) '
+          'or (type = \\"heal\\" and ability.id in (1287908, 1263002, 1286721, 1325540, 1325432, 1303071)) '
           'or (type = \\"applydebuff\\" and ability.id in (1289063))") { data nextPageTimestamp } '
           'folioDmg: table(fightIDs: [8], dataType: DamageDone, filterExpression: '
           '"ability.id in (1286970, 1286716, 1303048, 1325140, 1325431, 1287663)")')
@@ -212,13 +212,20 @@ with tempfile.TemporaryDirectory() as tmp:
     pf.write_text("")
     check(folio.paused(env={}, pause_file=pf) and not folio.paused(env={"FOLIO": "on"}, pause_file=pf),
           "paused: the file pauses; FOLIO=on overrides it")
-    check(folio.paused(env={"FOLIO": "off"}, pause_file=pathlib.Path(tmp) / "absent") and folio.paused(env={"FOLIO": " Off "}, pause_file=pf),
-          "paused: FOLIO=off pauses without the file")
+    absent = pathlib.Path(tmp) / "absent"
+    check(all(folio.paused(env={"FOLIO": v}, pause_file=absent) for v in ("off", "0", "false", "no", "paused", "OFF", " Off ")),
+          "paused: every spelling of off pauses without the file")
+    check(not any(folio.paused(env={"FOLIO": v}, pause_file=pf) for v in ("on", "1", "true", "yes", " ON ")),
+          "paused: every spelling of on overrides the file")
+    check(folio.paused(env={"FOLIO": "maybe"}, pause_file=pf) and not folio.paused(env={"FOLIO": "maybe"}, pause_file=absent),
+          "paused: an unknown value leaves it to the file")
 check(folio.PAUSE_FILE == ROOT / "data" / "folio.paused", "the pause file is data/folio.paused")
 A = folio.affordable
 check(A(300, 7.5, 2560, 12600) and A(1, 2.6, 12193, 12600) and not A(1, 2.6, 12194, 12600)
       and A(876, 7.5, 2560, 12600) and not A(877, 7.5, 2560, 12600) and not A(24000, 2.6, 2560, 12600),
       "affordable: every unanswered run must fit under the ceiling less the reserve, with the Folio on each")
+check(not A(1, 2.5, 12194, 12600) and A(1, 2.5, 12193.9, 12600),
+      "affordable: a queue that exactly fills what is left is not affordable (strictly under)")
 check(not A(1, 2.6, 0, 12600, observed=False) and not A(1, 2.6, 0, 0) and not A(1, 2.6, 0, None) and A(0, 2.6, 0, 12600)
       and folio.RESERVE == 400.0 and folio.EST_COST == 3.5,
       "affordable: never without a quota reading or a ceiling")
@@ -228,10 +235,9 @@ import wcl_client as W                       # noqa: E402
 
 
 class _Resp:
-    headers: dict = {}
-
     def __init__(self, status=200, payload=None, junk=False):
         self.status_code, self._p, self._junk = status, payload, junk
+        self.headers = {"Retry-After": "1"} if status == 429 else {}
 
     def json(self):
         if self._junk:
@@ -248,29 +254,56 @@ class _Sess:
 
     def post(self, url, json=None, timeout=None, **kw):
         self.calls += 1
+        self.sent = (json or {}).get("query")
         step = self.script.pop(0) if self.script else "ok"
         if step == "net":
             raise W.requests.ConnectionError("connection reset")
         if step == "504":
             return _Resp(504)
+        if step == "429":
+            return _Resp(429)
         if step == "junk":
             return _Resp(200, junk=True)
         return _Resp(200, {"data": {"reportData": {"a0": {"table": {"data": {}}}},
                                     "rateLimitData": {"limitPerHour": 18000, "pointsSpentThisHour": 100, "pointsResetIn": 1800}}})
 
 
-def fetch_through(script, marked):
+def scripted_client(script):
     c = W.WCLClient.__new__(W.WCLClient)
     c.session, c.budget_margin, c.verbose, c.token, c.token_source = _Sess(script), 0.0, False, "x", "env"
-    real_client, real_sleep = fd._worker_client, W.time.sleep
-    q = (fd.QUOTA.limit, fd.QUOTA.fraction, fd.QUOTA.spent, fd.QUOTA.inflight, fd.QUOTA.observed)
-    fd.QUOTA.limit, fd.QUOTA.fraction, fd.QUOTA.spent, fd.QUOTA.inflight, fd.QUOTA.observed = 18000.0, 0.7, 100.0, 0.0, True
-    fd._worker_client, W.time.sleep = (lambda: c), (lambda s: None)
+    return c
+
+
+class _quota_and_no_sleep:
+    """A quota with a reading and room, sleeps that return at once, and every reservation recorded."""
+    def __enter__(self):
+        self.q = (fd.QUOTA.limit, fd.QUOTA.fraction, fd.QUOTA.spent, fd.QUOTA.inflight, fd.QUOTA.observed, fd.QUOTA.deadline)
+        self.real_sleep, self.real_admit, self.reserved = W.time.sleep, fd.QUOTA.admit, []
+        fd.QUOTA.limit, fd.QUOTA.fraction, fd.QUOTA.spent, fd.QUOTA.inflight, fd.QUOTA.observed, fd.QUOTA.deadline = 18000.0, 0.7, 100.0, 0.0, True, None
+        W.time.sleep = lambda s: None
+
+        def admit(est, margin):
+            self.reserved.append(est)
+            return self.real_admit(est, margin)
+        fd.QUOTA.admit = admit
+        return self
+
+    def __exit__(self, *a):
+        self.inflight_after = fd.QUOTA.inflight
+        W.time.sleep, fd.QUOTA.admit = self.real_sleep, self.real_admit
+        fd.QUOTA.limit, fd.QUOTA.fraction, fd.QUOTA.spent, fd.QUOTA.inflight, fd.QUOTA.observed, fd.QUOTA.deadline = self.q
+
+
+def fetch_through(script, marked, batch=None):
+    c = scripted_client(script)
+    real_client = fd._worker_client
+    fd._worker_client = lambda: c
     try:
-        _b, rep_, _e, _s = fd._fetch_batch([dict(plain, _folio=marked)])
+        with _quota_and_no_sleep() as env:
+            _b, rep_, _e, _s = fd._fetch_batch(batch if batch is not None else [dict(plain, _folio=marked)])
     finally:
-        fd._worker_client, W.time.sleep = real_client, real_sleep
-        fd.QUOTA.limit, fd.QUOTA.fraction, fd.QUOTA.spent, fd.QUOTA.inflight, fd.QUOTA.observed = q
+        fd._worker_client = real_client
+    fetch_through.last = (c.session, env)
     return rep_, c.session.calls
 
 
@@ -283,6 +316,38 @@ check(rep_ is not None and calls == 2, "transport: a marked request that fails o
 rep_, calls = fetch_through(["net", "504", "junk", "net", "504", "ok"], marked=False)
 check(rep_ is not None and calls == 6, "transport: an unmarked request is retried until it answers, as before")
 check(folio.TRANSPORT_TRIES == 2, "transport: two tries")
+rep_, calls = fetch_through(["net", "504"], marked=True)
+check(rep_ is None and fetch_through.last[1].inflight_after == 0.0,
+      "transport: a marked request that gives up leaves no reservation behind")
+rep_, calls = fetch_through(["429", "429", "ok"], marked=True)
+check(rep_ is not None and calls == 3, "transport: a 429 is not a transport failure: a marked request waits it out")
+c0 = scripted_client(["504", "504", "net", "ok"])
+with _quota_and_no_sleep():
+    d0 = c0.query("{ worldData { x } }", est_cost=1.0)
+check(c0.session.calls == 4 and "rateLimitData" in d0,
+      "transport: a caller that does not ask for the bound is retried until answered, as every other caller relies on")
+# what a batch actually sends and reserves: the request text is batch_query's, the reservation batch_est_cost's
+mixed3 = [dict(plain, _folio=True), dict(bundled, _folio=True), dict(lean, _folio=False)]
+rep_, calls = fetch_through(["ok"], marked=True, batch=mixed3)
+sess, env = fetch_through.last
+check(sess.sent.startswith(fd.batch_query(mixed3).rstrip()[:-1]) and sess.sent.count("folio: events(") == 2
+      and sess.sent.count("folioDmg: table(") == 2 and "rateLimitData" in sess.sent,
+      "fetch: the text that leaves the process is batch_query's, with the two sub-queries for each marked run")
+check(env.reserved == [fd.batch_est_cost(mixed3)] and env.reserved[0] == 2.6 + 7.5 + 3.0 + 2 * 3.5,
+      "fetch: the governor is asked for batch_est_cost of the batch, the Folio's share included")
+rep_, calls = fetch_through(["ok"], marked=False, batch=[dict(plain), dict(bundled)])
+sess, env = fetch_through.last
+check("folio" not in sess.sent and env.reserved == [2.6 + 7.5], "fetch: an unmarked batch sends and reserves what it always did")
+rr = fd._fetch_batch.__code__.co_names
+errs_ = fd.alias_error_map([{"message": "x", "path": ["reportData", "a0"]}])
+check(isinstance(errs_, fd.AliasErrors) and errs_.top == {"a0"}, "fetch: the error map the stage reads says which errors sit on the report")
+import inspect                               # noqa: E402
+_main = inspect.getsource(fd.main)
+_h = _main[_main.index("except QuotaDeadline"):]
+check("folio_report()" in _h[:_h.index("export()")],
+      "main: after a quota stop the Folio's lines are written before the export")
+check(folio.stat_rune({"a": {"1287770": 5, "1287774": 5}}) == 1287774 and folio.stat_rune({"a": {"1287770": 6, "1287774": 5}}) == 1287770,
+      "stat_rune: the most applications; on a tie the larger id, always the same one")
 
 # --- 5. the summary stage, end to end with a faked fetch ---------------------------------------
 NOW_MS = int(time.time() * 1000)
@@ -290,37 +355,70 @@ NOW_MS = int(time.time() * 1000)
 
 def ranking(code, minutes_ago):
     # an hour apart and each with its own clock: two listings closer than two minutes with one clock are one run
-    return {"report": {"code": code, "fightID": 8}, "server": {"region": "EU"}, "duration": 1_100_000 + 7_000 * minutes_ago,
-            "score": 400.0, "medal": "gold", "affixes": [9, 10], "bracketData": 16,
-            "startTime": NOW_MS - minutes_ago * 60_000}
+    r = {"report": {"code": code, "fightID": 8}, "server": {"region": "EU"}, "duration": 1_100_000 + 7_000 * minutes_ago,
+         "score": 400.0, "medal": "gold", "affixes": [9, 10], "bracketData": 16,
+         "startTime": NOW_MS - minutes_ago * 60_000}
+    if code.startswith("Team"):
+        r["team"] = ROSTER                    # a roster: the quota gate admits the run to the six-table bundle
+    return r
 
 
 sent = []
 SLOT = {}          # code -> its own hour, so no two fixture runs look like one
+ROSTER = [{"class": c["type"], "spec": c["specs"][0]["spec"]} for c in rd["a0"]["table"]["data"]["composition"]]
+lost_once = set()  # runs the fake has already lost once (it answers them the next time)
+calls_log = []     # per call of the fake: (marked, start, end)
+import threading                             # noqa: E402
+_lock = threading.Lock()
 
 
 def fake_fetch(batch):
+    t_start = time.monotonic()
+    marked_b = bool(batch) and bool(batch[0].get("_folio"))
     rep, errs = {}, fd.AliasErrors()
+    lose = False
     for i, f in enumerate(batch):
-        sent.append((f["code"], bool(f.get("_folio")), fd.batch_query([f]), fd.batch_est_cost([f])))
+        with _lock:
+            sent.append((f["code"], bool(f.get("_folio")), fd.batch_query([f]), fd.batch_est_cost([f]), bool(f.get("_bundle"))))
         n = {"table": table}
+        c = f["code"]
+        if c.startswith("LoseOnce") or (c.startswith("LoseMarked") and f.get("_folio")):
+            with _lock:
+                if c not in lost_once:
+                    lost_once.add(c)
+                    lose = True
         if f.get("_folio"):
-            if f["code"].startswith("Err"):
+            if c.startswith("Err"):
                 n.update({folio.EVENTS: None, folio.TABLE: None})
                 errs[f"a{i}"] = "Internal server error"
-            elif f["code"].startswith("Cut"):
+            elif c.startswith("Cut"):
                 n.update({folio.EVENTS: {"data": ROWS, "nextPageTimestamp": 99}, folio.TABLE: None})
+            elif c.startswith("TabOnly"):
+                n.update({folio.EVENTS: None, folio.TABLE: TABLE})
+            elif c.startswith("NoSummary"):
+                n = {"table": None, folio.EVENTS: {"data": ROWS, "nextPageTimestamp": None}, folio.TABLE: TABLE}
+                errs[f"a{i}"] = "Internal server error"
             else:
                 n.update({folio.EVENTS: {"data": ROWS, "nextPageTimestamp": None}, folio.TABLE: TABLE})
-        if f["code"].startswith("Gone"):
+        if c.startswith("GoneSoft") and f.get("_folio"):
+            n = None
+            errs[f"a{i}"] = "This report does not exist."     # a permanent-looking message, NOT on the report node
+        if f["code"].startswith("Gone") and not f["code"].startswith("GoneSoft"):
             n = None
             errs[f"a{i}"] = "This report does not exist."
             if f["code"].startswith("GoneTop"):
                 errs.top.add(f"a{i}")              # the error's path ends at the alias: it is on the report itself
         rep[f"a{i}"] = n
-    if any(f["code"].startswith("Boom") and f.get("_folio") for f in batch):
+    if SLOW[0]:
+        time.sleep(SLOW[0])
+    with _lock:
+        calls_log.append((marked_b, t_start, time.monotonic()))
+    if lose or any(f["code"].startswith("Boom") and f.get("_folio") for f in batch):
         return batch, None, {}, 0.0                  # the whole request failed, as _fetch_batch reports it
     return batch, rep, errs, 0.0
+
+
+SLOW = [0.0]       # seconds each faked request takes (so what is in flight together can be seen)
 
 
 def stage(tp, codes, spent, observed=True, env=None):
@@ -334,6 +432,7 @@ def stage(tp, codes, spent, observed=True, env=None):
     if env is not None:
         os.environ["FOLIO"] = env
     sent.clear()
+    calls_log.clear()
     fd._OUTPUTS.clear()
     try:
         fd.fetch_summaries(None)
@@ -445,21 +544,35 @@ with tempfile.TemporaryDirectory() as tmp:
         folio.PAUSE_FILE.unlink()
         check(sorted(s[:2] for s in sent) == [("FileRunCode00010", False), ("StopRunCode00009", False)] and h["folio.paused"] == "1",
               "stage: data/folio.paused asks no run for it; the run the quota stop left behind is fetched plain")
-        # (i) the gear export: a later copy of a record without the Folio does not displace the copy that has it
+        # (i) the gear export: last copy wins, and the Folio of an earlier copy is carried onto the copy that is kept
         n_before = sum(1 for r in gear if r["report_code"] == "GoodRunCode00001")
+        g0 = next(r for r in gear if r["report_code"] == "GoodRunCode00001" and r["actor"] == 162)
+        bare = {k: v for k, v in g0.items() if k != "folio"}
         with fd.GEAR_FILE.open("a") as fh:
-            for r in gear:
+            for r in gear:                       # the whole run journaled again by a path that did not ask
                 if r["report_code"] == "GoodRunCode00001":
-                    fh.write(json.dumps({k: v for k, v in r.items() if k != "folio"}, ensure_ascii=False) + "\n")
-            fh.write(json.dumps({**gear[0], "report_code": "PlainTwiceCode01", "folio": None, "gear": "first"}) + "\n")
-            fh.write(json.dumps({**{k: v for k, v in gear[0].items() if k != "folio"}, "report_code": "PlainTwiceCode01", "gear": "second"}) + "\n")
+                    fh.write(json.dumps({**{k: v for k, v in r.items() if k != "folio"}, "gear": "regeared"}, ensure_ascii=False) + "\n")
+            fh.write(json.dumps({**bare, "report_code": "PlainTwiceCode01", "gear": "first"}) + "\n")       # no Folio on either copy
+            fh.write(json.dumps({**bare, "report_code": "PlainTwiceCode01", "gear": "second"}) + "\n")
+            fh.write(json.dumps({**bare, "report_code": "BothCarryCode001", "gear": "first", "folio": {"v": 1, "t": 1}}) + "\n")
+            fh.write(json.dumps({**bare, "report_code": "BothCarryCode001", "gear": "second", "folio": {"v": 1, "t": 2}}) + "\n")
+            fh.write(json.dumps({**bare, "report_code": "NullThenNone0001", "gear": "first", "folio": None}) + "\n")
+            fh.write(json.dumps({**bare, "report_code": "NullThenNone0001", "gear": "second"}) + "\n")
         fd.export_gear()
         import gzip as _gz
         exp = [json.loads(line) for line in _gz.open(fd.GEAR_CSV, "rt")]
-        good = [r for r in exp if r["report_code"] == "GoodRunCode00001"]
-        twice = [r for r in exp if r["report_code"] == "PlainTwiceCode01"]
-        check(len(good) == n_before == 5 and all("folio" in r for r in good) and len(twice) == 1,
-              "export: one line per player; the copy with the Folio is kept over a later copy without")
+        one = lambda code: [r for r in exp if r["report_code"] == code]      # noqa: E731
+        good = one("GoodRunCode00001")
+        check(len(good) == n_before == 5 and all(r["gear"] == "regeared" for r in good)
+              and {r["actor"]: r["folio"] for r in good} == {r["actor"]: r["folio"] for r in gear if r["report_code"] == "GoodRunCode00001"},
+              "export: the later copy of each record is kept, with the Folio of the earlier copy put onto it")
+        check([r["gear"] for r in one("PlainTwiceCode01")] == ["second"] and "folio" not in one("PlainTwiceCode01")[0],
+              "export: two copies without a Folio: the last one, as ever")
+        check([(r["gear"], r["folio"]) for r in one("BothCarryCode001")] == [("second", {"v": 1, "t": 2})],
+              "export: two copies with a Folio: the last one, with its own")
+        check([r["gear"] for r in one("NullThenNone0001")] == ["second"] and "folio" not in one("NullThenNone0001")[0],
+              "export: a null is not a Folio and is not carried")
+        fd.GEAR_FILE.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in gear))     # the journal as it was
         # (j) the probe: the first marked batch goes out alone; lost, the other batches go plain and every run is journaled
         codes = ["BoomProbe%07d" % 0] + ["ProbeRun%08d" % i for i in range(1, 20)]
         h, gear, done = stage(tp, codes, spent=100)
@@ -482,8 +595,13 @@ with tempfile.TemporaryDirectory() as tmp:
               "stage: a healthy stage marks every batch, the newest eight first and alone")
         # (m) a queue the hour cannot afford with the Folio: nothing is marked until what is left fits
         codes = ["Backlog%09d" % i for i in range(400)]
+        SLOW[0] = 0.01
         h, gear, done = stage(tp, codes, spent=12600 - 400 - 1500)      # room for 245 runs at 2.6 + 3.5
+        SLOW[0] = 0.0
         marked_ = [s[0] for s in sent if s[1]]
+        mcalls = sorted((c for c in calls_log if c[0]), key=lambda c: c[1])
+        check(len(mcalls) >= 2 and all(o[1] >= mcalls[0][2] for o in mcalls[1:]),
+              "stage: when a queue becomes affordable midway, its first marked request still goes out before any other marked one")
         check(len(sent) == 400 and all(done.get(c + ":8") == "OK" for c in codes) and 0 < len(marked_) < 400 - 224 + 8
               and set(marked_) <= set(codes[-180:]) and h["folio.held"] == str(400 - len(marked_)) and h["folio.asked"] == str(len(marked_))
               and h["folio.tripped"] == "0",
@@ -501,6 +619,76 @@ with tempfile.TemporaryDirectory() as tmp:
                                  {"message": "no path"}, {"message": "odd", "path": ["reportData", "a7", "table", "data"]}])
         check(dict(em) == {"a3": "This report does not exist.", "a5": "Internal server error", "a7": "odd"} and em.top == {"a3"},
               "alias_error_map: the message per alias as before, and which errors sit on the report node itself")
+        # (o) a queue of BUNDLED runs is priced as bundled: 40 runs at 7.5 + 3.5 need 440 points
+        h, gear, done = stage(tp, ["TeamRun%09d" % i for i in range(40)], spent=12600 - 400 - 400)
+        check(len(sent) == 40 and all(s[4] for s in sent) and not any(s[1] for s in sent) and h["folio.held"] == "40",
+              "stage: forty bundled runs do not fit in 400 points with the Folio (they would as plain runs): none is marked")
+        h, gear, done = stage(tp, ["TeamTwo%09d" % i for i in range(40)], spent=12600 - 400 - 500)
+        check(len(sent) == 40 and all(s[4] and s[1] for s in sent) and sum(s[3] for s in sent) == 40 * (7.5 + 3.5) < 500
+              and h["folio.asked"] == "40",
+              "stage: in 500 points they fit: every one is marked, and what is reserved for the queue stays under what was left")
+        # (p) what is in flight: the probe alone, then the stage's usual fourteen at once
+        SLOW[0] = 0.03
+        h, gear, done = stage(tp, ["ConcRun%09d" % i for i in range(240)], spent=100)
+        SLOW[0] = 0.0
+        log_ = sorted(calls_log, key=lambda c: c[1])
+        probe = log_[0]
+        peak = max(sum(1 for o in log_ if o[1] <= c[1] < o[2]) for c in log_)
+        check(probe[0] and all(o[1] >= probe[2] for o in log_[1:]) and peak == fd.SUMMARY_WORKERS and len(log_) == 30
+              and h["folio.asked"] == "240" and h["folio.tripped"] == "0",
+              f"stage: the first marked request is out alone; after its answer {peak} run at once, as before the Folio")
+        # (q) three marked requests lost in a row stop the asking; two, then an answer, then two, do not
+        real_workers = fd.SUMMARY_WORKERS
+        fd.SUMMARY_WORKERS = 1                     # one request at a time: the order of answers is the order of the queue
+        try:
+            def queue(tag, lost_batches, n=12):
+                return [("LoseMarked" if b in lost_batches else "SeqRun") + "%s%02d%02d" % (tag, b, i) for b in range(n) for i in range(8)]
+            import contextlib as _cl
+            import io as _io
+            buf = _io.StringIO()
+            with _cl.redirect_stdout(buf):
+                h, gear, done = stage(tp, queue("A", {1, 2, 3}), spent=100)
+            said = buf.getvalue()
+            check(h["folio.tripped"] == "1" and h["folio.lost_batches"] == "3" and 32 <= int(h["folio.asked"]) <= 48
+                  and all(done.get(c + ":8") == "OK" for c in queue("A", {1, 2, 3})),
+                  f"stage: three marked requests lost in a row stop the asking; every run is journaled (asked {h['folio.asked']} of 96)")
+            check("::warning::the Omnium Folio is not being collected this run: 3 requests in a row" in said
+                  and "STOPPED ASKING: 3 requests in a row that carried it came back with nothing" in said,
+                  "stage: the stop is a workflow warning and is in the stage's own line")
+            h, gear, done = stage(tp, queue("B", {1, 2, 4, 5}), spent=100)
+            check(h["folio.tripped"] == "0" and h["folio.lost_batches"] == "4" and h["folio.asked"] == "96"
+                  and all(done.get(c + ":8") == "OK" for c in queue("B", {1, 2, 4, 5})),
+                  "stage: two lost, one answered, two lost: the count starts again at an answer and the asking goes on")
+        finally:
+            fd.SUMMARY_WORKERS = real_workers
+        # (r) a lost request that carried no Folio is not the Folio's
+        h, gear, done = stage(tp, ["LoseOnce%08d" % i for i in range(16)], spent=100, env="off")
+        check(h["folio.lost_batches"] == "0" and h["folio.tripped"] == "0" and h["folio.paused"] == "1"
+              and all(done.get("LoseOnce%08d:8" % i) == "OK" for i in range(16)) and len(sent) == 32,
+              "stage: lost requests that carried no Folio count nowhere against it; the runs are retried and journaled")
+        # (s) the events judged, not the table; and where the line is
+        h, gear, done = stage(tp, ["CutMany%09d" % i for i in range(16)], spent=100)
+        check(h["folio.tripped"] == "0" and h["folio.asked"] == "16" and h["folio.events"] == "16" and h["folio.table"] == "0",
+              "stage: answers with the events and no table are not a reason to stop")
+        h, gear, done = stage(tp, ["TabOnly%09d" % i for i in range(16)], spent=100)
+        check(h["folio.tripped"] == "1" and h["folio.asked"] == "8" and h["folio.events"] == "0" and h["folio.table"] == "8",
+              "stage: answers with the table and no events are")
+        h, gear, done = stage(tp, ["HalfGood%08d" % i for i in range(4)] + ["ErrHalf%09d" % i for i in range(4)] + ["HalfNext%08d" % i for i in range(8)], spent=100)
+        check(h["folio.tripped"] == "0" and h["folio.asked"] == "16" and h["folio.answered"] == "16",
+              "stage: four of eight answers with the events: the asking goes on")
+        h, gear, done = stage(tp, ["ThreeOk%09d" % i for i in range(3)] + ["ErrFive%09d" % i for i in range(5)] + ["ThreeNxt%08d" % i for i in range(8)], spent=100)
+        check(h["folio.tripped"] == "1" and h["folio.asked"] == "8", "stage: three of eight: it stops")
+        # (t) marked runs that come back without their Summary: answered, nothing parsed, and the asking stops
+        codes = ["NoSummary%07d" % i for i in range(16)]
+        h, gear, done = stage(tp, codes, spent=100)
+        check(h["folio.tripped"] == "1" and h["folio.asked"] == "8" and h["folio.answered"] == "8" and h["folio.runs_parsed"] == "0"
+              and len(sent) == 24 and all(done.get(c + ":8") == "OK" for c in codes),
+              "stage: eight marked runs answered without their Summary stop the asking; they are journaled by the plain retry")
+        # (u) in one batch: an error on the report itself, and a permanent-looking one that is not
+        h, gear, done = stage(tp, ["GoneTopB0000012", "GoneSoftB000013"], spent=100)
+        check(sorted(s[:2] for s in sent) == [("GoneSoftB000013", False), ("GoneSoftB000013", True), ("GoneTopB0000012", True)]
+              and done.get("GoneTopB0000012:8", "").startswith("FAILED") and done.get("GoneSoftB000013:8") == "OK",
+              "stage: only the run whose error is on its own report is marked FAILED on a marked answer; its batch mate goes round again")
         # (d) paused: not asked, and not counted as held
         h, gear, done = stage(tp, ["PausedRunCode006"], spent=100, env="off")
         check([s[:2] for s in sent] == [("PausedRunCode006", False)]

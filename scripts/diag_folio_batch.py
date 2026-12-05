@@ -38,7 +38,12 @@ PATCH_US = pd.Timestamp("2026-12-01T15:00:00Z")
 ASKED = {"A1zyPvHxwrdNjbZR", "7k42h6mjGKzFpXdR", "G3v8cmh946rwZYKJ", "m7fTQMP1ZN96WA28", "QW3NPq8kMBzjvd1D",
          "tpZcr1RvnGwFHNPW", "4KG7maYnWHxgv2dT", "pW6aCn4jwvXcBMfN", "yw9HdM7BJ3RCtkrV", "m4Hyf63WnPqhdACg",
          "KpQ6APf1qdvRBL2n", "74akBtN8X9hFmDqA", "cp2qk6tNngQd4VPK", "3ZRybt8xh6qLDJcQ", "12C3GfTbyLdNYZVr",
-         "1GPWczC3hn8qBH6Y", "VwcDzRCgW62Q4maj", "AQZyDX1L3cjvx24G", "RQNC3c8vthpgVYA1", "jNfv7zHnc24Lwp1m"}
+         "1GPWczC3hn8qBH6Y", "VwcDzRCgW62Q4maj", "AQZyDX1L3cjvx24G", "RQNC3c8vthpgVYA1", "jNfv7zHnc24Lwp1m",
+         # this diagnostic's own first run (47531227595)
+         "YPC6cyR8dAQa7Xwt", "6g8YMfCLRjcDtydA", "x9WajkJc26zfYwZm", "9qmpr1G47wYBQTax", "76wxfd1Dc8rYnFB3",
+         "dJXPwAYnrN3yCW7R", "JVHpah4Xy9BtD6CN", "xhaCZ3fBpjVYzbGg", "wYbaX8WJky4r2vgj", "cwYyDhBj1WJZ6TRr",
+         "93KRrt47pcG8vbm1", "69RgPDdFHANaGbK2", "wqaN9Z8BtmGfR2zn", "DPJNQZ12xW3VTnXL", "LQZANB8nKGvC7q4a",
+         "8xVXp2NZk3YhPy4H"}
 
 
 class _Hero:

@@ -11,7 +11,11 @@ Stages (all checkpointed; safe to kill and re-run at any point):
   2. summaries  - for every ranked run with a public report, fetch the report
                   Summary table (ONE ~1-point query per run) which contains
                   per-player damage totals, the raw death events and the full
-                  combatant talent trees for all 5 players at once.
+                  combatant talent trees for all 5 players at once. Under the
+                  same report alias a run may also carry the execution
+                  bundle's tables (scripts/execution.py) and, since
+                  2026-12-05, the two sub-queries that show its players'
+                  Omnium Folio runes (scripts/folio.py).
   3. export     - flatten everything into data/mythic_runs.csv.gz (one row
                   per player per run), which the site build packs for the
                   static dashboard.
@@ -834,7 +838,7 @@ FOLIO_TALLY: Counter = Counter()
 # runs sent without it because the hour could not afford the queue with it,
 # marked batches that came back with nothing, and whether the stage stopped
 # asking (with why).
-FOLIO_RUN = {"paused": 0, "asked": 0, "held": 0, "lost": 0, "tripped": 0, "why": ""}
+FOLIO_RUN = {"paused": 0, "asked": 0, "held": 0, "lost": 0, "answered": 0, "tripped": 0, "why": ""}
 
 
 def folio_report() -> None:
@@ -857,6 +861,7 @@ def folio_report() -> None:
                      "folio.asked": r["asked"],
                      "folio.held": r["held"],
                      "folio.lost_batches": r["lost"],
+                     "folio.answered": r["answered"],
                      "folio.tripped": int(r["tripped"]),
                      "folio.runs": t["runs"],
                      "folio.runs_parsed": t["runs_parsed"],
@@ -1458,7 +1463,7 @@ def fetch_summaries(regions: set[str] | None, limit: int | None = None,
     # listed in that module's docstring; all of it is in this function.
     folio_paused = folio.paused()
     FOLIO_TALLY.clear()
-    FOLIO_RUN.update(paused=int(folio_paused), asked=0, held=0, lost=0, tripped=0, why="")
+    FOLIO_RUN.update(paused=int(folio_paused), asked=0, held=0, lost=0, answered=0, tripped=0, why="")
     if folio_paused:
         print("[folio] PAUSED (data/folio.paused present or FOLIO=off): no run is "
               "asked for its Omnium Folio this run", flush=True)
@@ -1551,6 +1556,7 @@ def fetch_summaries(regions: set[str] | None, limit: int | None = None,
                         folio_trip(f"{folio_lost_row} requests in a row that carried it came back with nothing")
                 elif marked:
                     folio_proved, folio_lost_row = True, 0
+                    FOLIO_RUN["answered"] += len(batch)
                 if rep is None:
                     transient.extend(batch)  # whole request failed
                 else:
@@ -1616,13 +1622,14 @@ def fetch_summaries(regions: set[str] | None, limit: int | None = None,
                 if n_done % EXPORT_EVERY == 0:
                     export()
                     gate.save()
-                # the answers are there and the Folio is not in them: stop
-                # paying for it (every run so marked is journaled, and by the
-                # owner's rule never asked again)
-                ft = FOLIO_TALLY
-                if (marked and ft["runs_parsed"] >= folio.EMPTY_MIN
-                        and ft["events"] < folio.EMPTY_SHARE * ft["runs_parsed"]):
-                    folio_trip(f"only {ft['events']} of {ft['runs_parsed']} answers carried its events")
+                # The answers are there and the Folio is not in them: stop
+                # paying for it. Judged over every marked run that was
+                # ANSWERED, so a run that came back without its Summary (and
+                # goes round again plain) counts against it as much as one
+                # that parsed with the Folio's events missing.
+                got, of = FOLIO_TALLY["events"], FOLIO_RUN["answered"]
+                if marked and of >= folio.EMPTY_MIN and got < folio.EMPTY_SHARE * of:
+                    folio_trip(f"only {got} of {of} runs answered with it carried its events")
                 fill()
         pending = transient
         retry_round += 1
@@ -1720,28 +1727,48 @@ def export_gear() -> None:
             print(f"[journal] skipped {bad} corrupt line(s) in {path.name}",
                   flush=True)
 
-    # Last copy wins, with one exception (scripts/folio.py): a copy that
-    # carries the Omnium Folio is not displaced by a later copy without one.
-    # A run journaled again by a path that does not ask for the Folio (the
-    # backfill, a regear past the hour's headroom) carries the same gear and
-    # would otherwise erase what can never be asked again.
-    winner, has_folio = {}, {}
+    # Last copy wins, as ever. One thing rides across copies (scripts/folio.py):
+    # the Omnium Folio. A run journaled again by a path that does not ask for
+    # it (the backfill, a regear in an hour that cannot afford it) writes a
+    # later copy without the key; the Folio of the last copy THAT HAS one is
+    # then put onto the copy that is kept, because it can never be asked
+    # again. Such keys are few (none while nothing re-journals a run), so the
+    # only lines parsed in pass 2 are theirs.
+    winner, with_folio = {}, {}
     for i, line, key in _keyed(GEAR_FILE):
-        f = '"folio":' in line
-        if f or not has_folio.get(key):
-            winner[key] = i
-            has_folio[key] = f
+        winner[key] = i
+        if '"folio": {' in line:
+            with_folio[key] = i
     if not winner:
         return
     keep = set(winner.values())
-    del winner
+    carry = {i: winner[k] for k, i in with_folio.items() if i != winner[k]}   # source line -> the kept line
+    onto = set(carry.values())
+    del winner, with_folio
+    held: dict = {}                    # kept line index -> the Folio to put onto it
     tmp = GEAR_CSV.with_name(GEAR_CSV.name + ".tmp")
-    written = 0
+    written = carried = 0
     with gzip.open(tmp, "wt", encoding="utf-8") as fh:
         for i, line, _key in _keyed(GEAR_FILE, warn=False):
+            if i in carry:
+                try:
+                    held[carry[i]] = json.loads(line).get("folio")
+                except ValueError:
+                    pass
             if i in keep:
+                if i in onto and isinstance(held.get(i), dict):
+                    try:
+                        rec = json.loads(line)
+                        rec["folio"] = held[i]
+                        line = json.dumps(rec, ensure_ascii=False)
+                        carried += 1
+                    except ValueError:
+                        pass
                 fh.write(line if line.endswith("\n") else line + "\n")
                 written += 1
+    if carried:
+        print(f"[export] the Omnium Folio of an earlier copy was carried onto {carried:,} kept gear rows",
+              flush=True)
     os.replace(tmp, GEAR_CSV)
     mb = GEAR_CSV.stat().st_size / 1e6
     print(f"[export] {written:,} gear rows -> {GEAR_CSV.name} ({mb:.1f} MB)",
