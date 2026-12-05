@@ -53,7 +53,8 @@ WHAT IS STORED (parse): raw counts per player, never a conclusion, on the gear j
                                                 Lingering included: t less the d sums is Lingering's damage
   x  1                                          only when the events page was cut at its limit: counts are a floor
 THE RULE FOR A PLAYER WITH SEVERAL RECORDS OF ONE RUN (a run journaled again by a path that did not ask): the
-Folio is the last record that HAS the key. The builder's journal pass and the gear export both keep to it.
+Folio is the last record that HAS the key, unless an earlier one is whole (whole() below) and that one is not.
+The builder's journal pass and the gear export both keep to it; test_folio.py holds the one against the other.
 A record with no "folio" key was not asked (every run fetched before this existed, a paused run, a run fetched
 while the hour's quota was mostly spent). Which rune a count means is decided where it is read (the builder),
 so a correction there needs no run asked again. No run is asked twice for this: it starts with the runs
@@ -71,16 +72,17 @@ WHAT KEEPS IT FROM COSTING THE SWEEP ANYTHING (all in fetch_data.fetch_summaries
     the queue goes without: the price of never letting the Folio take a run's place.
   * first round only: a run that comes back for a retry is asked as it always was. A run fetched again for
     its gear (--regear-min-key) is not asked for its Folio again.
-  * a marked request gets ONE try (TRANSPORT_TRIES): on a network error, a timeout, a 5xx, a 4xx or a reply that
-    is not JSON it comes back, and the retry round asks it plain. The client otherwise re-sends the same text
+  * a marked request gets ONE try (TRANSPORT_TRIES): on a network error, a timeout, a 5xx, a 4xx, a reply that
+    is not JSON or a query GraphQL refuses whole it comes back, and the retry round asks it plain. The client otherwise re-sends the same text
     until the deadline.
   * the probe: until a marked batch has come back with the Folio's events, a marked batch goes out alone and
     nothing more is submitted until it is back. So a request that is refused, hangs or errors from the start is
     learned by one batch at a time, two at most.
   * the stage stops marking, prints a workflow warning and writes fetch.folio.tripped=1 when LOST_TRIP marked
     batches in a row bring none of the events (lost, or answered without them), or when EMPTY_MIN marked runs
-    have been answered and fewer than EMPTY_SHARE of them brought the events. A batch a worker has not yet
-    started is then sent plain. The next hour probes again.
+    have been answered and fewer than EMPTY_SHARE of them brought the events. A run whose error sits on the
+    report itself (a deleted or private report) is in neither count: it says nothing about the Folio. A batch a
+    worker has not yet started is then sent plain. The next hour probes again.
   * a marked run is never marked FAILED on that answer unless the error sits on the report itself.
   * the parser cannot raise into the caller.
 """
@@ -111,6 +113,15 @@ TRANSPORT_TRIES = 1         # a marked request gets one try; the retry round is 
 LOST_TRIP = 2               # marked batches in a row that bring none of the events before the stage stops asking
 EMPTY_MIN = 8               # marked runs read before the answers are judged...
 EMPTY_SHARE = 0.5           # ...and the share of them that must have brought the events
+
+
+def whole(rec) -> bool:
+    """The events of a record came back whole: both count dicts are there and the page was not cut.
+
+    The one definition the collector's export keeps to; build_site_data._folio_whole is the builder's copy of
+    it (the builder imports nothing from the collector), and test_folio.py compares the two."""
+    return (isinstance(rec, dict) and isinstance(rec.get("a"), dict) and isinstance(rec.get("d"), dict)
+            and not rec.get("x"))
 
 
 def paused(env=None, pause_file=None) -> bool:

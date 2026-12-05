@@ -267,6 +267,8 @@ class _Sess:
             return _Resp(400)
         if step == "junk":
             return _Resp(200, junk=True)
+        if step == "gql":            # HTTP 200, the whole query refused: errors and no data
+            return _Resp(200, {"errors": [{"message": "Internal server error"}], "data": None})
         return _Resp(200, {"data": {"reportData": {"a0": {"table": {"data": {}}}},
                                     "rateLimitData": {"limitPerHour": 18000, "pointsSpentThisHour": 100, "pointsResetIn": 1800}}})
 
@@ -313,7 +315,7 @@ def fetch_through(script, marked, batch=None, keep_hot=False):
 
 
 for label, script in (("a network error", ["net", "ok"]), ("a 504", ["504", "ok"]), ("a reply that is not JSON", ["junk", "ok"]),
-                      ("a 400", ["400", "ok"])):
+                      ("a 400", ["400", "ok"]), ("a query refused whole", ["gql", "ok"])):
     rep_, calls = fetch_through(script, marked=True)
     check(rep_ is None and calls == 1, f"transport: a marked request meeting {label} comes back at once, to be asked plain")
 rep_, calls = fetch_through(["ok"], marked=True)
@@ -327,6 +329,14 @@ except W.requests.HTTPError:
     raised = True
 check(raised, "transport: a 4xx on an unmarked request raises, as it always did")
 check(folio.TRANSPORT_TRIES == 1 and folio.LOST_TRIP == 2, "transport: one try for a marked request; two in a row without the events stop the asking")
+rep_, calls = fetch_through(["gql", "gql", "gql", "ok"], marked=False)
+check(rep_ is not None and calls == 4, "transport: an unmarked request whose query is refused whole is sent three more times, as before")
+rep_, calls = fetch_through(["gql", "gql", "gql", "gql", "ok"], marked=False)
+check(rep_ is None and calls == 4 and fd.FOLIO_RUN["hot"] == 0,
+      "transport: refused four times it comes back to be requeued, and an unmarked loss is not counted against the Folio")
+rep_, calls = fetch_through(["gql"], marked=True)
+check(rep_ is None and calls == 1 and fd.FOLIO_RUN["hot"] == 1 and fetch_through.last[1].inflight_after == 0.0,
+      "transport: a marked request refused whole is counted by the workers and leaves no reservation behind")
 rep_, calls = fetch_through(["net"], marked=True)
 check(rep_ is None and fetch_through.last[1].inflight_after == 0.0,
       "transport: a marked request that gives up leaves no reservation behind")
@@ -609,6 +619,43 @@ with tempfile.TemporaryDirectory() as tmp:
         check([r["gear"] for r in one("NullThenNone0001")] == ["second"] and "folio" not in one("NullThenNone0001")[0],
               "export: a null is not a Folio and is not carried")
         fd.GEAR_FILE.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in gear))     # the journal as it was
+        # (i2) one rule, two keepers: the export and the builder's journal pass give the builder the same Folio
+        import build_site_data as bsd
+        WHOLE = {"v": 1, "a": {"1287772": 60}, "d": {"1286970": [70, 400000, 0]}, "t": 6000000}
+        WHOLE2 = {"v": 1, "a": {"1287774": 55}, "d": {"1286716": [90, 500000, 0]}, "t": 7000000}
+        TAB, CUT = {"v": 1, "t": 5}, dict(WHOLE2, x=1)
+        two = {"whole, then the table alone": ([WHOLE, TAB], WHOLE), "whole, then a cut page": ([WHOLE, CUT], WHOLE),
+               "whole, then no key": ([WHOLE, None], WHOLE), "the table alone, then whole": ([TAB, WHOLE], WHOLE),
+               "a cut page, then the table alone": ([CUT, TAB], TAB), "whole, whole, then no key": ([WHOLE, WHOLE2, None], WHOLE2),
+               "whole, a cut page, the table alone": ([WHOLE, CUT, TAB], WHOLE), "no key twice": ([None, None], None)}
+        jf = tp / "two_rules.jsonl"
+        with jf.open("w") as fh:
+            for n_, (fos, _want) in enumerate(two.values()):
+                for c_, fo in enumerate(fos):
+                    rec = {**bare, "report_code": f"TwoRules{n_:08d}", "gear": f"copy{c_}"}
+                    if fo is not None:
+                        rec["folio"] = fo
+                    fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        keep_paths = (fd.GEAR_FILE, fd.GEAR_CSV, bsd.GEAR_JOURNAL, bsd.GEAR_EXPORT)
+        fd.GEAR_FILE, fd.GEAR_CSV = jf, tp / "two_rules.jsonl.gz"
+        try:
+            fd.export_gear()
+            exp2 = {r["report_code"]: r for r in (json.loads(line) for line in _gz.open(fd.GEAR_CSV, "rt"))}
+            bsd.GEAR_JOURNAL, bsd.GEAR_EXPORT = jf, tp / "absent.gz"
+            from_journal = dict(bsd.gear_journal_pass(None).folio)
+            bsd.GEAR_JOURNAL, bsd.GEAR_EXPORT = tp / "absent.jsonl", fd.GEAR_CSV
+            from_export = dict(bsd.gear_journal_pass(None).folio)
+        finally:
+            fd.GEAR_FILE, fd.GEAR_CSV, bsd.GEAR_JOURNAL, bsd.GEAR_EXPORT = keep_paths
+        for n_, (label, (fos, want_fo)) in enumerate(two.items()):
+            code = f"TwoRules{n_:08d}"
+            k_ = bsd._gear_key(code, bare["fight_id"], bare["character"], bare["server"])
+            check(exp2[code].get("folio") == want_fo and exp2[code]["gear"] == f"copy{len(fos) - 1}"
+                  and from_journal.get(k_) == want_fo and from_export.get(k_) == want_fo,
+                  f"export and builder, {label}: the last copy is kept, and both hand the builder the same Folio")
+        check(all(folio.whole(r) == bsd._folio_whole(r) for r in (WHOLE, WHOLE2, TAB, CUT, None, {}, {"a": {}}, {"a": {}, "d": {}}, {"a": [], "d": {}},
+                                                                 {"a": {}, "d": {}, "x": 0}, {"a": {}, "d": {}, "x": 1}, "x", 3)),
+              "export and builder: one definition of a whole Folio record")
         # (j) the probe: the first marked batch goes out alone; lost, the other batches go plain and every run is journaled
         codes = ["BoomProbe%07d" % 0] + ["ProbeRun%08d" % i for i in range(1, 20)]
         h, gear, done = stage(tp, codes, spent=100)
@@ -794,6 +841,26 @@ with tempfile.TemporaryDirectory() as tmp:
               and h["folio.asked"] == "16" and h["folio.unsent"] == "8" and h["folio.answered"] == "16"
               and h["folio.lost_batches"] == "0" and h["folio.tripped"] == "0",
               "stage: a probe that comes back without its marks still opens the queue; the batches behind it are asked and journaled")
+        # (y) a first batch of deleted reports: marked FAILED at once, and neither proof nor loss for the Folio
+        goneq = [f"GoneTopY{i:08d}" for i in range(8)] + [f"AfterGone{i:07d}" for i in range(16)]
+        h, gear, done = stage(tp, goneq, spent=100)
+        check(all(done.get(f"{c}:8", "").startswith("FAILED") for c in goneq[:8]) and all(done.get(f"{c}:8") == "OK" for c in goneq[8:])
+              and [s[1] for s in sent] == [True] * 24
+              and sum(1 for r in gear if r["report_code"].startswith("AfterGone") and "folio" in r) == 16 * 5
+              and h["folio.asked"] == "24" and h["folio.answered"] == "16" and h["folio.lost_batches"] == "0" and h["folio.tripped"] == "0"
+              and calls_log[0][2] <= calls_log[1][1] and calls_log[1][2] <= calls_log[2][1],
+              "stage: eight deleted reports at the head of the queue do not stop the asking; the next batch is the probe, and the runs behind get their Folio")
+        # (z) one deleted report among seven that answer without the events: the seven are judged, and seven are under the eight it takes
+        mixq = ["GoneTopZ00000001"] + [f"ErrRunZ{i:09d}" for i in range(7)]
+        h, gear, done = stage(tp, mixq, spent=100)
+        check(h["folio.answered"] == "7" and h["folio.lost_batches"] == "1" and h["folio.tripped"] == "0"
+              and done.get("GoneTopZ00000001:8", "").startswith("FAILED") and all(done.get(f"{c}:8") == "OK" for c in mixq[1:]),
+              "stage: a deleted report is left out of the answered count; the rest of its batch is judged as before")
+        # (z2) a deleted report in an hour that cannot afford the Folio: nothing was asked, nothing is counted
+        h, gear, done = stage(tp, ["GoneTopHeld00001"], spent=12194)
+        check([s[:2] for s in sent] == [("GoneTopHeld00001", False)] and h["folio.held"] == "1" and h["folio.answered"] == "0"
+              and done.get("GoneTopHeld00001:8", "").startswith("FAILED"),
+              "stage: a deleted report that was not asked for its Folio is not taken off the answered count")
         # (d) paused: not asked, and not counted as held
         h, gear, done = stage(tp, ["PausedRunCode006"], spent=100, env="off")
         check([s[:2] for s in sent] == [("PausedRunCode006", False)]

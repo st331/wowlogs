@@ -471,8 +471,9 @@ class WCLClient:
 
         fail_after: give up with RuntimeError after this many TRANSPORT
         failures (a network error or timeout, an HTTP 5xx, a 200 that is not
-        JSON, a 4xx other than 401, 403 and 429) instead of re-sending the
-        same text until the deadline. None, the default, is the standing
+        JSON, a 4xx other than 401, 403 and 429, a query GraphQL refuses whole)
+        instead of re-sending the same text until the deadline (or, for the
+        refused query, three more times). None, the default, is the standing
         behaviour: retry for ever, and a 4xx raises as it always did. A caller
         whose request carries something optional sets it, so the request
         comes back to be asked again without the optional part (the Omnium
@@ -591,7 +592,10 @@ class WCLClient:
                     # whole-query GraphQL failure with no usable payload: transient
                     # server hiccups land here too, so retry before giving up
                     gql_failures += 1
-                    if gql_failures <= 3:
+                    # a bounded request (fail_after) gives up after that many
+                    # sends here too: the query itself was refused, and its
+                    # caller asks again without the optional part
+                    if gql_failures <= (3 if not fail_after else fail_after - 1):
                         self._log(f"GraphQL error ({gql_failures}/3): "
                                   f"{errors[0].get('message', '?')[:120]}; retrying")
                         time.sleep(backoff)

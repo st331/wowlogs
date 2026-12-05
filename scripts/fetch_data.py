@@ -1585,6 +1585,7 @@ def fetch_summaries(regions: set[str] | None, limit: int | None = None,
                 if marked and rep is not None:
                     FOLIO_RUN["answered"] += marked
                 events_before = FOLIO_TALLY["events"]
+                gone_marked = 0      # marked runs of this batch whose error sits on the report itself
                 if rep is None:
                     transient.extend(batch)  # whole request failed
                 else:
@@ -1601,6 +1602,7 @@ def fetch_summaries(regions: set[str] | None, limit: int | None = None,
                             # the error sits on the report itself (the path
                             # ends at the alias): no sub-query can cause that.
                             on_report = f"a{i}" in getattr(errmap, "top", ())
+                            gone_marked += int(on_report and bool(f.get("_folio")))
                             if msg and PERMANENT_ERROR.search(msg) and (on_report or not f.get("_folio")):
                                 done_fh.write(f"{key}\tFAILED\t{msg[:100]}\n")
                                 n_perm += 1
@@ -1655,8 +1657,12 @@ def fetch_summaries(regions: set[str] | None, limit: int | None = None,
                 # lost request, an answer whose nodes are all null, an answer
                 # without the events all "brought nothing" and count towards
                 # the stop. Until one batch has proved it, marked batches go
-                # out one at a time (fill).
-                if marked:
+                # out one at a time (fill). A run whose error sits on the
+                # report itself (deleted, private) says nothing about the
+                # Folio either way: it is in neither count, and a batch of
+                # nothing but such runs is neither proof nor loss.
+                FOLIO_RUN["answered"] -= gone_marked
+                if marked - gone_marked > 0:
                     if FOLIO_TALLY["events"] > events_before:
                         folio_proved, folio_lost_row = True, 0
                     else:
@@ -1764,7 +1770,7 @@ def export_gear() -> None:
                     bad += 1
                     continue
                 yield i, line, (r.get("report_code"), r.get("fight_id"),
-                                r.get("character"), r.get("server"))
+                                r.get("character"), r.get("server")), r.get("folio")
         if bad and warn:      # pass 1 reports; pass 2 would just repeat it
             print(f"[journal] skipped {bad} corrupt line(s) in {path.name}",
                   flush=True)
@@ -1774,24 +1780,29 @@ def export_gear() -> None:
     # it (the backfill, a regear in an hour that cannot afford it) writes a
     # later copy without the key; the Folio of the last copy THAT HAS one is
     # then put onto the copy that is kept, because it can never be asked
-    # again. Such keys are few (none while nothing re-journals a run), so the
-    # only lines parsed in pass 2 are theirs.
-    winner, with_folio = {}, {}
-    for i, line, key in _keyed(GEAR_FILE):
+    # again. And a whole Folio is kept over a later one that is not (a cut
+    # page, the table alone): the builder's journal pass has the same rule,
+    # so the export and the live journal give the builder the same Folio.
+    # Such keys are few (none while nothing re-journals a run), so the only
+    # lines parsed again in pass 2 are theirs.
+    winner, with_folio = {}, {}        # key -> line index; key -> (line index, its Folio is whole)
+    for i, line, key, fo in _keyed(GEAR_FILE):
         winner[key] = i
-        if '"folio": {' in line:
-            with_folio[key] = i
+        if isinstance(fo, dict):
+            w = folio.whole(fo)
+            if w or not with_folio.get(key, (0, False))[1]:
+                with_folio[key] = (i, w)
     if not winner:
         return
     keep = set(winner.values())
-    carry = {i: winner[k] for k, i in with_folio.items() if i != winner[k]}   # source line -> the kept line
+    carry = {i: winner[k] for k, (i, _w) in with_folio.items() if i != winner[k]}   # source line -> the kept line
     onto = set(carry.values())
     del winner, with_folio
     held: dict = {}                    # kept line index -> the Folio to put onto it
     tmp = GEAR_CSV.with_name(GEAR_CSV.name + ".tmp")
     written = carried = 0
     with gzip.open(tmp, "wt", encoding="utf-8") as fh:
-        for i, line, _key in _keyed(GEAR_FILE, warn=False):
+        for i, line, _key, _fo in _keyed(GEAR_FILE, warn=False):
             if i in carry:
                 try:
                     held[carry[i]] = json.loads(line).get("folio")
