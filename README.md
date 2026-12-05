@@ -238,7 +238,9 @@ two at a patch it is ahead of the regions still waiting):
 **By hand, and only when the patch touches them:**
 
 - `data/tuning_patches.json`: a class-tuning pass, with the instant it went live per region. Not
-  a content patch. An entry switches the page to rows after it by default.
+  a content patch. An entry switches the page to rows after it by default, and it must give
+  `default`: a region with no instant of its own and no `default` disappears while the filter
+  is on.
 - `scripts/fixtures/talent_strings.json`: when a class tree changes, `test_talent_string.py`
   says how many strings it left out (see Tests).
 - `data/hero_talent_map.json` (`build_hero_map.py`): when hero trees change.
@@ -251,9 +253,10 @@ two at a patch it is ahead of the regions still waiting):
 - The spell lists of the execution bundle live in the addon's repository (`execution.LISTS_URL`).
 
 **Not collected: the Omnium Folio.** Warcraft Logs does not put a player's runes in the Summary
-table. They reach a report as buffs during the fight and as one damage ability named "Omnium
-Folio". `scripts/diag_folio.py` and `scripts/diag_folio_shape.py` show where, and what one
-request per run would return.
+table. They reach a report as buff and damage events during the fight; a damage table folds
+them into one ability named "Omnium Folio", the events keep each rune's own spell id.
+`scripts/diag_folio.py` and `scripts/diag_folio_shape.py` show where, and what two more requests
+per run would return.
 
 ## Dashboard
 

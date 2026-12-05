@@ -381,21 +381,25 @@ readable without the Actions log API (which returns only tails).
   share "can only fall"; both were wrong.)
 - **`retention.HELD_FROM` is None since 2026-12-05** (checklist 297). The page's part-filled
   sentence and the first half of `test_retention_warn.py` stay for the next widening.
-- **OMNIUM FOLIO: not collected; the owner was asked 2026-12-05 (user_prefs #47, checklist
-  293).** What one more request per run would give, measured: `events(dataType: Buffs,
-  filterExpression: "ability.id in (rune auras) and type = applybuff")`, 2.0 points, 500 to
-  900 rows a key, grouped by source: the stat rune of every player (always visible), the
-  core rune when it is Void-Touched Orbs, a defensive rune when it procs. A DamageDone
-  table filtered to the rune damage ids adds the Folio's share of each player's damage
-  (Warcraft Logs books it all as "Omnium Folio", 1302265). Overload, Residual Energy and
-  Empowerment cannot be seen at all; Unleashed Fire, Echoes and Critical Mass only as part
-  of that one total. Cost at today's intake (60 to 80 new runs an hour): 120 to 320 points
-  an hour on about 3,000, under the 70% cap of 12,600. If it is wanted: a rune table keyed
-  by SPELL id (12.1.7 gave the amplifier row a new node and new entries; the spells kept
-  theirs), forward only from the day it starts, and a place on the Character screen beside
-  enchants. Until 8 and 9 December players hold 6 of 7 nodes.
-- **PULSE AND COMPARE POOL KEY LEVELS (found 2026-12-05, checklist 299; the owner was
-  asked).** A period's figure is pooled over the key band in view and damage rises about
+- **OMNIUM FOLIO: not collected; put to the owner in the report of 2026-12-05 (user_prefs
+  #47, checklist 293).** What two more requests per run would give, measured on two keys.
+  (1) `events(dataType: Buffs, filterExpression: "ability.id in (rune auras) and type =
+  applybuff")`, about 2 points, 500 to 900 rows a key; grouped by SOURCE: every player's
+  stat rune (always visible) and a defensive rune when it procs. (2) `events(dataType:
+  DamageDone, filterExpression: "ability.id in (rune damage ids)")`, 5.0 and 6.1 points
+  for 5,950 and 4,159 rows; grouped by source and ability: the core rune (Unleashed Fire
+  or Void-Touched Orbs), whether the player runs Critical Mass, Echoes, and the damage of
+  each. Most of those rows are Lingering's ticks, which everyone has: leave 1287663 out
+  and it should be under 2,000 rows (not run). A table folds all of it into one ability,
+  "Omnium Folio" (1302265); only the events keep the rune's id. Overload, Residual Energy
+  and Empowerment cannot be seen at all. Cost at today's intake (65 to 80 new runs an
+  hour): 300 to 650 points an hour on about 3,000, under the 70% cap of 12,600. If it is
+  wanted: a rune table keyed by SPELL id (12.1.7 gave the amplifier row a new node and
+  new entries; the spells kept theirs), forward only from the day it starts, and a place
+  on the Character screen beside enchants. Until 8 and 9 December players hold 6 of 7
+  nodes (per Wowhead and Method).
+- **PULSE AND COMPARE POOL KEY LEVELS (found 2026-12-05, checklist 299; put to the owner
+  in the report of that day).** A period's figure is pooled over the key band in view and damage rises about
   5.5% a key level, so two periods with different key mixes differ for that alone. This
   reset: Retribution +4.5% "Surging" on the page, -0.8% at the same key, dungeon and
   region. The fix, if wanted: weight period B to period A's key mix per spec (direct

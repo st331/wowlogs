@@ -460,6 +460,15 @@ def main(argv=None) -> int:
 
     got = {"spells": 0, "images": 0, "failed": 0}
     live = live_build()
+    # the game does not go backwards: a builds list that names an older
+    # build than the one the trees were read at has lost its newest row, and
+    # trees re-read at it would be last patch's (2026-12-05; fetch_names.py
+    # refuses the same reading)
+    if live is not None and geo.get("build") and geo.get("trees") \
+            and _ver(live) and _ver(live) < _ver(geo["build"]):
+        print(f"[traits] the builds list names {live} as live, older than "
+              f"{geo['build']} which the geometry was read at: not believed")
+        live = None
     if live is None:
         print("[traits] the live game build could not be learned; the "
               f"geometry stays as read at {geo.get('build') or 'an unrecorded build'}")

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """How does the Omnium Folio reach a Warcraft Logs report, before and after patch 12.1.7?
 
-The Omnium Folio (patch 12.0.7) is a tree of runes outside the class talents. Patch 12.1.7 (2026-12-01 in the
-Americas, 2026-12-02 in Europe) added two runes and reset everyone's points. The collector keeps three things
+The Omnium Folio (patch 12.0.7) is a tree of runes outside the class talents. Patch 12.1.7 (with the weekly reset
+of 2026-12-01 15:00 UTC in the Americas, where realms reopened about 00:20 UTC on the 2nd, and of 2026-12-02 04:00
+UTC in Europe) added two runes and reset everyone's points. The collector keeps three things
 from a player's combatantInfo: gear, talentTree and stats (fetch_data.compact_gear / compact_talents). Nothing
 here says where the Folio's runes are, or whether they are in the report at all. This prints, for three fights
 after the patch and two before it, picked from the committed seed:

@@ -901,10 +901,11 @@
     held nothing about it before, so there was nothing of it to update.
 
     What follows from it (fleet/checklist.md, section AO):
-    - THE PATCH MOVED NOTHING THE PAGE SHOWS. No class, talent, dungeon, timer, item level,
+    - THE PATCH MOVED NO FIGURE THE PAGE SHOWS. No class, talent, dungeon, timer, item level,
       enchant or embellishment changed, and measured damage at the same key and dungeon is
-      within 0.6% of the week before. So the page says nothing about the patch (#45: a
-      sentence only qualifies a figure with a number or reports something abnormal now).
+      within 0.6% of the week before. (It renamed one item on the page; see FIXED.) So the
+      page says nothing about the patch (#45: a sentence only qualifies a figure with a
+      number or reports something abnormal now).
     - NO ENTRY IN `data/tuning_patches.json`. That file is for class tuning; an entry would
       have hidden nine rows in ten by default.
     - FIXED: the names fetcher read the game tables from the 12.2 test realm (14 crafted ids
@@ -913,13 +914,19 @@
       names showed raw client codes. The Asian weekly reset was an hour early in the code,
       and the page now takes the reset table from the payload instead of keeping a copy.
     - THE OMNIUM FOLIO IS NOT COLLECTED, AND I DID NOT START COLLECTING IT. Warcraft Logs
-      does not put a player's runes in the table the collector reads. One more request per
-      run (2 points, about 4% more quota at the current rate) would give each player's stat
-      rune, whether the core rune is Orbs, and the Folio's share of their damage (0.1% to
-      0.9% for damage dealers in the keys sampled). Three runes, the new Empowerment among
-      them, leave no trace in a log. Why I asked instead of building it: it is a new column,
-      a new request per run and a new panel, and the two earlier features of this kind (the
-      flask column, the trinket Lab) were removed on the owner's word (#39). ASKED in the
-      report of 2026-12-05; not answered yet.
+      does not put a player's runes in the table the collector reads. Two more requests per
+      run would give, for every player: the stat rune and a defensive rune (buff events,
+      about 2 points), and the core rune, whether they run the new Critical Mass, Echoes,
+      and the Folio's damage (damage events, 5 to 6 points as measured, less with
+      Lingering's ticks left out). At 65 to 80 new runs an hour that is 300 to 650 points
+      on about 3,000, under the cap of 12,600. The Folio's damage was 0.1% to 0.9% of a
+      damage dealer's in the keys sampled. Three runes, the new Empowerment among them,
+      leave no trace in a log. Why I asked instead of building it: it is per-fight event
+      data, a new request per run and a new panel. The Spec Frame's design puts that "out
+      of scope without a separate decision" (fleet/feature_specframe.md), the flask column
+      that needed such a fetch was dropped by the owner (fetch_data.batch_query), and the
+      trinket Lab's collection was removed on the owner's word (#39). Put to the owner in
+      the report of 2026-12-05.
     - FOUND AND LEFT FOR THE OWNER: Pulse and Compare pool key levels, so a week with more
-      +23s reads as specs "Surging". Asked in the same report.
+      +23s reads as specs "Surging". Key level is the owner's to decide (#43c). Put to the
+      owner in the same report.

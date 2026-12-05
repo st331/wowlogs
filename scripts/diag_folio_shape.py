@@ -21,11 +21,14 @@ WHAT IT FOUND (2026-12-05, runs 47509467715 and 47514467250 of the diagnose work
   * E1 is the request that works: the applybuff events filtered to the rune auras, 526 and 898 rows for a whole
     +22 and +23, no second page, 2.0 points alone. Grouped by SOURCE it gives each player's stat rune, the Orbs
     core rune and the two defensive runes that proc;
-  * Warcraft Logs books ALL rune damage under one ability, "Omnium Folio" (1302265), so a DamageDone table filtered
-    to the rune damage ids gives one total per player: 0.07% to 0.86% of a damage dealer's damage in those two
-    keys, 2.5% of a tank's. Unleashed Fire, Echoes and Critical Mass are not told apart per player;
-  * Overload, Residual Energy and the new Empowerment leave no event at all;
-  * the four tables in one request cost 2.0 and 4.0 points.
+  * in a TABLE Warcraft Logs folds all rune damage into one composite ability, "Omnium Folio" (1302265): one
+    total per player, 0.07% to 0.86% of the damage of the six damage dealers in those two keys, 0.17% and 0.29%
+    of the two tanks', 0.34% and 2.50% of the two healers';
+  * the EVENTS keep each rune's own spell id (part 3): grouped by source and ability they give the core rune
+    (Unleashed Fire or Void-Touched Orbs), Critical Mass, Echoes and Lingering per player. 5,950 and 4,159 rows,
+    5.0 and 6.1 points; most rows are Lingering's ticks;
+  * Overload, Residual Energy and the new Empowerment have no event of their own in the game's tables;
+  * the four tables in one request cost between 1.0 and 5.0 points from run to run.
 Nothing collects any of this. It is the measured basis for deciding whether to.
 
 Read-only, about 20 points.

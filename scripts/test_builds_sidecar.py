@@ -1539,6 +1539,20 @@ with tempfile.TemporaryDirectory() as tmp:
         assert ft.main([]) == 0
     assert len(CSV_BUILDS) == n_csv and "by an earlier run" not in buf.getvalue()
     assert ft.TRAIT_GEOMETRY.read_text() == after == ft.CARRIED_GEOMETRY.read_text()
+    # THE GAME DOES NOT GO BACKWARDS (2026-12-05). A builds list that has lost
+    # its newest row names an OLDER build than the one the trees were read
+    # at. Read as a patch, that re-reads the trees at last patch's build and
+    # accepts them (they are plausible: they are the old trees). Refused:
+    # nothing is asked, the cache stays, the run says so.
+    assert json.loads(ft.TRAIT_GEOMETRY.read_text())["build"] == "9.9.10.2"
+    LIVE[0] = "9.9.10.1"
+    kept, n_csv = ft.TRAIT_GEOMETRY.read_text(), len(CSV_BUILDS)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        assert ft.main([]) == 0
+    assert ft.TRAIT_GEOMETRY.read_text() == kept and len(CSV_BUILDS) == n_csv, CSV_BUILDS[n_csv:]
+    assert "names 9.9.10.1 as live, older than 9.9.10.2 which the geometry " \
+           "was read at: not believed" in buf.getvalue(), buf.getvalue()
     # a build whose tables are not published yet comes back nearly empty:
     # refused, the cache stays as it was, and the run says why
     LIVE[0] = "9.9.10.3"
