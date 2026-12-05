@@ -381,23 +381,48 @@ readable without the Actions log API (which returns only tails).
   share "can only fall"; both were wrong.)
 - **`retention.HELD_FROM` is None since 2026-12-05** (checklist 297). The page's part-filled
   sentence and the first half of `test_retention_warn.py` stay for the next widening.
-- **OMNIUM FOLIO: not collected; put to the owner in the report of 2026-12-05 (user_prefs
-  #47, checklist 293).** What two more requests per run would give, measured on two keys.
-  (1) `events(dataType: Buffs, filterExpression: "ability.id in (rune auras) and type =
-  applybuff")`, about 2 points, 500 to 900 rows a key; grouped by SOURCE: every player's
-  stat rune (always visible) and a defensive rune when it procs. (2) `events(dataType:
-  DamageDone, filterExpression: "ability.id in (rune damage ids)")`, 5.0 and 6.1 points
-  for 5,950 and 4,159 rows; grouped by source and ability: the core rune (Unleashed Fire
-  or Void-Touched Orbs), whether the player runs Critical Mass, Echoes, and the damage of
-  each. Most of those rows are Lingering's ticks, which everyone has: leave 1287663 out
-  and it should be under 2,000 rows (not run). A table folds all of it into one ability,
-  "Omnium Folio" (1302265); only the events keep the rune's id. Overload, Residual Energy
-  and Empowerment cannot be seen at all. Cost at today's intake (65 to 80 new runs an
-  hour): 300 to 650 points an hour on about 3,000, under the 70% cap of 12,600. If it is
-  wanted: a rune table keyed by SPELL id (12.1.7 gave the amplifier row a new node and
-  new entries; the spells kept theirs), forward only from the day it starts, and a place
-  on the Character screen beside enchants. Until 8 and 9 December players hold 6 of 7
-  nodes (per Wowhead and Method).
+- **OMNIUM FOLIO: collected since 2026-12-05 14:46 UTC, shown on the Character screen's Folio
+  tab (user_prefs #48, checklist section AP).** To look at once a full reset carries it (US
+  from 2026-12-08 15:00 UTC, EU from 2026-12-09 04:00):
+  - `folio.*` in build_health.txt: `rows_known` against the reset's rows; the "none seen"
+    count of each node (how often a taken rune leaves no event in a whole key: unmeasured,
+    and from the 8th every player holds all seven nodes, so Critical Mass's "none seen" IS
+    that rate); `conflicts`; `unmapped_ids`; `nodes_unseen`; `rows_cut`.
+  - `fetch.folio.held`, `lost_batches`, `unsent`, `tripped`, `errors`, `stray`, `cut` over a
+    week of hourly runs. `stray` above zero means a rune event whose source is not a player (a pet):
+    the table then counts damage the events do not, and t less the d sums overstates Lingering.
+  - Echoes' heal (1303071) is asked and had not been seen in any log by 2026-12-05. The
+    Orbs form of Critical Mass's heal (1325432) was first seen in the second batch
+    diagnostic (309 events).
+  - A HEALER'S FOLIO SHARE: the page prints no damage figure for a healer. The record holds
+    the heals per rune (`h`). The denominator, the healer's total healing, is in the export
+    only for rows that carry the execution bundle (`heal_total`), so a heal share would
+    cover part of the healers.
+  - HOW OFTEN A DEFENSIVE RUNE LEAVES NOTHING: all three show only when they trigger, so
+    "none seen" on Defensive mixes "took none" with "took one that never fired" and each
+    share is a floor. Unmeasured.
+  - THE AMPLIFIER BY RATIO, not built: Lingering's damage over the core rune's is about 0.45
+    with Overload, 0.9 with neither or Echoes, 1.9 with Residual Energy in the keys sampled,
+    with strays between. The record holds what the ratio needs (t, and d per rune). Worth a
+    look over thousands of players before deciding anything.
+  - NOT DONE, the owner's to decide: a tripped Folio only prints a workflow warning and
+    `fetch.folio.tripped=1`; the watchdog does not read it and the run stays green.
+  - TEST GAPS LEFT (checklist 311): `main()`'s Folio report after a quota stop is held by a
+    pin on its source text; the client's quota-error branch is not driven with a marked
+    request; no deterministic test for a worker taking the marks off between hand-over and
+    the stage's reading. And no workflow runs `scripts/test_*.py`: the suite runs when it
+    is run before a push.
+  - `node scripts/check_folio_page.js <site URL>` after any change to the pane, the sidecar
+    or the rune table (README). From a session whose browser cannot reach the site, serve
+    the downloaded page and data files locally and point it there.
+- **ANSWERS THAT ARRIVE AFTER A QUOTA STOP ARE PAID FOR AND DROPPED (found by the Folio's
+  review, 2026-12-05; older than the Folio).** When one worker is refused at the ceiling or
+  the wall clock, `fut.result()` raises out of the summary loop; the requests still in
+  flight are served, billed and never journaled, so up to 27 batches (216 runs) are asked
+  again the next hour, against the rule that no run is pulled twice. Simulated: 112 to 208
+  runs per stopped hour. Only hours that stop early do this (a backlog, a drain). The fix:
+  catch the stop around `fut.result()`, stop submitting, keep draining what is already out,
+  then re-raise. Its own change, with a test through the real loop.
 - **PULSE AND COMPARE POOL KEY LEVELS (found 2026-12-05, checklist 299; put to the owner
   in the report of that day).** A period's figure is pooled over the key band in view and damage rises about
   5.5% a key level, so two periods with different key mixes differ for that alone. This

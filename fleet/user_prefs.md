@@ -913,7 +913,8 @@
       its old one and 26 enchants had none; names now follow the live build. Fifteen enchant
       names showed raw client codes. The Asian weekly reset was an hour early in the code,
       and the page now takes the reset table from the payload instead of keeping a copy.
-    - THE OMNIUM FOLIO IS NOT COLLECTED, AND I DID NOT START COLLECTING IT. Warcraft Logs
+    - THE OMNIUM FOLIO WAS NOT COLLECTED, AND I DID NOT START COLLECTING IT UNASKED (the owner
+      asked for it the same day: #48, which also corrects the costs below). Warcraft Logs
       does not put a player's runes in the table the collector reads. Two more requests per
       run would give, for every player: the stat rune and a defensive rune (buff events,
       about 2 points), and the core rune, whether they run the new Critical Mass, Echoes,
@@ -930,3 +931,60 @@
     - FOUND AND LEFT FOR THE OWNER: Pulse and Compare pool key levels, so a week with more
       +23s reads as specs "Surging". Key level is the owner's to decide (#43c). Put to the
       owner in the same report.
+
+48. **THE OMNIUM FOLIO, COLLECTED AND SHOWN (owner, 2026-12-05: "please get the folio information
+    and display it where appropriate").** The owner's answer to what #47 put to them.
+
+    MY READING, not the owner's words. "Get the folio information": collect, for every player of
+    every run from now on, which runes the log shows. "Display it where appropriate": where the
+    page already shows what a spec's players run, which is the Character screen (gear, enchants,
+    talents). Not the Overview, the Data Table, Pulse or Trajectory, and not the Spec Frame's
+    rail, which is full at 1920 and reads no build data.
+
+    What I decided, and why (fleet/checklist.md, section AP):
+    - A FOURTH TAB, "Folio", ON THE CHARACTER SCREEN: one table built like Enchants. One row per
+      node a log can show (Core, Defensive, Stat, Amplifier, Critical Mass): the most-run rune,
+      its share of the Folio-known parses in the lens window, its n, the others behind the
+      expander. Its own tab because its known count is not the gear's, and the tab row is
+      where the screen prints "n known". No tab at all while there is no sidecar.
+    - NO FLOOR (#27): a share prints with its n at any n. In the first days most specs have a
+      handful of Folio-known parses in a window; they are shown, with their n.
+    - A ROW IS HEADED BY THE MOST-RUN NAMED RUNE, AND THE RESIDUAL IS LISTED LAST BEHIND THE
+      EXPANDER (the gear tiles' rule, from the owner's "20% are showing as other/none. fix
+      this" of 2026-08-30), WITH TWO EXCEPTIONS the page review forced. A node none of whose
+      runes anyone in the window shows is headed by "none seen", never by a rune at n=0. And
+      the Amplifier: two of its three runes leave nothing in a log, Echoes was on one player
+      of forty in the first keys measured, so its residual is a choice of its own, is worded
+      "Overload, Residual Energy or none", and holds the row when it leads. The first form
+      printed "Amplifier: Echoes 0.0% n=0" on nearly every spec.
+    - WHAT A LOG CANNOT SHOW IS NOT GUESSED. Overload and Residual Energy only enlarge another
+      rune's numbers. The ratio of Lingering's damage to the core rune's does split players
+      (about 0.45, 0.9 and 1.9 in the keys sampled), but with strays at 0.7 and 1.7, so it is
+      not shown as a rune. The raw numbers are stored, so the question can be reopened.
+    - "NONE SEEN" IS NOT "NOT TAKEN": a rune that never fired in a key is not in its log. The
+      residual's wording carries that; nothing else is said (#45).
+    - RAW COUNTS ARE STORED, CONCLUSIONS ARE NOT. The collector writes what it saw per player;
+      the builder decides which rune that means from `data/folio_runes.json`. A wrong reading
+      is corrected in the builder with no run asked again (the owner's rule: no run twice).
+    - FORWARD ONLY. Runs fetched before 2026-12-05 14:46 UTC have no Folio and never will. The
+      first reset whose every run has one is the reset of 8 and 9 December.
+    - THE FOLIO'S DAMAGE is one figure in the section head: the median share of the players'
+      own damage over the Folio-known rows, with its n when smaller. Not dungeon-adjusted (a
+      ratio). NOT PRINTED FOR A HEALER: against a healer's own small damage it read several
+      times a damage dealer's, and the Folio's heals are not in it.
+    - NAMES AND ICONS as everywhere (#11): plain names, the wowhead link on the icon, no ids.
+      The rune names are in the sidecar, not in the page. The short names drop "Rune of".
+    - COST, CORRECTING #47: about 1.5 points a run on top of the Summary in the collector's own
+      request (2.8 together, 9.0 with the bundle), not the 7 to 8 the single-request
+      diagnostics suggested. Those read each cost one request late. At 65 to 150 new runs an
+      hour that is 100 to 230 points on about 3,300; the cap is 12,600 and is not approached.
+    - THE FOLIO NEVER COSTS A RUN. It is asked only when the hour affords the whole queue with
+      it, in the first round only, with one try per request, one batch at a time until one
+      has come back with its events, and the asking stops for the hour when two batches in a
+      row bring none of them or under half of eight answered runs do. It can be paused by
+      committing `data/folio.paused`. A run that goes without it is lost to the Folio for
+      good, and that is the accepted price of the owner's first priority, fresh runs every
+      hour.
+    - NOT ASKED OF THE OWNER, AND OPEN: whether a tripped Folio should also turn the workflow
+      red or reach the watchdog (today: a workflow warning and `fetch.folio.tripped`).
+
