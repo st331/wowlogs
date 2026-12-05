@@ -1,0 +1,517 @@
+"""The Omnium Folio's collection: scripts/folio.py and its wiring in fetch_data.py.
+
+The Folio rides beside a run's Summary table as two more sub-queries. What must hold:
+
+  * the request text is exactly the measured one (scripts/diag_folio_one.py), and a run that is not marked for
+    the Folio is asked byte for byte as before, plain, bundled or lean;
+  * the estimate the governor reserves grows by folio.EST_COST for a marked run and by nothing otherwise;
+  * the parser counts by event type and attributes by SOURCE; a row from no party member is counted and
+    dropped; a cut page is flagged on every record; "asked and saw nothing" is a record, "nothing came back"
+    is not;
+  * through the caller's seam (parse_node) the record lands as the LAST key of the gear journal record, and a
+    record of a run that was not asked has exactly the keys it had before;
+  * the Folio can never cost a run: with both sub-queries errored the run parses and is journaled as before;
+  * the switches: data/folio.paused, FOLIO=off, and whether the hour affords the queue with the Folio;
+  * a request that carries the Folio gives up on transport failures and comes back; one that does not is
+    retried as before;
+  * the summary stage itself (fetch_summaries, with a faked fetch): which runs it marks, what reaches the
+    journals and the done-markers, the fetch.folio.* health lines, the probe (one marked batch first) and the
+    three ways the stage stops asking.
+"""
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import execution as ex                       # noqa: E402
+import fetch_data as fd                      # noqa: E402
+import folio                                 # noqa: E402
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+FIXTURE = ROOT / "scripts" / "fixtures" / "bundle_shape_f.json"
+fails = 0
+
+
+def check(cond, msg):
+    global fails
+    print(("ok   " if cond else "FAIL ") + msg)
+    if not cond:
+        fails += 1
+
+
+class _Hero:
+    def resolve(self, tree):
+        return "Hero"
+
+
+rd = json.loads(FIXTURE.read_text())["data"]["reportData"]
+lists = ex.load_lists(fetch=False, log=lambda *_: None)
+fd.LISTS = lists
+
+# --- 1. the request ------------------------------------------------------------------------
+EXPECT = ('folio: events(fightIDs: [8], dataType: All, limit: 10000, filterExpression: "'
+          '(type = \\"applybuff\\" and ability.id in (1287770, 1287771, 1287772, 1287774, 1287425, 1287955, 1287978)) '
+          'or (type = \\"damage\\" and ability.id in (1286970, 1286716, 1303048, 1325140, 1325431)) '
+          'or (type = \\"heal\\" and ability.id in (1287908, 1263002, 1286721, 1325540)) '
+          'or (type = \\"applydebuff\\" and ability.id in (1289063))") { data nextPageTimestamp } '
+          'folioDmg: table(fightIDs: [8], dataType: DamageDone, filterExpression: '
+          '"ability.id in (1286970, 1286716, 1303048, 1325140, 1325431, 1287663)")')
+sq = folio.subquery(8)
+check(sq == EXPECT, "subquery: one events page over all types and one damage table, the measured ids")
+check(sq.count("(") == sq.count(")") and sq.count("{") == sq.count("}") and sq.count('\\"') % 2 == 0
+      and sq.count('"') % 2 == 0, "subquery: brackets, braces and quotes balance")
+check(len(set(folio.AURAS)) == 7 and set(folio.STAT_AURAS) < set(folio.AURAS) and folio.LINGERING_DAMAGE not in folio.DAMAGE
+      and not (set(folio.AURAS) & set(folio.DAMAGE)) and not (set(folio.HEALS) & set(folio.DAMAGE)),
+      "ids: seven auras of which four stat runes, Lingering's ticks only in the table, no id in two lists")
+
+
+def fight(code, i=0, **kw):
+    node = rd["a0"]
+    comp = node["table"]["data"]["composition"]
+    return {"code": code, "fid": 8, "dungeon": "Altar of Fangs", "key_level": 15 + i, "region": "EU",
+            "score": 400.0, "medal": "gold", "affixes": [9, 10], "start_time": int(time.time() * 1000) - 3_600_000 - i,
+            "rank_duration_ms": node["table"]["data"]["totalTime"] + 20_000,
+            "specs": [ex.spec_key(c["type"], c["specs"][0]["spec"]) for c in comp], **kw}
+
+
+plain, bundled, lean = fight("PlainCode0000001"), fight("BundleCode000002", _bundle=True), \
+    fight("LeanCode00000003", _bundle=True, _lean=True)
+before = fd.batch_query([plain, bundled, lean], lists)
+check(before.startswith('{ reportData { a0: report(code: "PlainCode0000001") { table(fightIDs: [8], dataType: Summary) } a1: ')
+      and "folio" not in before, "batch_query: an unmarked run is asked as before (plain literal pinned)")
+marked = [dict(f, _folio=True) for f in (plain, bundled, lean)]
+after = fd.batch_query(marked, lists)
+parts_b = before[len("{ reportData { "):-len(" } } }")].split(" } a")     # each run's node, its closing brace off
+parts_a = after[len("{ reportData { "):-len(" } } }")].split(" } a")
+check(len(parts_b) == len(parts_a) == 3 and all(a == b + " " + EXPECT for a, b in zip(parts_a, parts_b)),
+      "batch_query: a marked run is the same request with the two sub-queries last, plain, bundled and lean")
+check(after.count("{") == after.count("}") and after.count("folio: events(") == 3 and after.count("folioDmg: table(") == 3,
+      "batch_query: braces balance; one events page and one table per marked run")
+mixed = fd.batch_query([plain, dict(bundled, _folio=True)], lists)
+check(mixed.count("folio: events(") == 1 and mixed.index("folio: events(") > mixed.index("BundleCode000002"),
+      "batch_query: only the marked run of a batch carries them")
+check(fd.batch_est_cost([plain, bundled, lean]) == 2.6 + 7.5 + 3.0
+      and fd.batch_est_cost(marked) == 2.6 + 7.5 + 3.0 + 3 * folio.EST_COST and folio.EST_COST == 3.5,
+      "batch_est_cost: 3.5 more per marked run, nothing more for the others")
+
+# --- 2. the parser -----------------------------------------------------------------------------
+PARTY = [162, 165, 230, 163, 231]
+
+
+def ev(src, typ, ab, **kw):
+    return {"timestamp": 1, "type": typ, "sourceID": src, "targetID": 7, "abilityGameID": ab, "fight": 8, **kw}
+
+
+ROWS = ([ev(162, "applybuff", 1287772)] * 3 + [ev(162, "applybuff", 1287955, absorb=900)]
+        + [ev(162, "damage", 1286970, amount=100), ev(162, "damage", 1286970, amount=250, absorbed=10)]
+        + [ev(162, "heal", 1287908, amount=500, overheal=40, absorbed=7)]
+        + [ev(165, "applybuff", 1287770)] * 2 + [ev(165, "applybuff", 1287771)] * 5
+        + [ev(165, "heal", 1263002, amount=30), ev(165, "heal", 1263002, amount=None)]
+        + [ev(230, "applybuff", 1287425)] * 4 + [ev(230, "applybuff", 1287774)]
+        + [ev(230, "damage", 1286716, amount=70), ev(230, "damage", 1325431, amount=9), ev(230, "damage", 1325431, amount=1)]
+        + [ev(230, "damage", 1303048, amount=5), ev(230, "applydebuff", 1289063)]
+        + [ev(999, "damage", 1286970, amount=77)]                    # a pet or a stranger: no party member
+        + [{"type": "damage", "sourceID": 162}]                       # no ability id
+        + [ev([162], "damage", 1286970, amount=5), ev(162, "damage", {"id": 1}, amount=5)]   # a source or an ability that is no plain id
+        + ["not a row", None]
+        + [ev(163, "cast", 1286970)])                                 # a type that is not asked: nothing is counted
+TABLE = {"data": {"entries": [{"id": 162, "name": "Cuteholy", "total": 1000}, {"id": 230, "total": 333.9},
+                              {"id": 999, "total": 5}, "junk"]}}
+node = {"table": {}, folio.EVENTS: {"data": ROWS, "nextPageTimestamp": None}, folio.TABLE: TABLE}
+out, facts = folio.parse(node, PARTY)
+check(out[162] == {"v": 1, "a": {"1287772": 3, "1287955": 1}, "d": {"1286970": [2, 350, 10]}, "h": {"1287908": [1, 500, 7]}, "t": 1000},
+      "parse: the request's version, auras counted, damage and heals as [events, amount, absorbed], the table's total")
+check(out[165] == {"v": 1, "a": {"1287770": 2, "1287771": 5}, "d": {}, "h": {"1263002": [2, 30, 0]}, "t": 0},
+      "parse: a player with no row in the table has a total of 0; a null amount adds nothing")
+check(folio.VERSION == 1 and list(out[162])[0] == "v", "the record leads with the form of the request that made it")
+check(out[230] == {"v": 1, "a": {"1287425": 4, "1287774": 1},
+                   "d": {"1286716": [1, 70, 0], "1325431": [2, 10, 0], "1303048": [1, 5, 0]},
+                   "c": {"1289063": 1}, "t": 333},
+      "parse: the Orbs player, both damage forms, the curse; a fractional total is cut to an integer")
+check(out[163] == {"v": 1, "a": {}, "d": {}, "t": 0} and out[231] == {"v": 1, "a": {}, "d": {}, "t": 0},
+      "parse: asked and saw nothing is a record with empty counts (an unasked type counts nowhere)")
+check(facts == {"events": 1, "table": 1, "cut": 0, "rows": len(ROWS) - 2, "stray": 4},
+      f"parse: facts count the page, the table, the rows and the four rows that belong to no party member ({facts})")
+check(folio.stat_rune(out[162]) == 1287772 and folio.stat_rune(out[165]) == 1287771 and folio.stat_rune(out[163]) is None
+      and folio.stat_rune({"t": 5}) is None and folio.stat_rune(None) is None,
+      "stat_rune: the stat aura with the most applications, None when none was seen or the events are missing")
+
+cut, fc = folio.parse({folio.EVENTS: {"data": ROWS[:4], "nextPageTimestamp": 123456}, folio.TABLE: None}, PARTY)
+check(all(r.get("x") == 1 and "t" not in r for r in cut.values()) and fc["cut"] == 1 and fc["table"] == 0
+      and cut[162]["a"] == {"1287772": 3, "1287955": 1},
+      "parse: a cut page flags every record; with the table missing there is no total")
+only_t, ft = folio.parse({folio.EVENTS: None, folio.TABLE: TABLE}, PARTY)
+check(only_t[162] == {"v": 1, "t": 1000} and only_t[165] == {"v": 1, "t": 0} and ft == {"events": 0, "table": 1, "cut": 0, "rows": 0, "stray": 0},
+      "parse: the table alone gives records with a total and no counts")
+for label, n in (("both null", {folio.EVENTS: None, folio.TABLE: None}), ("both absent", {"table": {}}),
+                 ("malformed", {folio.EVENTS: {"data": "x"}, folio.TABLE: {"data": {"entries": None}}}),
+                 ("not a dict", None)):
+    o, f2 = folio.parse(n, PARTY)
+    check(o == {} and not any(f2.values()), f"parse: {label} -> no record at all")
+big, _f = folio.parse({folio.EVENTS: {"data": [ev(162, "damage", 1286970, amount=1e999), ev(162, "heal", 1287908, amount=float("nan"))]},
+                        folio.TABLE: {"data": {"entries": [{"id": 162, "total": 1e999}]}}}, PARTY)
+check(big[162]["d"] == {"1286970": [1, 0, 0]} and big[162]["t"] == 0 and big[162]["h"] == {"1287908": [1, 0, 0]},
+      "parse: an infinite or not-a-number amount counts the event and adds nothing")
+check(folio.asked({folio.EVENTS: None}) and folio.asked({folio.TABLE: {}}) and not folio.asked({"table": {}})
+      and not folio.asked(None), "asked: an alias that errored is present and null, and still means asked")
+
+# --- 3. through the caller's seam ---------------------------------------------------------------
+table = json.loads(json.dumps(rd["a0"]["table"]))
+for rk in ("tanks", "healers", "dps"):
+    for p in table["data"]["playerDetails"].get(rk) or []:
+        if p["id"] != 231:                                   # one player keeps no combatantInfo: no gear record
+            p["combatantInfo"] = {"gear": [{"id": 1001, "itemLevel": 720}], "talentTree": [{"id": 11, "rank": 1}]}
+GEAR_KEYS = ["report_code", "fight_id", "character", "server", "class", "spec", "actor", "gear", "talents", "flask"]
+fd.FOLIO_TALLY.clear()
+rows0, gear0 = fd.parse_node(plain, {"table": table}, _Hero())
+check(len(rows0) == 5 and len(gear0) == 4 and all(list(g) == GEAR_KEYS for g in gear0) and not fd.FOLIO_TALLY,
+      "parse_node (not asked): the gear record has exactly the ten keys it had; nothing is tallied")
+rows1, gear1 = fd.parse_node(plain, {"table": table, folio.EVENTS: {"data": ROWS, "nextPageTimestamp": None},
+                                     folio.TABLE: TABLE}, _Hero())
+by = {g["actor"]: g for g in gear1}
+check(rows1 == rows0 and len(gear1) == 5 and all(list(g) == GEAR_KEYS + ["folio"] for g in gear1)
+      and by[162]["folio"] == out[162] and by[163]["folio"] == out[163],
+      "parse_node (asked): player rows unchanged; the record lands last on each gear record, by actor id")
+check(by[231]["gear"] is None and by[231]["talents"] is None and by[231]["folio"] == out[231]
+      and [g["actor"] for g in gear1 if g["actor"] != 231] == [g["actor"] for g in gear0],
+      "parse_node (asked): the player with no combatantInfo gets a record for the Folio alone; the others keep their order")
+check(dict(+fd.FOLIO_TALLY) == {"runs_parsed": 1, "runs": 1, "events": 1, "table": 1, "rows": len(ROWS) - 2, "stray": 4,
+                                "players": 5, "players_stat": 3},
+      f"parse_node (asked): the tally ({dict(+fd.FOLIO_TALLY)})")
+fd.FOLIO_TALLY.clear()
+rows2, gear2 = fd.parse_node(plain, {"table": table, folio.EVENTS: None, folio.TABLE: None}, _Hero())
+check(rows2 == rows0 and gear2 == gear0 and dict(+fd.FOLIO_TALLY) == {"runs_parsed": 1},
+      "parse_node (asked, both errored): the run parses exactly as a run that was not asked")
+# the parser can never raise into the caller, which would mark the run FAILED for good
+_real_parse = folio.parse
+for label, boom in (("raises", lambda *a: (_ for _ in ()).throw(KeyError("boom"))), ("returns junk", lambda *a: (None, None)),
+                    ("raises something odd", lambda *a: (_ for _ in ()).throw(RecursionError("deep")))):
+    fd.FOLIO_TALLY.clear()
+    folio.parse = boom
+    try:
+        rr, gg = fd.parse_node(plain, {"table": table, folio.EVENTS: {"data": ROWS}, folio.TABLE: TABLE}, _Hero())
+        ok_ = rr == rows0 and gg == gear0 and dict(+fd.FOLIO_TALLY) == {"runs_parsed": 1, "errors": 1}
+    except Exception as e:      # noqa: BLE001
+        ok_ = False
+        print("   raised", type(e).__name__, e)
+    finally:
+        folio.parse = _real_parse
+    check(ok_, f"parse_node: a Folio parser that {label} costs the Folio, not the run")
+fd.FOLIO_TALLY.clear()
+rows3, gear3 = fd.parse_node(dict(bundled), {**rd["a0"], "table": table, folio.EVENTS: {"data": ROWS}, folio.TABLE: TABLE}, _Hero())
+check(len(rows3) == 5 and rows3[0]["exec"] == 1 and all("folio" in g for g in gear3),
+      "parse_node (bundled and asked): the bundle's columns and the Folio record together")
+
+# --- 4. the switches ----------------------------------------------------------------------------
+with tempfile.TemporaryDirectory() as tmp:
+    pf = pathlib.Path(tmp) / "folio.paused"
+    check(not folio.paused(env={}, pause_file=pf), "paused: no file, no flag -> on")
+    pf.write_text("")
+    check(folio.paused(env={}, pause_file=pf) and not folio.paused(env={"FOLIO": "on"}, pause_file=pf),
+          "paused: the file pauses; FOLIO=on overrides it")
+    check(folio.paused(env={"FOLIO": "off"}, pause_file=pathlib.Path(tmp) / "absent") and folio.paused(env={"FOLIO": " Off "}, pause_file=pf),
+          "paused: FOLIO=off pauses without the file")
+check(folio.PAUSE_FILE == ROOT / "data" / "folio.paused", "the pause file is data/folio.paused")
+A = folio.affordable
+check(A(300, 7.5, 2560, 12600) and A(1, 2.6, 12193, 12600) and not A(1, 2.6, 12194, 12600)
+      and A(876, 7.5, 2560, 12600) and not A(877, 7.5, 2560, 12600) and not A(24000, 2.6, 2560, 12600),
+      "affordable: every unanswered run must fit under the ceiling less the reserve, with the Folio on each")
+check(not A(1, 2.6, 0, 12600, observed=False) and not A(1, 2.6, 0, 0) and not A(1, 2.6, 0, None) and A(0, 2.6, 0, 12600)
+      and folio.RESERVE == 400.0 and folio.EST_COST == 3.5,
+      "affordable: never without a quota reading or a ceiling")
+
+# --- 4b. a request that carries the Folio comes back after two transport failures --------------
+import wcl_client as W                       # noqa: E402
+
+
+class _Resp:
+    headers: dict = {}
+
+    def __init__(self, status=200, payload=None, junk=False):
+        self.status_code, self._p, self._junk = status, payload, junk
+
+    def json(self):
+        if self._junk:
+            raise ValueError("not json")
+        return self._p
+
+    def raise_for_status(self):
+        pass
+
+
+class _Sess:
+    def __init__(self, script):
+        self.script, self.calls, self.headers = list(script), 0, {}
+
+    def post(self, url, json=None, timeout=None, **kw):
+        self.calls += 1
+        step = self.script.pop(0) if self.script else "ok"
+        if step == "net":
+            raise W.requests.ConnectionError("connection reset")
+        if step == "504":
+            return _Resp(504)
+        if step == "junk":
+            return _Resp(200, junk=True)
+        return _Resp(200, {"data": {"reportData": {"a0": {"table": {"data": {}}}},
+                                    "rateLimitData": {"limitPerHour": 18000, "pointsSpentThisHour": 100, "pointsResetIn": 1800}}})
+
+
+def fetch_through(script, marked):
+    c = W.WCLClient.__new__(W.WCLClient)
+    c.session, c.budget_margin, c.verbose, c.token, c.token_source = _Sess(script), 0.0, False, "x", "env"
+    real_client, real_sleep = fd._worker_client, W.time.sleep
+    q = (fd.QUOTA.limit, fd.QUOTA.fraction, fd.QUOTA.spent, fd.QUOTA.inflight, fd.QUOTA.observed)
+    fd.QUOTA.limit, fd.QUOTA.fraction, fd.QUOTA.spent, fd.QUOTA.inflight, fd.QUOTA.observed = 18000.0, 0.7, 100.0, 0.0, True
+    fd._worker_client, W.time.sleep = (lambda: c), (lambda s: None)
+    try:
+        _b, rep_, _e, _s = fd._fetch_batch([dict(plain, _folio=marked)])
+    finally:
+        fd._worker_client, W.time.sleep = real_client, real_sleep
+        fd.QUOTA.limit, fd.QUOTA.fraction, fd.QUOTA.spent, fd.QUOTA.inflight, fd.QUOTA.observed = q
+    return rep_, c.session.calls
+
+
+for label, script in (("a network error then a 504", ["net", "504", "ok"]), ("two timeouts", ["net", "net", "ok"]),
+                      ("a 504 then a reply that is not JSON", ["504", "junk", "ok"])):
+    rep_, calls = fetch_through(script, marked=True)
+    check(rep_ is None and calls == 2, f"transport: a marked request meeting {label} comes back after two tries")
+rep_, calls = fetch_through(["net", "ok"], marked=True)
+check(rep_ is not None and calls == 2, "transport: a marked request that fails once and then answers is an answer")
+rep_, calls = fetch_through(["net", "504", "junk", "net", "504", "ok"], marked=False)
+check(rep_ is not None and calls == 6, "transport: an unmarked request is retried until it answers, as before")
+check(folio.TRANSPORT_TRIES == 2, "transport: two tries")
+
+# --- 5. the summary stage, end to end with a faked fetch ---------------------------------------
+NOW_MS = int(time.time() * 1000)
+
+
+def ranking(code, minutes_ago):
+    # an hour apart and each with its own clock: two listings closer than two minutes with one clock are one run
+    return {"report": {"code": code, "fightID": 8}, "server": {"region": "EU"}, "duration": 1_100_000 + 7_000 * minutes_ago,
+            "score": 400.0, "medal": "gold", "affixes": [9, 10], "bracketData": 16,
+            "startTime": NOW_MS - minutes_ago * 60_000}
+
+
+sent = []
+SLOT = {}          # code -> its own hour, so no two fixture runs look like one
+
+
+def fake_fetch(batch):
+    rep, errs = {}, fd.AliasErrors()
+    for i, f in enumerate(batch):
+        sent.append((f["code"], bool(f.get("_folio")), fd.batch_query([f]), fd.batch_est_cost([f])))
+        n = {"table": table}
+        if f.get("_folio"):
+            if f["code"].startswith("Err"):
+                n.update({folio.EVENTS: None, folio.TABLE: None})
+                errs[f"a{i}"] = "Internal server error"
+            elif f["code"].startswith("Cut"):
+                n.update({folio.EVENTS: {"data": ROWS, "nextPageTimestamp": 99}, folio.TABLE: None})
+            else:
+                n.update({folio.EVENTS: {"data": ROWS, "nextPageTimestamp": None}, folio.TABLE: TABLE})
+        if f["code"].startswith("Gone"):
+            n = None
+            errs[f"a{i}"] = "This report does not exist."
+            if f["code"].startswith("GoneTop"):
+                errs.top.add(f"a{i}")              # the error's path ends at the alias: it is on the report itself
+        rep[f"a{i}"] = n
+    if any(f["code"].startswith("Boom") and f.get("_folio") for f in batch):
+        return batch, None, {}, 0.0                  # the whole request failed, as _fetch_batch reports it
+    return batch, rep, errs, 0.0
+
+
+def stage(tp, codes, spent, observed=True, env=None):
+    """One summary stage over `codes` (newest first), the quota reading set as given."""
+    raw = tp / "raw"
+    raw.mkdir(exist_ok=True)
+    with (raw / "rankings.jsonl").open("w") as fh:
+        fh.write(json.dumps({"enc": 12993, "bracket": 15, "rankings": [ranking(c, 30 + 60 * SLOT.setdefault(c, len(SLOT))) for c in codes]}) + "\n")
+    fd.QUOTA.limit, fd.QUOTA.fraction, fd.QUOTA.spent, fd.QUOTA.inflight, fd.QUOTA.observed = 18000.0, 0.7, float(spent), 0.0, observed
+    old_env = os.environ.get("FOLIO")
+    if env is not None:
+        os.environ["FOLIO"] = env
+    sent.clear()
+    fd._OUTPUTS.clear()
+    try:
+        fd.fetch_summaries(None)
+    finally:
+        if env is not None:
+            if old_env is None:
+                os.environ.pop("FOLIO", None)
+            else:
+                os.environ["FOLIO"] = old_env
+    health = dict(line.split("=", 1) for line in (fd.PROCESSED / "fetch_health.txt").read_text().splitlines() if "=" in line)
+    gear = [json.loads(line) for line in fd.GEAR_FILE.read_text().splitlines()]
+    done = dict(line.split("\t", 1) for line in fd.SUMMARIES_DONE.read_text().splitlines())
+    return health, gear, done
+
+
+saved = {k: getattr(fd, k) for k in ("ROOT", "RAW", "PROCESSED", "RANKINGS_FILE", "SUMMARIES_DONE", "PLAYERS_FILE", "GEAR_FILE",
+                                     "RUNS_FILE", "EXEC_GATE_FILE", "LEDGER_FILE", "SWEEP_STATS_FILE", "GEAR_CSV", "CSV_FILE",
+                                     "_fetch_batch")}
+qsaved = (fd.QUOTA.limit, fd.QUOTA.fraction, fd.QUOTA.spent, fd.QUOTA.inflight, fd.QUOTA.observed)
+psaved = folio.PAUSE_FILE
+with tempfile.TemporaryDirectory() as tmp:
+    tp = pathlib.Path(tmp)
+    folio.PAUSE_FILE = tp / "folio.paused"        # the stage below must not see the repository's own switch
+    (tp / "data").mkdir()
+    fd.ROOT, fd.RAW, fd.PROCESSED = tp, tp / "raw", tp / "processed"
+    fd.PROCESSED.mkdir()
+    fd.RANKINGS_FILE = fd.RAW / "rankings.jsonl"
+    fd.SUMMARIES_DONE = fd.PROCESSED / "summaries_done.txt"
+    fd.PLAYERS_FILE = fd.PROCESSED / "players.jsonl"
+    fd.GEAR_FILE = fd.PROCESSED / "gear.jsonl"
+    fd.RUNS_FILE = fd.PROCESSED / "runs.jsonl"
+    fd.EXEC_GATE_FILE = fd.PROCESSED / "exec_quota.json"
+    fd.LEDGER_FILE = fd.PROCESSED / "discovered.jsonl"
+    fd.SWEEP_STATS_FILE = fd.PROCESSED / "sweep_stats.json"
+    fd.GEAR_CSV = tp / "gear.jsonl.gz"
+    fd.CSV_FILE = tp / "data" / "mythic_runs.csv.gz"
+    fd.fetch_summaries.hero = _Hero()
+    fd._fetch_batch = fake_fetch
+    os.environ["EXPORT_GEAR"] = "0"
+    os.environ.pop("FOLIO", None)
+    try:
+        # (a) room in the hour: every run is asked; one answers, one errors on both sub-queries, one is cut
+        h, gear, done = stage(tp, ["GoodRunCode00001", "ErrRunCode000002", "CutRunCode000003"], spent=3000)
+        check(sorted(s[:2] for s in sent) == [("CutRunCode000003", True), ("ErrRunCode000002", True), ("GoodRunCode00001", True)]
+              and all("folio: events(fightIDs: [8]" in s[2] and s[3] == 2.6 + 3.5 for s in sent),
+              "stage: with room in the hour every run is marked, asked with the sub-queries and reserved 6.1")
+        check(done == {"GoodRunCode00001:8": "OK", "ErrRunCode000002:8": "OK", "CutRunCode000003:8": "OK"},
+              "stage: all three runs are journaled OK, the one whose Folio errored included")
+        g = {(r["report_code"], r["actor"]): r for r in gear}
+        check(len(gear) == 14 and g[("GoodRunCode00001", 162)]["folio"] == out[162]
+              and all("folio" not in r for r in gear if r["report_code"] == "ErrRunCode000002")
+              and all(r["folio"].get("x") == 1 and "t" not in r["folio"] for r in gear if r["report_code"] == "CutRunCode000003"),
+              "stage: the gear journal carries the record for the run that answered, none for the errored one, a flagged one for the cut page")
+        check(h["folio.paused"] == "0" and h["folio.asked"] == "3" and h["folio.held"] == "0" and h["folio.runs"] == "2"
+              and h["folio.runs_parsed"] == "3" and h["folio.events"] == "2" and h["folio.table"] == "1" and h["folio.cut"] == "1"
+              and h["folio.players"] == "10" and h["folio.players_stat"] == "6" and h["folio.stray"] == "8"
+              and h["folio.errors"] == "0" and h["folio.rows"] == str(2 * (len(ROWS) - 2))
+              and h["folio.lost_batches"] == "0" and h["folio.tripped"] == "0",
+              f"stage: the health lines ({ {k: v for k, v in h.items() if k.startswith('folio.')} })")
+        # (b) an hour that cannot afford even one run with it: the run goes without, and nothing journaled is asked again
+        h, gear, done = stage(tp, ["LateRunCode00004", "GoodRunCode00001"], spent=12194)
+        check([s[:2] for s in sent] == [("LateRunCode00004", False)] and "folio" not in sent[0][2] and sent[0][3] == 2.6
+              and h["folio.asked"] == "0" and h["folio.held"] == "1" and h["folio.players"] == "0"
+              and done.get("LateRunCode00004:8") == "OK"
+              and all("folio" not in r for r in gear if r["report_code"] == "LateRunCode00004"),
+              "stage: an hour that cannot afford it asks the run as before, counted as held; a journaled run is not asked again")
+        # (c) no quota reading at all: not asked
+        h, gear, done = stage(tp, ["BlindRunCode0005"], spent=0, observed=False)
+        check([s[:2] for s in sent] == [("BlindRunCode0005", False)] and h["folio.held"] == "1",
+              "stage: without a quota reading the run goes without the Folio")
+        # (e) a request that fails whole while it carries the Folio: the retry round asks without it
+        h, gear, done = stage(tp, ["BoomRunCode00007"], spent=100)
+        check([s[:2] for s in sent] == [("BoomRunCode00007", True), ("BoomRunCode00007", False)]
+              and "folio" not in sent[1][2] and done.get("BoomRunCode00007:8") == "OK"
+              and h["folio.asked"] == "1" and h["folio.held"] == "0" and h["folio.players"] == "0"
+              and h["folio.lost_batches"] == "1" and h["folio.tripped"] == "1"
+              and all("folio" not in r for r in gear if r["report_code"] == "BoomRunCode00007"),
+              "stage: a request that fails with the Folio in it is retried without, the run is journaled, the stage says it stopped asking")
+        # (f) a report that is gone: never marked FAILED on the answer to a Folio request, only on the retry's
+        h, gear, done = stage(tp, ["GoneRunCode00008"], spent=100)
+        check([s[:2] for s in sent] == [("GoneRunCode00008", True), ("GoneRunCode00008", False)]
+              and done.get("GoneRunCode00008:8", "").startswith("FAILED\tThis report does not exist"),
+              "stage: a gone report is marked FAILED by the plain retry, not by the Folio request")
+        # (g) a quota stop out of a worker: fetch_summaries never reaches its last lines; folio_report still writes them
+        class _Stop(fd.QuotaDeadline):
+            pass
+
+        def stop_fetch(batch):
+            if any(f["code"].startswith("Stop") for f in batch):
+                raise _Stop("the hour is spent")
+            return fake_fetch(batch)
+        fd._fetch_batch = stop_fetch
+        try:
+            stage(tp, ["StopRunCode00009"], spent=100)
+            stopped = False
+        except fd.QuotaDeadline:
+            stopped = True
+        finally:
+            fd._fetch_batch = fake_fetch
+        before_report = (fd.PROCESSED / "fetch_health.txt").read_text()
+        fd.folio_report()
+        after_report = dict(line.split("=", 1) for line in (fd.PROCESSED / "fetch_health.txt").read_text().splitlines() if "=" in line)
+        check(stopped and "folio.asked=" not in before_report and after_report.get("folio.asked") == "1"
+              and after_report.get("folio.players") == "0",
+              "stage: after a quota stop the Folio lines are missing until folio_report() writes them, as main() does")
+        # (h) the committed switch itself, seen by the stage
+        folio.PAUSE_FILE.write_text("")
+        h, gear, done = stage(tp, ["FileRunCode00010"], spent=100)
+        folio.PAUSE_FILE.unlink()
+        check(sorted(s[:2] for s in sent) == [("FileRunCode00010", False), ("StopRunCode00009", False)] and h["folio.paused"] == "1",
+              "stage: data/folio.paused asks no run for it; the run the quota stop left behind is fetched plain")
+        # (i) the gear export: a later copy of a record without the Folio does not displace the copy that has it
+        n_before = sum(1 for r in gear if r["report_code"] == "GoodRunCode00001")
+        with fd.GEAR_FILE.open("a") as fh:
+            for r in gear:
+                if r["report_code"] == "GoodRunCode00001":
+                    fh.write(json.dumps({k: v for k, v in r.items() if k != "folio"}, ensure_ascii=False) + "\n")
+            fh.write(json.dumps({**gear[0], "report_code": "PlainTwiceCode01", "folio": None, "gear": "first"}) + "\n")
+            fh.write(json.dumps({**{k: v for k, v in gear[0].items() if k != "folio"}, "report_code": "PlainTwiceCode01", "gear": "second"}) + "\n")
+        fd.export_gear()
+        import gzip as _gz
+        exp = [json.loads(line) for line in _gz.open(fd.GEAR_CSV, "rt")]
+        good = [r for r in exp if r["report_code"] == "GoodRunCode00001"]
+        twice = [r for r in exp if r["report_code"] == "PlainTwiceCode01"]
+        check(len(good) == n_before == 5 and all("folio" in r for r in good) and len(twice) == 1,
+              "export: one line per player; the copy with the Folio is kept over a later copy without")
+        # (j) the probe: the first marked batch goes out alone; lost, the other batches go plain and every run is journaled
+        codes = ["BoomProbe%07d" % 0] + ["ProbeRun%08d" % i for i in range(1, 20)]
+        h, gear, done = stage(tp, codes, spent=100)
+        first8 = {c for c in codes[:8]}
+        check({s[0] for s in sent if s[1]} == first8 and [s[1] for s in sent[:8]] == [True] * 8
+              and all(done.get(c + ":8") == "OK" for c in codes) and len(sent) == 20 + 8
+              and h["folio.asked"] == "8" and h["folio.lost_batches"] == "1" and h["folio.tripped"] == "1" and h["folio.players"] == "0",
+              "stage: the first marked batch goes out alone; when it is lost no other batch is marked and all twenty runs are journaled")
+        # (k) the answers come back without the events: after one batch of them the stage stops paying
+        codes = ["ErrEmpty%08d" % i for i in range(24)]
+        h, gear, done = stage(tp, codes, spent=100)
+        check(sum(1 for s in sent if s[1]) == 8 and len(sent) == 24 and all(done.get(c + ":8") == "OK" for c in codes)
+              and h["folio.asked"] == "8" and h["folio.tripped"] == "1" and h["folio.events"] == "0" and h["folio.runs_parsed"] == "8",
+              "stage: eight answers without the events and the stage stops asking; the runs are journaled")
+        # (l) a healthy stage of several batches: the probe first, then every batch marked
+        codes = ["ManyRuns%08d" % i for i in range(40)]
+        h, gear, done = stage(tp, codes, spent=100)
+        check([s[1] for s in sent] == [True] * 40 and {s[0] for s in sent[:8]} == set(codes[:8]) and h["folio.asked"] == "40"
+              and h["folio.tripped"] == "0" and h["folio.runs"] == "40" and h["folio.players"] == "200",
+              "stage: a healthy stage marks every batch, the newest eight first and alone")
+        # (m) a queue the hour cannot afford with the Folio: nothing is marked until what is left fits
+        codes = ["Backlog%09d" % i for i in range(400)]
+        h, gear, done = stage(tp, codes, spent=12600 - 400 - 1500)      # room for 245 runs at 2.6 + 3.5
+        marked_ = [s[0] for s in sent if s[1]]
+        check(len(sent) == 400 and all(done.get(c + ":8") == "OK" for c in codes) and 0 < len(marked_) < 400 - 224 + 8
+              and set(marked_) <= set(codes[-180:]) and h["folio.held"] == str(400 - len(marked_)) and h["folio.asked"] == str(len(marked_))
+              and h["folio.tripped"] == "0",
+              f"stage: a queue too long for the hour goes unmarked; only its tail, once it fits, is asked ({len(marked_)} of 400)")
+        h, gear, done = stage(tp, ["Backlog2%08d" % i for i in range(400)], spent=12600 - 400 - 1300)
+        check(not any(s[1] for s in sent) and h["folio.asked"] == "0" and h["folio.held"] == "400",
+              "stage: when the batches in flight alone would not fit, no run of the queue is marked")
+        # (n) a gone report whose error sits on the report node: marked FAILED on the first answer, marked or not
+        h, gear, done = stage(tp, ["GoneTopRun000011"], spent=100)
+        check([s[:2] for s in sent] == [("GoneTopRun000011", True)]
+              and done.get("GoneTopRun000011:8", "").startswith("FAILED\tThis report does not exist") and h["folio.tripped"] == "0",
+              "stage: an error on the report itself marks the run FAILED at once, with no second request")
+        em = fd.alias_error_map([{"message": "This report does not exist.", "path": ["reportData", "a3"]},
+                                 {"message": "Internal server error", "path": ["reportData", "a5", "folio"]},
+                                 {"message": "no path"}, {"message": "odd", "path": ["reportData", "a7", "table", "data"]}])
+        check(dict(em) == {"a3": "This report does not exist.", "a5": "Internal server error", "a7": "odd"} and em.top == {"a3"},
+              "alias_error_map: the message per alias as before, and which errors sit on the report node itself")
+        # (d) paused: not asked, and not counted as held
+        h, gear, done = stage(tp, ["PausedRunCode006"], spent=100, env="off")
+        check([s[:2] for s in sent] == [("PausedRunCode006", False)]
+              and h["folio.paused"] == "1" and h["folio.asked"] == "0" and h["folio.held"] == "0"
+              and done.get("PausedRunCode006:8") == "OK" and done.get("StopRunCode00009:8") == "OK",
+              "stage: FOLIO=off asks no run for it and says so")
+    finally:
+        folio.PAUSE_FILE = psaved
+        for k, v in saved.items():
+            setattr(fd, k, v)
+        fd.QUOTA.limit, fd.QUOTA.fraction, fd.QUOTA.spent, fd.QUOTA.inflight, fd.QUOTA.observed = qsaved
+
+print(f"\n{'ALL OK' if not fails else f'{fails} FAILED'}")
+sys.exit(1 if fails else 0)

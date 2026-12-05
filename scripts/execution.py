@@ -337,7 +337,8 @@ def avoidable_ids(lists: dict, dungeon: str) -> list[int]:
 # the request
 # --------------------------------------------------------------------------
 
-def bundle_subquery(alias: str, code: str, fid, avoidable, kit, lean: bool = False) -> str:
+def bundle_subquery(alias: str, code: str, fid, avoidable, kit, lean: bool = False,
+                    extra: str = "") -> str:
     """One report alias carrying the six tables (§4). The Summary keeps the
     alias `table`, the name the summary stage has always read, so the caller
     path and every existing test see the same node shape. The two filtered
@@ -345,12 +346,16 @@ def bundle_subquery(alias: str, code: str, fid, avoidable, kit, lean: bool = Fal
     is not a table -- and parse as "missing" (None) downstream. `lean` (the
     backfill) is the Summary, the Interrupts and the Dispels tables alone:
     kicks, stops and dispels are what the vetting site scores, and every
-    other table is a point a run the backfill does not need to spend."""
+    other table is a point a run the backfill does not need to spend.
+    `extra` is further sub-queries for the same fight under the same alias
+    (the Omnium Folio's, scripts/folio.py), placed last."""
     f = f"fightIDs: [{int(fid)}]"
     parts = [f"table: table({f}, dataType: Summary)",
              f"interrupts: table({f}, dataType: Interrupts)",
              f"dispels: table({f}, dataType: Dispels)"]
     if lean:
+        if extra:
+            parts.append(extra)
         return f'{alias}: report(code: "{code}") {{ {" ".join(parts)} }}'
     if avoidable:
         ids = ",".join(str(int(i)) for i in avoidable)
@@ -361,6 +366,8 @@ def bundle_subquery(alias: str, code: str, fid, avoidable, kit, lean: bool = Fal
         parts.append(f'casts: table({f}, dataType: Casts, '
                      f'filterExpression: "ability.id in ({ids})")')
     parts.append(f"healing: table({f}, dataType: Healing)")
+    if extra:
+        parts.append(extra)
     return f'{alias}: report(code: "{code}") {{ {" ".join(parts)} }}'
 
 

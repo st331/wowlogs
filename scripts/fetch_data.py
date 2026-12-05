@@ -46,6 +46,7 @@ from cadence import read_cadence
 from retention import (RETENTION_DISK_DAYS, DATED, UNDATED, IMPLAUSIBLE, date_class,
                        disk_cut_ms, in_window, iso as _iso)
 import execution as ex
+import folio
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"
@@ -308,14 +309,26 @@ def seed_from_csv() -> None:
           flush=True)
 
 
-def alias_error_map(errors: list) -> dict:
+class AliasErrors(dict):
+    """alias -> message, plus `top`: the aliases whose error sits on the report node itself (the path ends
+    at the alias). Such an error cannot come from a sub-query under the alias."""
+    top: set
+
+    def __init__(self):
+        super().__init__()
+        self.top = set()
+
+
+def alias_error_map(errors: list) -> AliasErrors:
     """Map alias name ('a3') -> error message from a GraphQL errors array."""
-    out = {}
+    out = AliasErrors()
     for e in errors or []:
         path = e.get("path") or []
-        for part in path:
+        for n, part in enumerate(path):
             if isinstance(part, str) and re.fullmatch(r"a\d+", part):
                 out[part] = e.get("message", "")
+                if n == len(path) - 1:
+                    out.top.add(part)
                 break
     return out
 
@@ -814,9 +827,53 @@ def _spec_of(p: dict) -> str:
     return specs[0] if specs else (icon.split("-", 1)[1] if "-" in icon else "")
 
 
+# What the Folio sub-queries brought this run of the collector, for the
+# fetch.folio.* health lines. Filled where journal rows are made (one thread).
+FOLIO_TALLY: Counter = Counter()
+# ...and what the summary stage decided: paused, runs marked for the Folio,
+# runs sent without it because the hour could not afford the queue with it,
+# marked batches that came back with nothing, and whether the stage stopped
+# asking (with why).
+FOLIO_RUN = {"paused": 0, "asked": 0, "held": 0, "lost": 0, "tripped": 0, "why": ""}
+
+
+def folio_report() -> None:
+    """Print and publish the fetch.folio.* lines from the two tallies above.
+
+    Called at the end of the summary stage AND by main() after it, because a
+    quota stop (QuotaDeadline out of a worker) leaves fetch_summaries before
+    its last lines: the runs under pressure are the ones whose story is
+    needed. Writing twice is harmless, write_outputs keeps the last value."""
+    t, r = FOLIO_TALLY, FOLIO_RUN
+    print(f"[folio] {r['asked']:,} runs asked for their Omnium Folio "
+          f"({r['held']:,} sent without it, the hour could not afford the queue with it; "
+          f"{r['lost']:,} marked batches lost"
+          + (f"; STOPPED ASKING: {r['why']}" if r["tripped"] else "") + "); "
+          f"{t['runs']:,} of {t['runs_parsed']:,} parsed runs brought it "
+          f"(events {t['events']:,}, table {t['table']:,}, page cut {t['cut']:,}, unreadable {t['errors']:,}); "
+          f"{t['players']:,} player records carry it, {t['players_stat']:,} show a stat rune; "
+          f"{t['rows']:,} event rows, {t['stray']:,} from no party member", flush=True)
+    write_outputs(**{"folio.paused": int(r["paused"]),
+                     "folio.asked": r["asked"],
+                     "folio.held": r["held"],
+                     "folio.lost_batches": r["lost"],
+                     "folio.tripped": int(r["tripped"]),
+                     "folio.runs": t["runs"],
+                     "folio.runs_parsed": t["runs_parsed"],
+                     "folio.events": t["events"],
+                     "folio.table": t["table"],
+                     "folio.cut": t["cut"],
+                     "folio.errors": t["errors"],
+                     "folio.players": t["players"],
+                     "folio.players_stat": t["players_stat"],
+                     "folio.rows": t["rows"],
+                     "folio.stray": t["stray"]})
+
+
 def parse_summary(fight: dict, table: dict, hero: HeroResolver,
                   bundle: dict | None = None,
-                  run_out: dict | None = None) -> tuple[list[dict], list[dict]]:
+                  run_out: dict | None = None,
+                  folio_node: dict | None = None) -> tuple[list[dict], list[dict]]:
     """Player rows (+ gear rows) from one run's Summary table.
 
     `bundle` is the report node when the execution bundle was requested
@@ -827,6 +884,11 @@ def parse_summary(fight: dict, table: dict, hero: HeroResolver,
     pots / hs / deaths_chain regardless. `run_out`, when given, is filled
     with the run-level record for the runs journal (exec flag, per-spell
     sums, each None when its table was not fetched).
+
+    `folio_node` is the report node when the run was asked for its Omnium
+    Folio (scripts/folio.py). What came back rides on each player's gear
+    record under "folio": raw counts, by the player's actor id. A record
+    without the key was not asked, or neither sub-query came back.
     """
     data = table.get("data") if isinstance(table, dict) else None
     if not isinstance(data, dict):
@@ -884,6 +946,27 @@ def parse_summary(fight: dict, table: dict, hero: HeroResolver,
             "dispel_spells": dispel_spells if exec_flag and present.get("dispels") else None,
         })
 
+    fol: dict = {}
+    if folio_node is not None:
+        FOLIO_TALLY["runs_parsed"] += 1
+        try:
+            fol, facts = folio.parse(folio_node, party_ids)
+            if not isinstance(fol, dict):
+                raise TypeError("the Folio parser returned no dict")
+        except Exception as e:      # noqa: BLE001 -- on purpose, see below
+            # The caller turns an exception out of here into a permanent FAILED
+            # marker (the 2026-08-27 outage). The Folio is an extra: whatever is
+            # wrong with its answer, the run is journaled without it.
+            fol, facts = {}, None
+            FOLIO_TALLY["errors"] += 1
+            if FOLIO_TALLY["errors"] <= 3:
+                print(f"[folio] {fight.get('code')}:{fight.get('fid')}: the Folio answer could not be "
+                      f"read ({type(e).__name__}: {e}); the run is journaled without it", flush=True)
+        if facts is not None:
+            FOLIO_TALLY["runs"] += int(bool(fol))
+            for k in ("events", "table", "cut", "rows", "stray"):
+                FOLIO_TALLY[k] += facts[k]
+
     rows: list[dict] = []
     gear_rows: list[dict] = []
     for role_key, role in (("tanks", "Tank"), ("healers", "Healer"), ("dps", "DPS")):
@@ -895,7 +978,11 @@ def parse_summary(fight: dict, table: dict, hero: HeroResolver,
             # after spec is resolved -- the gear record carries it
             gear = compact_gear(ci)
             talents = compact_talents(ci)
-            if gear is not None or talents is not None:
+            frec = fol.get(p.get("id"))
+            # a player whose report carried no combatantInfo (about 3% of rows)
+            # has neither gear nor talents and had no record; with a Folio
+            # record they get one, so their runes are not dropped in silence
+            if gear is not None or talents is not None or frec is not None:
                 gear_rows.append({
                     "report_code": fight["code"], "fight_id": fight["fid"],
                     "character": p.get("name"), "server": p.get("server"),
@@ -909,6 +996,12 @@ def parse_summary(fight: dict, table: dict, hero: HeroResolver,
                     "gear": gear, "talents": talents,
                     "flask": compact_flask(ci),
                 })
+                if frec is not None:
+                    # last key of the record, and absent when not asked, so
+                    # every record written before 2026-12-05 keeps its shape
+                    gear_rows[-1]["folio"] = frec
+                    FOLIO_TALLY["players"] += 1
+                    FOLIO_TALLY["players_stat"] += int(folio.stat_rune(frec) is not None)
             rows.append({
                 "character": p.get("name"),
                 "server": p.get("server"),
@@ -976,7 +1069,8 @@ def parse_node(fight: dict, node: dict, hero: HeroResolver,
     batch query returns, so the caller's arity is under test.
     """
     bundle = node if any(k in node for k in ex.BUNDLE_TABLES) else None
-    return parse_summary(fight, node["table"], hero, bundle=bundle, run_out=run_out)
+    return parse_summary(fight, node["table"], hero, bundle=bundle, run_out=run_out,
+                         folio_node=node if folio.asked(node) else None)
 
 
 # A parse exception that fires on EVERY report is a code bug, not a bad
@@ -1139,20 +1233,27 @@ def batch_query(batch: list[dict], lists: dict | None = None) -> str:
     only place aura lists appear, ~1 pt/run more); the owner removed it, so
     re-enabling flask collection means restoring that sub-query -- see git
     history at 82fb19e -- not touching anything else.
+
+    A run the summary stage marked fight["_folio"] carries the Omnium
+    Folio's two sub-queries under the same alias, after everything else
+    (scripts/folio.py: one events page and one damage table). A run without
+    the mark is asked exactly as before.
     """
     lists = lists if lists is not None else _lists()
     parts = []
     for i, f in enumerate(batch):
+        extra = folio.subquery(f["fid"]) if f.get("_folio") else ""
         if f.get("_bundle"):
             parts.append(ex.bundle_subquery(
                 f"a{i}", f["code"], f["fid"],
                 ex.avoidable_ids(lists, f.get("dungeon")),
                 ex.kit_ids(lists, f.get("specs") or []),
-                lean=bool(f.get("_lean"))))
+                lean=bool(f.get("_lean")), extra=extra))
         else:
             parts.append(
                 f'a{i}: report(code: "{f["code"]}") '
-                f'{{ table(fightIDs: [{f["fid"]}], dataType: Summary) }}'
+                f'{{ table(fightIDs: [{f["fid"]}], dataType: Summary)'
+                + (f" {extra}" if extra else "") + " }"
             )
     return "{ reportData { " + " ".join(parts) + " } }"
 
@@ -1162,9 +1263,11 @@ SUMMARY_EST_COST = 2.6      # per Summary-only run (measured 1.47 cold; 1.8x con
 
 def batch_est_cost(batch: list[dict]) -> float:
     """What the governor reserves for one request: the bundle's measured
-    cold cost for gated runs, the standing estimate for the rest."""
-    return sum((ex.EST_COST_BUNDLE_LEAN if f.get("_lean") else ex.EST_COST_BUNDLE)
-               if f.get("_bundle") else SUMMARY_EST_COST
+    cold cost for gated runs, the standing estimate for the rest, and the
+    Folio's on top for the runs asked for it."""
+    return sum(((ex.EST_COST_BUNDLE_LEAN if f.get("_lean") else ex.EST_COST_BUNDLE)
+                if f.get("_bundle") else SUMMARY_EST_COST)
+               + (folio.EST_COST if f.get("_folio") else 0.0)
                for f in batch)
 
 
@@ -1176,8 +1279,12 @@ def _fetch_batch(batch: list[dict]):
     journal anything.
     """
     client = _worker_client()
+    # a request that carries the Folio may not be re-sent for ever on a
+    # transport failure: it comes back, and the retry round asks it plain
+    bounded = folio.TRANSPORT_TRIES if any(f.get("_folio") for f in batch) else None
     try:
-        data = client.query(batch_query(batch), est_cost=batch_est_cost(batch))
+        data = client.query(batch_query(batch), est_cost=batch_est_cost(batch),
+                            fail_after=bounded)
     except RuntimeError as e:
         print(f"[summaries] batch failed, will requeue: {e}", flush=True)
         return batch, None, {}, client.spent
@@ -1346,14 +1453,49 @@ def fetch_summaries(regions: set[str] | None, limit: int | None = None,
               "bundle; the quota is not consulted", flush=True)
     n_bundle = 0             # runs sent with the bundle this run
     n_exec_rows = 0          # bundled player rows journaled this run
+    # The Omnium Folio (scripts/folio.py): two more sub-queries per run,
+    # about 3.3 points. What keeps it from costing the sweep anything is
+    # listed in that module's docstring; all of it is in this function.
+    folio_paused = folio.paused()
+    FOLIO_TALLY.clear()
+    FOLIO_RUN.update(paused=int(folio_paused), asked=0, held=0, lost=0, tripped=0, why="")
+    if folio_paused:
+        print("[folio] PAUSED (data/folio.paused present or FOLIO=off): no run is "
+              "asked for its Omnium Folio this run", flush=True)
+    answered = 0             # runs of the current round whose batch has come back
+    folio_proved = False     # a marked batch has come back with an answer
+    folio_wait = False       # the first marked batch is out and nothing more is submitted until it is back
+    folio_lost_row = 0       # marked batches lost in a row
+
+    def folio_trip(why: str) -> None:
+        """Stop asking for the rest of the stage, and say so where it is read."""
+        if FOLIO_RUN["tripped"]:
+            return
+        FOLIO_RUN["tripped"], FOLIO_RUN["why"] = 1, why
+        print(f"::warning::the Omnium Folio is not being collected this run: {why}. "
+              f"Runs go on without it; they are not asked for it again. "
+              f"See fetch.folio.* in build_health.txt", flush=True)
 
     def gated(b: list[dict]) -> list[dict]:
-        """Decide the bundle per run the moment its batch is submitted."""
+        """Decide the bundle per run and the Folio per batch the moment the batch is submitted."""
         nonlocal n_bundle
         for f in b:
             f["_bundle"] = gate.admits(f.get("specs"), f.get("dungeon"),
                                        f.get("key_level"))
             n_bundle += int(f["_bundle"])
+            f["_folio"] = False      # a run back for a retry carries the mark of its first round
+        # First round only: a run that comes back for a retry is asked as it
+        # always was, so whatever went wrong, the Folio cannot be why it goes
+        # wrong again. And only when the whole queue still fits in the hour
+        # with it (folio.affordable), so a backlog hour loses no run to it.
+        want = (not folio_paused) and retry_round == 0 and not FOLIO_RUN["tripped"]
+        ok = want and folio.affordable(len(pending) - answered,
+                                       batch_est_cost(b) / max(len(b), 1),
+                                       QUOTA.spent, QUOTA.ceiling, QUOTA.observed)
+        for f in b:
+            f["_folio"] = ok
+        FOLIO_RUN["asked"] += len(b) if ok else 0
+        FOLIO_RUN["held"] += len(b) if (want and not ok) else 0
         return b
 
     n_done, t0 = 0, time.time()
@@ -1366,16 +1508,49 @@ def fetch_summaries(regions: set[str] | None, limit: int | None = None,
         batches = [pending[i:i + SUMMARY_BATCH]
                    for i in range(0, len(pending), SUMMARY_BATCH)]
         transient: list[dict] = []
+        answered = 0
 
         # Workers only do HTTP; all journal writes happen on this thread.
         with ThreadPoolExecutor(max_workers=SUMMARY_WORKERS) as pool:
             it = iter(batches)
-            futures = {pool.submit(_fetch_batch, gated(b)) for b in
-                       (next(it, None) for _ in range(SUMMARY_WORKERS * 2)) if b}
+            futures: set = set()
+
+            def fill() -> None:
+                """Keep SUMMARY_WORKERS * 2 batches submitted, as the stage always has.
+
+                THE FOLIO'S PROBE: the first batch marked for the Folio is
+                the last one submitted until it is back. If the request is
+                refused, hangs or errors, one batch learns it (and is retried
+                plain), not twenty-eight; its answer opens the rest. Batches
+                already out, and a stage that marks nothing, are untouched."""
+                nonlocal folio_wait
+                while not STOP and not folio_wait and len(futures) < SUMMARY_WORKERS * 2:
+                    nxt = next(it, None)
+                    if not nxt:
+                        return
+                    b = gated(nxt)
+                    futures.add(pool.submit(_fetch_batch, b))
+                    folio_wait = bool(b[0].get("_folio")) and not folio_proved
+
+            folio_wait = False
+            fill()
             while futures:
                 fut = next(as_completed(futures))
                 futures.remove(fut)
                 batch, rep, errmap, spent = fut.result()
+                answered += len(batch)
+                marked = bool(batch) and bool(batch[0].get("_folio"))
+                if marked:
+                    folio_wait = False
+                if marked and rep is None:
+                    FOLIO_RUN["lost"] += 1
+                    folio_lost_row += 1
+                    if not folio_proved:
+                        folio_trip("the first request that carried it came back with nothing")
+                    elif folio_lost_row >= folio.LOST_TRIP:
+                        folio_trip(f"{folio_lost_row} requests in a row that carried it came back with nothing")
+                elif marked:
+                    folio_proved, folio_lost_row = True, 0
                 if rep is None:
                     transient.extend(batch)  # whole request failed
                 else:
@@ -1386,7 +1561,13 @@ def fetch_summaries(regions: set[str] | None, limit: int | None = None,
                             # only a *permanent* GraphQL error may poison the
                             # journal; anything ambiguous is retried later
                             msg = errmap.get(f"a{i}", "")
-                            if msg and PERMANENT_ERROR.search(msg):
+                            # a run asked with the Folio is never given up on
+                            # in that round: it goes round again without it,
+                            # and only that answer may mark it FAILED. Unless
+                            # the error sits on the report itself (the path
+                            # ends at the alias): no sub-query can cause that.
+                            on_report = f"a{i}" in getattr(errmap, "top", ())
+                            if msg and PERMANENT_ERROR.search(msg) and (on_report or not f.get("_folio")):
                                 done_fh.write(f"{key}\tFAILED\t{msg[:100]}\n")
                                 n_perm += 1
                             else:
@@ -1435,10 +1616,14 @@ def fetch_summaries(regions: set[str] | None, limit: int | None = None,
                 if n_done % EXPORT_EVERY == 0:
                     export()
                     gate.save()
-                if not STOP:
-                    nxt = next(it, None)
-                    if nxt:
-                        futures.add(pool.submit(_fetch_batch, gated(nxt)))
+                # the answers are there and the Folio is not in them: stop
+                # paying for it (every run so marked is journaled, and by the
+                # owner's rule never asked again)
+                ft = FOLIO_TALLY
+                if (marked and ft["runs_parsed"] >= folio.EMPTY_MIN
+                        and ft["events"] < folio.EMPTY_SHARE * ft["runs_parsed"]):
+                    folio_trip(f"only {ft['events']} of {ft['runs_parsed']} answers carried its events")
+                fill()
         pending = transient
         retry_round += 1
     if pending:
@@ -1459,6 +1644,7 @@ def fetch_summaries(regions: set[str] | None, limit: int | None = None,
           f"{gate.stats['no_roster']:,} without a roster), "
           f"{n_exec_rows:,} bundled rows journaled; {gate.cells_full():,} cells "
           f"full, {gate.cells_open():,} filling", flush=True)
+    folio_report()
     write_outputs(**{"exec.bundled_runs": n_bundle,
                      "exec.paused": int(gate.paused),
                      "exec.gated_paused": int(gate.stats["paused"]),
@@ -1534,9 +1720,17 @@ def export_gear() -> None:
             print(f"[journal] skipped {bad} corrupt line(s) in {path.name}",
                   flush=True)
 
-    winner = {}
-    for i, _line, key in _keyed(GEAR_FILE):
-        winner[key] = i
+    # Last copy wins, with one exception (scripts/folio.py): a copy that
+    # carries the Omnium Folio is not displaced by a later copy without one.
+    # A run journaled again by a path that does not ask for the Folio (the
+    # backfill, a regear past the hour's headroom) carries the same gear and
+    # would otherwise erase what can never be asked again.
+    winner, has_folio = {}, {}
+    for i, line, key in _keyed(GEAR_FILE):
+        f = '"folio":' in line
+        if f or not has_folio.get(key):
+            winner[key] = i
+            has_folio[key] = f
     if not winner:
         return
     keep = set(winner.values())
@@ -2039,6 +2233,8 @@ def main() -> None:
         # the next run does. Keep everything fetched so far and exit 0 so the
         # caller's later steps (cache save, build, deploy) still run.
         print(f"[quota] stopping early -- {e}", flush=True)
+        if args.stage in ("all", "summaries"):
+            folio_report()      # the stage's own last lines were never reached
     export()
     # What is left, and when the account's hourly window opens again. The
     # window instant is the client's last rateLimitData reading projected

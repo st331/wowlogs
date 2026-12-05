@@ -462,12 +462,20 @@ class WCLClient:
             QUOTA.observe(rl)
 
     def query(self, gql: str, variables: dict | None = None,
-              est_cost: float = 15.0) -> dict:
+              est_cost: float = 15.0, fail_after: int | None = None) -> dict:
         """Run a GraphQL query; returns the `data` dict.
 
         Automatically appends rateLimitData, enforces the point budget, and
         retries on 429 / quota errors / transient failures.  GraphQL errors
         that only affect some aliases are tolerated (partial data returned).
+
+        fail_after: give up with RuntimeError after this many TRANSPORT
+        failures (a network error or timeout, an HTTP 5xx, a 200 that is not
+        JSON) instead of re-sending the same text until the deadline. None,
+        the default, is the standing behaviour: retry for ever. A caller whose
+        request carries something optional sets it, so the request comes back
+        to be asked again without the optional part (the Omnium Folio,
+        fetch_data._fetch_batch). A 429 and a quota refusal never count.
         """
         if "rateLimitData" not in gql:
             gql = gql.rstrip()
@@ -477,6 +485,14 @@ class WCLClient:
         backoff = 2
         auth_retried = False
         gql_failures = 0
+        transport_failures = 0
+
+        def transport_failed(what: str) -> None:
+            nonlocal transport_failures
+            transport_failures += 1
+            if fail_after and transport_failures >= fail_after:
+                raise RuntimeError(f"transport failure {transport_failures} of {fail_after} allowed: {what}")
+
         while True:
             # Budget guard. Reserves this request's estimated cost against the
             # ceiling before sending, so concurrent workers cannot all clear the
@@ -501,6 +517,7 @@ class WCLClient:
                         API_URL, json={"query": gql, "variables": variables or {}},
                         timeout=120)
                 except requests.RequestException as e:
+                    transport_failed(f"network error: {e}")
                     self._log(f"network error: {e}; retrying in {backoff}s")
                     time.sleep(backoff)
                     backoff = min(backoff * 2, 120)
@@ -528,6 +545,7 @@ class WCLClient:
                     time.sleep(step)
                     continue
                 if r.status_code >= 500:
+                    transport_failed(f"HTTP {r.status_code}")
                     self._log(f"HTTP {r.status_code}; retrying in {backoff}s")
                     time.sleep(backoff)
                     backoff = min(backoff * 2, 120)
@@ -547,6 +565,7 @@ class WCLClient:
                 try:
                     payload = r.json()
                 except ValueError:
+                    transport_failed("non-JSON 200 response")
                     self._log(f"non-JSON 200 response; retrying in {backoff}s")
                     time.sleep(backoff)
                     backoff = min(backoff * 2, 120)
