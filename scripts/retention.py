@@ -25,9 +25,9 @@ Three numbers, imported by every consumer and never retyped:
                           never half-present and a stall freezes the prune
                           instead of eating the window. In September the
                           owner's "day or two extra" was likewise the DISK
-                          number (14 + 2). Regions reset up to 31 hours apart
+                          number (14 + 2). Regions reset up to 32 hours apart
                           (US Tue 15:00 UTC, EU Wed 04:00, the rest Wed
-                          22:00); three days cover that twice over. Disk is
+                          23:00); three days cover that twice over. Disk is
                           strictly wider than anything the builder can want
                           in every case:
                             normal   builder wants >= now - 23 d; disk keeps
@@ -41,7 +41,8 @@ Three numbers, imported by every consumer and never retyped:
                           alignment only the shape. It binds only after
                           collection has stalled for more than two days.
 
-THE WIDENING. Until 2026-12-05 the journals are younger than the window: they
+THE WIDENING (over since 2026-12-05; HELD_FROM is None again). Until
+2026-12-05 the journals were younger than the window: they
 were pruned to 16 days up to 2026-11-27 and grow a day a day from there. The
 oldest reset is part-filled for a region until that region's next reset (US
 and EU until 2026-12-01 and 02; the others were whole on the day), and
@@ -94,7 +95,11 @@ assert RETENTION_DISK_DAYS > RETENTION_MAX_AGE_DAYS, "disk must be strictly wide
 # every region's cut has passed it (after the resets of 1 and 2 December 2026). Then set it to None. The builder
 # reads it with getattr, so removing the name is safe as well; part A of test_widening.py and the builder half of
 # test_retention_warn.py skip themselves with a note. Set it again if the window is ever widened again.
-HELD_FROM = "2026-11-11T19:35:01Z"
+#
+# SET TO None ON 2026-12-05. It was "2026-11-11T19:35:01Z". Every region's cut passed it at the resets of 1 and 2
+# December (the published build of 2026-12-05 09:40 UTC already read retention.held_from=none), and the journals
+# reach their full 24 days today.
+HELD_FROM = None
 
 DAY_MS = 86_400_000
 SKEW_MS = DAY_MS            # an uploader's PC clock may run ahead; one day is skew, more is a bug

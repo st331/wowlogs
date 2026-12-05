@@ -26,7 +26,7 @@ REGION_MISSING_CUTOFF = 0.25
 
 # weekly M+ reset boundaries as (weekday Mon=0, hour UTC) per region
 RESET_RULES = {"US": (1, 15), "EU": (2, 4)}   # US: Tue 15:00, EU: Wed 04:00
-RESET_DEFAULT = (2, 22)                       # KR/TW/CN/unknown: ~Wed 22:00
+RESET_DEFAULT = (2, 23)                       # KR/TW/CN/unknown: Wed 23:00 UTC (22 until 2026-12-05)
 
 # attack style by (class, spec); healers are bucketed by how they attack
 # (Holy Paladin / Mistweaver melee, the rest ranged)
@@ -426,7 +426,7 @@ def main() -> None:
         reset_sel = st.radio(
             "Reset period", list(period_options),
             help="Buckets runs by the weekly M+ reset of the run's own region "
-                 "(US: Tue 15:00 UTC, EU: Wed 04:00 UTC, Asia: ~Wed 22:00 UTC); "
+                 "(US: Tue 15:00 UTC, EU: Wed 04:00 UTC, Asia: Wed 23:00 UTC); "
                  "dates shown use the US boundary")
         reset_period = period_options[reset_sel]
 

@@ -10,11 +10,13 @@ multi-id filter verifiably returns nothing), then rewrites the caches sorted
 so their diffs stay stable. build_site_data.py never fetches: it reads these
 caches only, and a missing cache degrades to all-null names.
 
-Cache files (committed, GROW-ONLY -- merged, never overwritten, so manual
-entries survive every run):
+Cache files (committed; GROW-ONLY within a game build -- merged, never
+overwritten -- and RECONCILED with the live tables when the build changes, see
+THE BUILD below):
   data/names_items.json     {"<itemid>": {"n": "...", "q": 4} | {"n": null}}
   data/names_enchants.json  {"<enchid>": "cleaned name" | null}
-  data/crafted_ids.json     sorted int list (CraftingData's CraftedItemIDs)
+  data/crafted_ids.json     sorted int list: CraftingData's CraftedItemIDs AT
+                            THE LIVE BUILD (the table as read, not a union)
   data/emb_markers.json     sorted int list -- the Embellished limit-category
                             marker bonus ids (whole-table probe, grow-only)
   data/emb_identity.json    {"ids": [...], "names": {"<bonusid>": "name"},
@@ -38,6 +40,39 @@ Icon IMAGES are downloaded once per unseen icon name (zamimg medium JPGs,
 ~2-6 KB each) into data/processed/icons/<icon>.jpg; the build step copies
 them into site/icons/ for self-hosting -- the page never hotlinks and never
 runs third-party scripts.
+
+THE BUILD (2026-12-05). Every game table is read at the LIVE retail build
+(fetch_traits.live_build, the same reading the talent trees are pinned to).
+Asked without a build, wago.tools answers from its newest build of any
+product. From 2026-12-03 that was the 12.2.0 test realm: fourteen crafted item
+ids that are not in the live game entered data/crafted_ids.json the next day,
+and the embellishment identity map was being derived from test-realm tables
+two days after patch 12.1.7 (in the hours a runner's request was not served
+from the site's edge cache, which holds a table per URL for hours). When the
+live build cannot be learned no table is asked at all: a wrong answer to a
+per-id question is cached as "asked, no name" and never asked again. The same
+when the build read is OLDER than the one the caches were last reconciled at:
+the game does not go backwards, so that reading is wrong.
+
+"Live" is the newest build listed that is not staged for download. The list
+is one for the whole world while the regions patch over two days, so for a
+day or two at a patch the tables are a build ahead of some players.
+
+RECONCILED ON A NEW BUILD. Asking only for ids never seen means a name is
+read once and kept: an item patch 12.1.7 renamed ("Veilweaver Trousers" to
+"Veilweaver's Trousers") kept its old name on the page, and 26 enchants cached
+as nameless have had a name in the table since. So when the live build is not
+the one in data/processed/names_build.json, two tables are read whole (ItemSparse
+streamed, three columns; SpellItemEnchantment) and every cached entry is put
+against them: a name the table gives differently is replaced, a cached null
+the table now names is filled, and nothing is ever blanked by a table that
+lacks an id. A hand-typed name therefore survives only where the table has
+none. Refused, with the caches left alone, when the table does not know nine
+in ten of the items the cache names or would rename more than one in fifty:
+that is the wrong table, not a patch. The crafted list is the live table as
+read (the union kept fourteen test-realm ids alive from the Actions cache
+after they were removed by hand), unless it comes back under nine tenths of
+the cached list.
 
 Failure contract: a value of null means "asked, the source had no name" and
 is never re-asked; an ABSENT key means "not asked yet / fetch failed" and is
@@ -147,8 +182,12 @@ ENCH_PREFIX_RE = re.compile(r"^Enchant .*? - ")
 # enchant on every spec. Strip the token and the "+" it belongs to, and keep
 # the stats: "Intellect & Stamina" is what the enchant actually is, and it is
 # worth far more than blanking a row 98.8% of the field is wearing.
-SUBST_RE = re.compile(r"\+?\s*\$[a-zA-Z]+\d*")
+# (also "$13611s1 Mining" and "+$323923s1% Mana": a spell id before the letter, a percent sign after the token)
+SUBST_RE = re.compile(r"\+?\s*\$\d*[a-zA-Z]+\d*%?")
 TIDY_RE = re.compile(r"\s{2,}")
+# The client's colour escapes: "|cnIQ4:Incandescent Essence|r" (a named colour) and "|cffa335ee...|r" (a hex
+# one). Five enchant names carried them onto the page.
+COLOR_RE = re.compile(r"\|c(?:n[^:|]*:|[0-9a-fA-F]{8})|\|r")
 
 _FAILED = object()   # network failure sentinel: retry next run, store nothing
 
@@ -157,7 +196,7 @@ def clean_enchant_name(raw: str | None) -> str | None:
     """Human name from SpellItemEnchantment.Name_lang, or None when empty."""
     if not isinstance(raw, str) or not raw:
         return None
-    s = ENCH_PREFIX_RE.sub("", ATLAS_RE.sub("", raw))
+    s = ENCH_PREFIX_RE.sub("", COLOR_RE.sub("", ATLAS_RE.sub("", raw)))
     s = TIDY_RE.sub(" ", SUBST_RE.sub("", s))
     s = s.strip(" &+,-").strip()
     return s or None
@@ -230,6 +269,113 @@ def _get_csv(path: str, params: dict | None = None):
         return _FAILED
     finally:
         time.sleep(SLEEP_S)
+
+
+# The game build this run's tables are read at; set by main() before the first table is asked.
+BUILD = None
+# The build the caches were last reconciled at. Rides the journal cache, not committed: a lost cache costs one
+# more reconcile (two table reads), nothing else.
+NAMES_STATE = DATA / "processed" / "names_build.json"
+RECONCILE_MIN_KNOWN = 0.90      # of the items the cache names, the share the table must know
+RECONCILE_MAX_RENAMED = 0.02    # ... and the share it may rename (never fewer than 25 allowed)
+CRAFTED_MIN_SHARE = 0.90        # the live crafted table against the cached list
+
+
+def _ver(v) -> tuple:
+    try:
+        return tuple(int(x) for x in str(v).split("."))
+    except ValueError:
+        return ()
+
+
+def _get_cols(path: str, cols: tuple, build: str):
+    """A WHOLE db2 table at `build`, streamed, keeping only `cols` -> {id: {col: value}}, or _FAILED. ItemSparse is
+    52 MB and a hundred columns wide; read whole into dicts it is over a gigabyte."""
+    try:
+        with requests.get(f"{WAGO}/{path}/csv", params={"build": build}, headers=HEADERS,
+                          timeout=TIMEOUT_S * 4, stream=True) as r:
+            if r.status_code != 200:
+                raise RuntimeError(f"HTTP {r.status_code}")
+            r.raw.decode_content = True
+            rd = csv.reader(io.TextIOWrapper(r.raw, encoding="utf-8", newline=""))
+            head = next(rd, None) or []
+            ix = {c: head.index(c) for c in cols if c in head}
+            if "ID" not in ix or len(ix) < 2:
+                raise RuntimeError(f"columns {cols} not all in the table's header")
+            out = {}
+            for row in rd:
+                if len(row) > ix["ID"] and row[ix["ID"]].isdigit():
+                    out[row[ix["ID"]]] = {c: (row[i] if i < len(row) else "") for c, i in ix.items()}
+            return out
+    except Exception as e:                       # noqa: BLE001 -- never block
+        print(f"[names] fetch failed: {path} (whole table at {build}) ({e})", flush=True)
+        return _FAILED
+    finally:
+        time.sleep(SLEEP_S)
+
+
+def reconcile_names(items_c: dict, enchs_c: dict, build: str, log=print):
+    """Put every cached item and enchant name against the live tables. Mutates the two caches; returns the counts,
+    {"refused": why} when the tables look wrong (nothing changed), or _FAILED when a table could not be read."""
+    it = _get_cols("ItemSparse", ("ID", "Display_lang", "OverallQualityID"), build)
+    if it is _FAILED:
+        return _FAILED
+    en = _get_cols("SpellItemEnchantment", ("ID", "Name_lang"), build)
+    if en is _FAILED:
+        return _FAILED
+    named = [k for k, v in items_c.items() if isinstance(v, dict) and v.get("n")]
+    known = sum(1 for k in named if (it.get(k) or {}).get("Display_lang"))
+    renames = [(k, items_c[k]["n"], it[k]["Display_lang"]) for k in named
+               if (it.get(k) or {}).get("Display_lang") and it[k]["Display_lang"] != items_c[k]["n"]]
+    if len(named) >= 50 and known < RECONCILE_MIN_KNOWN * len(named):
+        return {"refused": f"the item table at {build} knows {known:,} of the {len(named):,} items the cache names"}
+    if len(renames) > max(25, RECONCILE_MAX_RENAMED * len(named)):
+        return {"refused": f"the item table at {build} would rename {len(renames):,} of {len(named):,} cached items"}
+    out = {"items_renamed": 0, "items_filled": 0, "quality": 0, "enchants_renamed": 0, "enchants_filled": 0,
+           "items_checked": len(items_c), "enchants_checked": len(enchs_c)}
+    shown = 0
+    for k, v in items_c.items():
+        row = it.get(k)
+        if not isinstance(v, dict) or not row:
+            continue
+        nm = row.get("Display_lang") or None
+        if nm and nm != v.get("n"):
+            kind = "items_renamed" if v.get("n") else "items_filled"
+            if shown < 40:
+                log(f"[names] item {k}: {v.get('n')!r} -> {nm!r}", flush=True)
+                shown += 1
+            v["n"] = nm
+            out[kind] += 1
+        q = row.get("OverallQualityID")
+        if nm and q is not None and str(q).isdigit() and v.get("q") != int(q):
+            v["q"] = int(q)
+            out["quality"] += 1
+    for k, v in list(enchs_c.items()):
+        row = en.get(k)
+        nm = clean_enchant_name(row.get("Name_lang")) if row else None
+        if nm and nm != v:
+            kind = "enchants_renamed" if v else "enchants_filled"
+            if shown < 80:
+                log(f"[names] enchant {k}: {v!r} -> {nm!r}", flush=True)
+                shown += 1
+            enchs_c[k] = nm
+            out[kind] += 1
+    return out
+
+
+def live_build():
+    """The live retail game build, or None when it cannot be learned."""
+    import fetch_traits              # late: fetch_traits imports this module
+    return fetch_traits.live_build()
+
+
+def _table(path: str, params: dict | None = None):
+    """One db2 table (or a filtered slice of it) at the live game build. With
+    no build known nothing is asked and the answer is _FAILED, which every
+    caller treats as 'retry next run': the caches are grow-only."""
+    if not BUILD:
+        return _FAILED
+    return _get_csv(path, {**(params or {}), "build": BUILD})
 
 
 def load_json(path: pathlib.Path, default):
@@ -373,7 +519,7 @@ def scan_journal():
 
 
 def fetch_item(iid: int):
-    rows = _get_csv("ItemSparse", {"filter[ID]": f"exact:{iid}"})
+    rows = _table("ItemSparse", {"filter[ID]": f"exact:{iid}"})
     if rows is _FAILED:
         return _FAILED
     if not rows:
@@ -387,7 +533,7 @@ def fetch_item(iid: int):
 
 
 def fetch_enchant(eid: int):
-    rows = _get_csv("SpellItemEnchantment", {"filter[ID]": f"exact:{eid}"})
+    rows = _table("SpellItemEnchantment", {"filter[ID]": f"exact:{eid}"})
     if rows is _FAILED:
         return _FAILED
     if not rows:
@@ -397,7 +543,7 @@ def fetch_enchant(eid: int):
 
 def fetch_crafted() -> set[int] | object:
     """Every CraftedItemID in CraftingData -- the crafted-item universe."""
-    rows = _get_csv("CraftingData")
+    rows = _table("CraftingData")
     if rows is _FAILED:
         return _FAILED
     out = set()
@@ -411,7 +557,7 @@ def fetch_crafted() -> set[int] | object:
 def fetch_emb_cats() -> set[str] | object:
     """ItemLimitCategory ids whose name contains "Embellished"
     (512 Embellished, 697 Outdoor Embellished today)."""
-    cats = _get_csv("ItemLimitCategory")
+    cats = _table("ItemLimitCategory")
     if cats is _FAILED:
         return _FAILED
     return {str(r.get("ID")) for r in cats
@@ -424,7 +570,7 @@ def fetch_markers(emb_cats: set[str]) -> dict[int, None] | object:
     identity comes from the reagent bonus resolved separately."""
     if not emb_cats:
         return {}
-    rows = _get_csv("ItemBonus", {"filter[Type]": "exact:35"})
+    rows = _table("ItemBonus", {"filter[Type]": "exact:35"})
     if rows is _FAILED:
         return _FAILED
     out: dict[int, None] = {}
@@ -476,10 +622,10 @@ def derive_emb_identity(marker_ids: set[int]):
     with zero drops today, so this costs nothing and is the only one that
     survives Blizzard nesting a backed tree.
     """
-    nodes = _get_csv("ItemBonusTreeNode")
+    nodes = _table("ItemBonusTreeNode")
     if nodes is _FAILED:
         return _FAILED
-    mcri = _get_csv("ModifiedCraftingReagentItem")
+    mcri = _table("ModifiedCraftingReagentItem")
     if mcri is _FAILED:
         return _FAILED
 
@@ -559,7 +705,7 @@ def fetch_emb_name(mcri_id: int):
     name only when they AGREE on one string, else refuse rather than pick.
     None = no published name (an absence, retried next run -- never a
     stored null); _FAILED = network."""
-    rows = _get_csv("ItemSparse",
+    rows = _table("ItemSparse",
                     {"filter[ModifiedCraftingReagentItemID]":
                      f"exact:{mcri_id}"})
     if rows is _FAILED:
@@ -576,7 +722,7 @@ def fetch_emb_items(emb_cats: set[str]) -> dict | object:
     legitimate reading of ItemSparse.LimitCategory."""
     out: dict[str, str] = {}
     for cat in sorted(emb_cats, key=lambda c: int(c)):
-        rows = _get_csv("ItemSparse", {"filter[LimitCategory]": f"exact:{cat}"})
+        rows = _table("ItemSparse", {"filter[LimitCategory]": f"exact:{cat}"})
         if rows is _FAILED:
             return _FAILED
         for r in rows:
@@ -711,6 +857,24 @@ def main(argv=None) -> int:
                          "rest are absent from the caches and retried later")
     args = ap.parse_args(argv)
 
+    global BUILD
+    BUILD = live_build()
+    state = load_json(NAMES_STATE, {})
+    if not isinstance(state, dict):
+        state = {}
+    prev = state.get("build")
+    if BUILD and prev and _ver(BUILD) < _ver(prev):
+        print(f"[names] the builds list names {BUILD} as live, older than {prev} "
+              "which the caches were reconciled at: not believed, no game table "
+              "is asked this run", flush=True)
+        BUILD = None
+    elif BUILD:
+        print(f"[names] game tables read at the live build {BUILD}", flush=True)
+    else:
+        print("[names] the live game build could not be learned: no game table "
+              "is asked this run; names, crafted ids and the embellishment map "
+              "stay as cached and are retried next run", flush=True)
+
     items_c = load_json(NAMES_ITEMS, {})
     enchs_c = load_json(NAMES_ENCHANTS, {})
     # RE-CLEAN, not re-fetch. The cache is grow-only by design, so a name that
@@ -730,6 +894,25 @@ def main(argv=None) -> int:
     crafted_c = set(load_json(CRAFTED_IDS, []))
     icons_c = load_json(NAMES_ICONS, {})
 
+    # a new game build: the cached names against the live tables, once (module docstring)
+    if BUILD and BUILD != prev:
+        rec = reconcile_names(items_c, enchs_c, BUILD)
+        if rec is _FAILED:
+            print(f"[names] reconcile at {BUILD} could not read its tables; retried next run", flush=True)
+        elif rec.get("refused"):
+            print(f"::warning::[names] reconcile REFUSED: {rec['refused']}; the caches are left as they are "
+                  "and no game table is asked this run", flush=True)
+            BUILD = None
+        else:
+            print(f"[names] reconciled at {BUILD} (was {prev or 'never'}): items {rec['items_renamed']} renamed, "
+                  f"{rec['items_filled']} named that had no name, {rec['quality']} quality changes, of "
+                  f"{rec['items_checked']:,}; enchants {rec['enchants_renamed']} renamed, {rec['enchants_filled']} "
+                  f"named, of {rec['enchants_checked']:,}", flush=True)
+            NAMES_STATE.parent.mkdir(parents=True, exist_ok=True)
+            tmp = NAMES_STATE.with_name(NAMES_STATE.name + ".tmp")
+            tmp.write_text(json.dumps({"build": BUILD, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **rec}))
+            tmp.replace(NAMES_STATE)
+
     item_ids, ench_ids = scan_journal()
     budget = [args.limit if args.limit > 0 else float("inf")]
 
@@ -747,11 +930,17 @@ def main(argv=None) -> int:
     if crafted is _FAILED:
         got["failed"] += 1
     else:
-        before = len(crafted_c)
-        crafted_c |= crafted
-        if len(crafted_c) != before:
-            print(f"[names] crafted set: +{len(crafted_c) - before} "
-                  f"({len(crafted_c)} total)")
+        # the live table AS READ, not a union with the cache: the union is what kept test-realm ids alive. A table
+        # that comes back much smaller than the cache is a half-published build, and is not believed
+        if len(crafted_c) >= 50 and len(crafted) < CRAFTED_MIN_SHARE * len(crafted_c):
+            print(f"::warning::[names] crafted table at {BUILD} holds {len(crafted)} ids against {len(crafted_c)} "
+                  "cached: not believed, the cached list is kept", flush=True)
+        else:
+            gone, new = sorted(crafted_c - crafted), sorted(crafted - crafted_c)
+            if gone or new:
+                print(f"[names] crafted set at {BUILD}: +{len(new)} -{len(gone)} ({len(crafted)} total)"
+                      + (f"; no longer in the game: {gone[:20]}" if gone else ""), flush=True)
+            crafted_c = set(crafted)
     emb_cats = fetch_emb_cats()
     if emb_cats is _FAILED:
         got["failed"] += 1

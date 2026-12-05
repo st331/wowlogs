@@ -13,7 +13,22 @@ not by player. This tries the candidate shapes on one fight after the patch and 
   E1  events Buffs, filterExpression on the rune ids and applybuff only   (one row per application)
   E2  events Buffs with no type filter, limit 50                          (what the row types are)
 
-Read-only, about 10 points.
+Part 2 asks one request of four tables on two fights for the runes that have no buff of their own.
+
+WHAT IT FOUND (2026-12-05, runs 47509467715 and 47514467250 of the diagnose workflow):
+  * a Buffs table is grouped by ability whatever viewBy says (T0 = T1 = T2); one table per rune (T3) is per player
+    but costs a request per rune;
+  * E1 is the request that works: the applybuff events filtered to the rune auras, 526 and 898 rows for a whole
+    +22 and +23, no second page, 2.0 points alone. Grouped by SOURCE it gives each player's stat rune, the Orbs
+    core rune and the two defensive runes that proc;
+  * Warcraft Logs books ALL rune damage under one ability, "Omnium Folio" (1302265), so a DamageDone table filtered
+    to the rune damage ids gives one total per player: 0.07% to 0.86% of a damage dealer's damage in those two
+    keys, 2.5% of a tank's. Unleashed Fire, Echoes and Critical Mass are not told apart per player;
+  * Overload, Residual Energy and the new Empowerment leave no event at all;
+  * the four tables in one request cost 2.0 and 4.0 points.
+Nothing collects any of this. It is the measured basis for deciding whether to.
+
+Read-only, about 20 points.
 """
 import json
 import pathlib
@@ -107,6 +122,7 @@ def main():
     for tagf, codef, fidf, whenf, *_r in picks[:2]:
         ff = f"fightIDs: [{fidf}]"
         q = ('{ reportData { r: report(code: "' + codef + '") { '
+             'masterData { actors(type: "Player") { id name subType } } '
              f'all: table({ff}, dataType: DamageDone) '
              f'runes: table({ff}, dataType: DamageDone, filterExpression: "{dexpr}") '
              f'byab: table({ff}, dataType: DamageDone, filterExpression: "{dexpr}", viewBy: Ability) '
@@ -118,6 +134,7 @@ def main():
             print(f"\n[shape] ===== damage, {codef}#{fidf}: REFUSED {type(e).__name__}: {str(e)[:400]}")
             continue
         r = (data.get("reportData") or {}).get("r") or {}
+        roster = {a.get("id"): f"{a.get('name')}/{a.get('subType')}" for a in ((r.get("masterData") or {}).get("actors") or [])}
         spent = (data.get("rateLimitData") or {}).get("pointsSpentThisHour")
         print(f"\n[shape] ===== damage runes, {codef}#{fidf} {whenf}: points spent this hour {spent}" + (f" (+{spent - last:.2f} for the four tables in one request)" if last is not None and spent is not None else ""))
         last = spent if spent is not None else last

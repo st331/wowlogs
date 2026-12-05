@@ -244,11 +244,11 @@ check(hdr and hdr["resets"] == 3 and hdr["cut"] and hdr["max_age_days"] == 23, f
 check(B._window_cuts(df, 0) is None and B._sidecar_window(df, 0) is None, "resets=0 switches the window off")
 
 # ---- outage annotations: filtered to the window at the payload boundary, fail open
-# cuts: US 08-25 15:00, EU 08-26 04:00, and 08-19 22:00 for the regions on the default rule (KR, Unknown), which is
+# cuts: US 08-25 15:00, EU 08-26 04:00, and 08-19 23:00 for the regions on the default rule (KR, Unknown), which is
 # the floor the filter reads. The clock is pinned so the stale-anchor rule cannot move those cuts.
 B.apply_retention(df.copy(), "gaps", now="2026-09-09T12:00:00Z")
 gaps = [{"from": "2026-08-11T00:00:00Z", "to": "2026-08-18T00:00:00Z", "note": "old"},
-        # ends after the EARLIEST cut (08-19 22:00) and before the US one (08-25): kept only because the filter reads
+        # ends after the EARLIEST cut (08-19 23:00) and before the US one (08-25): kept only because the filter reads
         # the earliest cut. This is the gap the case used to call "old"; it was rightly kept all along.
         {"from": "2026-08-13T00:00:00Z", "to": "2026-08-21T00:00:00Z", "note": "after the default-rule cut, before the US cut"},
         {"from": "2026-08-23T00:00:00Z", "to": "2026-08-25T16:00:00Z", "note": "straddles the US cut"},

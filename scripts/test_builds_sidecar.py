@@ -756,6 +756,15 @@ assert fn.clean_enchant_name(
     "Enchant Helm - Empowered Rune of Avoidance |A:foo|a") == \
     "Empowered Rune of Avoidance"
 assert fn.clean_enchant_name("Lively Growth") == "Lively Growth"
+# the client's colour escapes (five enchant names carried them onto the page until 2026-12-05), a name with its
+# own colon, a hex colour; and the tokens the first rule missed: a spell id before the letter, a percent after
+assert fn.clean_enchant_name("|cnIQ4:Incandescent Essence|r") == "Incandescent Essence"
+assert fn.clean_enchant_name("|cnIQ4:Ancient Hash'ey Battle Art: Heat Wave|r") == "Ancient Hash'ey Battle Art: Heat Wave"
+assert fn.clean_enchant_name("|cffa335eeEpic Thing|r") == "Epic Thing"
+assert fn.clean_enchant_name("Battle Art: Heat Wave") == "Battle Art: Heat Wave"
+assert fn.clean_enchant_name("$13611s1 Mining") == "Mining"
+assert fn.clean_enchant_name("Intellect & +$323923s1% Mana") == "Intellect & Mana"
+assert fn.clean_enchant_name("+$k1 Intellect & +$k2 Stamina") == "Intellect & Stamina"
 assert fn.clean_enchant_name("") is None and fn.clean_enchant_name(None) is None
 cache = {"1": "keep me"}
 assert fn.merge_grow_only(cache, {"1": "clobber", "2": None}) == 1
@@ -855,10 +864,42 @@ def fake_get(path, params=None):
 
 
 RAW_CALLS = []
+# The builds list, as wago.tools serves it. fetch_names reads every game table at the live retail build
+# (2026-12-05): the list also holds a build staged for background download and a test-realm product with a
+# higher version, and neither may be the build the tables are asked at.
+BUILDS_URL = "https://wago.tools/api/builds"
+# The live build is 9.10.2.7: neither first nor last in the list, and smaller than 9.9.9.9 when the two are
+# compared as strings. A reading that takes the first, the last, the largest string or a staged build is wrong,
+# and with the names fetcher on this reading a wrong build caches "no such row" as a name for good.
+LIVE = ["9.10.2.7"]
+
+
+def builds_doc(live):
+    return json.dumps({"wow": [{"version": "9.9.9.9"}, {"version": live}, {"version": "7.3.5.25848"},
+                               {"version": "9.11.0.1", "is_bgdl": True}],
+                       "wowt": [{"version": "10.0.0.5"}]}).encode()
+
+
+# The two tables the reconcile reads whole (fetch_names._get_cols), by build. 111 and 7008 agree with what the
+# per-id fetches return; the rest is there for the reconcile cases further down.
+COLS_CALLS = []
+COLS = {"ItemSparse": {"111": {"ID": "111", "Display_lang": "Crown of Testing", "OverallQualityID": "4"},
+                       "444": {"ID": "444", "Display_lang": "Renamed Blade", "OverallQualityID": "4"},
+                       "555": {"ID": "555", "Display_lang": "Named At Last", "OverallQualityID": "3"}},
+        "SpellItemEnchantment": {"7008": {"ID": "7008", "Name_lang": "Enchant Helm - Rune of Tests |A:x|a"},
+                                 "7200": {"ID": "7200", "Name_lang": "|cnIQ4:Filled Enchant|r"},
+                                 "7300": {"ID": "7300", "Name_lang": "Fresh Name"}}}
+
+
+def fake_cols(path, cols, build):
+    COLS_CALLS.append((path, build))
+    return {k: dict(v) for k, v in COLS[path].items()}
 
 
 def fake_raw(url):
     RAW_CALLS.append(url)
+    if url == BUILDS_URL:
+        return builds_doc(LIVE[0])
     if "wowhead.com/item=111&" in url:      # icon present (case-normalized)
         return (b'<wowhead><item id="111">'
                 b'<icon displayId="7">INV_Helm_Test</icon></item></wowhead>')
@@ -877,6 +918,8 @@ with tempfile.TemporaryDirectory() as tmp:
     (tp / "gear.jsonl").write_text(json.dumps(rec) + "\n")
     fn.GEAR_FILE = tp / "gear.jsonl"
     fn.SCAN_STATE = tp / "names_scan.json"       # never the real checkpoint under data/processed
+    fn.NAMES_STATE = tp / "state" / "names_build.json"
+    fn._get_cols = fake_cols
     fn.GEAR_CSV = tp / "absent.jsonl.gz"
     fn.NAMES_ITEMS = tp / "names_items.json"
     fn.NAMES_ENCHANTS = tp / "names_enchants.json"
@@ -903,6 +946,16 @@ with tempfile.TemporaryDirectory() as tmp:
     fn._get_csv = fake_get
     fn._get_raw = fake_raw
     assert fn.main([]) == 0
+    # every table was read at the live build: not the staged one, not the test realm's, and never with no build
+    # (the answer then comes from the site's newest build of any product, which put test-realm ids in the caches)
+    assert fn.BUILD == "9.10.2.7", fn.BUILD
+    assert QUERIED and all(dict(q[1]).get("build") == "9.10.2.7" for q in QUERIED), \
+        [q for q in QUERIED if dict(q[1]).get("build") != "9.10.2.7"][:3]
+    # the first run on a build reconciles the caches with the two whole tables, at that build, and says so
+    assert COLS_CALLS == [("ItemSparse", "9.10.2.7"), ("SpellItemEnchantment", "9.10.2.7")], COLS_CALLS
+    assert json.loads(fn.NAMES_STATE.read_text())["build"] == "9.10.2.7"
+    assert {q[0] for q in QUERIED} >= {"ItemSparse", "SpellItemEnchantment", "CraftingData", "ItemLimitCategory",
+                                       "ItemBonus", "ItemBonusTreeNode", "ModifiedCraftingReagentItem"}, {q[0] for q in QUERIED}
     items = json.loads(fn.NAMES_ITEMS.read_text())
     assert items == {"111": {"n": "Crown of Testing", "q": 4},
                      "333": {"n": None}}, items
@@ -966,7 +1019,94 @@ with tempfile.TemporaryDirectory() as tmp:
     again = json.loads(fn.EMB_IDENTITY.read_text())
     assert again["ids"] == ident["ids"] and again["names"] == ident["names"]
     assert again["run"]["fetched"] == 0, again["run"]   # names never re-asked
-    assert len(RAW_CALLS) == n_raw, RAW_CALLS[n_raw:]
+    assert RAW_CALLS[n_raw:] == [BUILDS_URL], RAW_CALLS[n_raw:]   # the builds list, and nothing else
+    assert len(COLS_CALLS) == 2, COLS_CALLS                       # the same build: no second reconcile
+    # A NEW BUILD RECONCILES THE CACHES (2026-12-05: patch 12.1.7 renamed an item and the page kept the old name;
+    # 26 enchants cached as nameless had a name in the table). A name the table gives differently is replaced, a
+    # cached null the table names is filled, a hand-typed name the table has nothing for survives, and nothing is
+    # blanked. The crafted list becomes the table as read: an id the game no longer has leaves.
+    def _seed(extra_items, extra_ench, crafted):
+        it = json.loads(fn.NAMES_ITEMS.read_text()); it.update(extra_items)
+        fn.NAMES_ITEMS.write_text(json.dumps(it))
+        en = json.loads(fn.NAMES_ENCHANTS.read_text()); en.update(extra_ench)
+        fn.NAMES_ENCHANTS.write_text(json.dumps(en))
+        fn.CRAFTED_IDS.write_text(json.dumps(crafted))
+    _seed({"444": {"n": "Old Blade", "q": 3}, "555": {"n": None}, "666": {"n": "Hand Typed"}},
+          {"7200": None, "7300": "Stale Name", "7400": "Hand Enchant"}, [222, 289528])
+    for iid in ("444", "555", "666"):                    # their icons are not this case's subject
+        ic = json.loads(fn.NAMES_ICONS.read_text()); ic[iid] = None; fn.NAMES_ICONS.write_text(json.dumps(ic))
+    LIVE[0] = "9.10.2.8"
+    assert fn.main([]) == 0
+    assert COLS_CALLS[2:] == [("ItemSparse", "9.10.2.8"), ("SpellItemEnchantment", "9.10.2.8")], COLS_CALLS
+    it = json.loads(fn.NAMES_ITEMS.read_text())
+    assert it["444"] == {"n": "Renamed Blade", "q": 4}, it["444"]
+    assert it["555"] == {"n": "Named At Last", "q": 3}, it["555"]
+    assert it["666"] == {"n": "Hand Typed"} and it["333"] == {"n": None} and it["111"] == {"n": "Crown of Testing", "q": 4}, it
+    en = json.loads(fn.NAMES_ENCHANTS.read_text())
+    assert en == {"7008": "Rune of Tests", "7200": "Filled Enchant", "7300": "Fresh Name", "7400": "Hand Enchant"}, en
+    assert json.loads(fn.CRAFTED_IDS.read_text()) == [222], "the crafted list is the live table as read, not a union"
+    assert json.loads(fn.NAMES_STATE.read_text())["build"] == "9.10.2.8"
+    # THE WRONG TABLE IS REFUSED. A table that does not know the items the cache names (another product's, a
+    # half-published build's) must change nothing, and nothing more is asked at that build this run.
+    n_q, snap = len(QUERIED), {q.name: q.read_text() for q in tp.glob("*.json") if q.name != "emb_identity.json"}
+    big = {str(1000 + i): {"n": f"Item {i}", "q": 2} for i in range(60)}
+    _seed(big, {}, [222])
+    ic = json.loads(fn.NAMES_ICONS.read_text()); ic.update({k: None for k in big}); fn.NAMES_ICONS.write_text(json.dumps(ic))
+    def _content():           # by content: the run rewrites each cache in its own sorted form
+        return {q.name: json.loads(q.read_text()) for q in tp.glob("*.json") if q.name != "emb_identity.json"}
+    held = _content()
+    LIVE[0] = "9.10.2.9"
+    assert fn.main([]) == 0
+    assert fn.BUILD is None and len(QUERIED) == n_q, QUERIED[n_q:]
+    assert _content() == held, {k: v for k, v in _content().items() if v != held.get(k)}
+    assert json.loads(fn.NAMES_STATE.read_text())["build"] == "9.10.2.8", "a refused reconcile is not recorded"
+    for k, v in snap.items():                                    # back to the state before this case
+        (tp / k).write_text(v)
+    # THE GAME DOES NOT GO BACKWARDS. A builds list that names an older build than the one reconciled at is wrong
+    # (a per-id question at a build that lacks the id is answered "no such row" and cached as nameless for good).
+    LIVE[0] = "9.10.2.7"
+    n_c = len(COLS_CALLS)
+    assert fn.main([]) == 0
+    assert fn.BUILD is None and len(QUERIED) == n_q and len(COLS_CALLS) == n_c, (fn.BUILD, QUERIED[n_q:])
+    # A crafted table far smaller than the cached list is a half-published build: the list is kept
+    LIVE[0] = "9.10.2.8"
+    fn.CRAFTED_IDS.write_text(json.dumps(list(range(100, 200))))
+    assert fn.main([]) == 0
+    assert json.loads(fn.CRAFTED_IDS.read_text()) == list(range(100, 200)), "1 id against 100 cached is not believed"
+    fn.CRAFTED_IDS.write_text(json.dumps([222]))
+    assert fn.main([]) == 0                    # one quiet run, so every cache is back in the form a run writes
+    before = _stable()
+    # THE LIVE BUILD CANNOT BE LEARNED, and the tables' site is otherwise up. Asking without a build is the one
+    # thing that must not happen: no table is requested, every cache stays as it is, and the embellishment map
+    # says the tables were not read.
+    # ... and that goes for the per-id questions too: a new item and a new enchant arrive in the journal first
+    def _caches():            # the journal grew, so its scan checkpoint moves; the name caches must not
+        return {k: v for k, v in _stable().items() if k != "names_scan.json"}
+    _, rec2 = make_parse("F2", "Fy", "Mage", "Arcane", gear=[gear_item(888, ench=7999, bonus=[8960])])
+    with (tp / "gear.jsonl").open("a") as fh:
+        fh.write(json.dumps(rec2) + "\n")
+    n_q, n_c, before_c = len(QUERIED), len(COLS_CALLS), _caches()
+    fn._get_raw = lambda url: fn._FAILED if url == BUILDS_URL else fake_raw(url)
+    assert fn.main([]) == 0
+    assert fn.BUILD is None and len(QUERIED) == n_q and len(COLS_CALLS) == n_c, QUERIED[n_q:]
+    assert "888" not in json.loads(fn.NAMES_ITEMS.read_text()) and "7999" not in json.loads(fn.NAMES_ENCHANTS.read_text()), \
+        "an id nobody could ask about is absent, to be asked next run: never cached as nameless"
+    assert _caches() == before_c
+    blind = json.loads(fn.EMB_IDENTITY.read_text())
+    assert blind["ids"] == ident["ids"] and blind["names"] == ident["names"]
+    assert blind["run"]["ok"] is False and blind["run"]["failures"] >= 1, blind["run"]
+    # a builds list that holds no live retail build at all (only a staged one) is the same case
+    fn._get_raw = lambda url: (json.dumps({"wow": [{"version": "9.11.0.1", "is_bgdl": True}], "wowt": [{"version": "10.0.0.5"}]}).encode()
+                               if url == BUILDS_URL else fake_raw(url))
+    assert fn.main([]) == 0
+    assert fn.BUILD is None and len(QUERIED) == n_q, QUERIED[n_q:]
+    assert _caches() == before_c
+    fn._get_raw = fake_raw
+    # with the build known again the two new ids are asked, at it
+    assert fn.main([]) == 0
+    assert all(dict(q[1]).get("build") == "9.10.2.8" for q in QUERIED[n_q:]) and len(QUERIED) > n_q, QUERIED[n_q:]
+    assert "888" in json.loads(fn.NAMES_ITEMS.read_text()) and "7999" in json.loads(fn.NAMES_ENCHANTS.read_text())
+    before = _stable()
     # total network failure: caches unchanged, still exit 0, and the identity
     # map SURVIVES verbatim while saying out loud that db2 did not answer
     fn._get_csv = lambda path, params=None: fn._FAILED
@@ -995,8 +1135,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert starved["run"]["empty_derivation"] is True, starved["run"]
     assert starved["run"]["ok"] is False, starved["run"]
 print("fetch_names: stubbed run seeds every cache + the icon image (junk "
-      "icon name sanitized to null); idempotent -- second run makes zero "
-      "raw fetches; total failure keeps the identity map and says so")
+      "icon name sanitized to null); every table read at the live build, none "
+      "asked when it cannot be learned; idempotent -- the second run fetches "
+      "the builds list and nothing else; total failure keeps the identity map "
+      "and says so")
 print("emb v3    : missive absent from identity (v1); reagent LimitCategory "
       "never read and the Item hop deleted (v2); nested id found; unbacked "
       "tree skipped; leak dropped; tier disagreement refused; NO nulls; "
@@ -1182,7 +1324,7 @@ print("sel         : entry->node conversion, hash-identical sets, modal "
 # 880 is an older tree whose every node names the spec (three votes), 900 is
 # the live one, which holds the spec's hero selector. The spec's newest
 # loadout row points at 880; the other spec's points at 900. The live game is
-# at build 9.9.9.1; the tables' newest build is a test-realm one, 9.9.10.5,
+# at build 9.9.10.1; the tables' newest build is a test-realm one, 9.9.12.5,
 # and asking without a build would get THAT.
 DB2 = {
     "TraitTreeLoadout": [{"ID": "1", "ChrSpecializationID": "65",
@@ -1283,22 +1425,24 @@ def fake_db2(path, params=None):
     return rows
 
 
-LIVE = ["9.9.9.1"]
+LIVE = ["9.9.10.1"]
 
 
 def fake_traw(url):
     RAW_CALLS.append(url)
     if url == ft.WAGO_BUILDS:
-        # newest first by list position is NOT trusted: 9.9.9.1 is listed
-        # last. 9.9.11.0 is next patch's build, staged for background
+        # list position is NOT trusted: 9.9.10.1 is listed in the middle.
+        # 9.9.11.0 is next patch's build, staged for background
         # download under the live product days before it is live.
         return json.dumps({
-            "wowt": [{"product": "wowt", "version": "9.9.10.5"}],
+            "wowt": [{"product": "wowt", "version": "9.9.12.5"}],
             "wow": [{"product": "wow", "version": "9.9.11.0",
                      "is_bgdl": True},
-                    {"product": "wow", "version": "9.9.8.7",
-                     "is_bgdl": False},
                     {"product": "wow", "version": LIVE[0],
+                     "is_bgdl": False},
+                    # an older build, listed last, and LARGER than the live one
+                    # as a string ("9.9.9" > "9.9.1"): versions are numbers
+                    {"product": "wow", "version": "9.9.9.5",
                      "is_bgdl": False}]}).encode()
     if "nether.wowhead.com/tooltip/spell/111111" in url:
         return b'{"name":"Spell One","icon":"Spell_One_Icon"}'
@@ -1321,9 +1465,9 @@ with tempfile.TemporaryDirectory() as tmp:
     # every table was asked for AT THE LIVE BUILD -- never the bare request
     # that answers with the test realm's tables, and never the build staged
     # for download, though it is listed under the live product and is newer
-    assert ft.live_build() == "9.9.9.1"
-    assert CSV_BUILDS and set(CSV_BUILDS) == {"9.9.9.1"}, set(CSV_BUILDS)
-    assert g["v"] == 2 and g["build"] == "9.9.9.1"
+    assert ft.live_build() == "9.9.10.1"
+    assert CSV_BUILDS and set(CSV_BUILDS) == {"9.9.10.1"}, set(CSV_BUILDS)
+    assert g["v"] == 2 and g["build"] == "9.9.10.1"
     # the class tree of a spec is the one holding its hero selector: the
     # loadout table said 880, and 880 has more nodes naming the spec
     assert g["specs"] == {"70": 900, "65": 900}, g["specs"]
@@ -1364,19 +1508,19 @@ with tempfile.TemporaryDirectory() as tmp:
     # THE GAME PATCHES: the live build moves, and the trees are read again at
     # the new one with nobody asking. An entry the game dropped does not stay
     # behind as a phantom option of its node.
-    LIVE[0] = "9.9.9.2"
+    LIVE[0] = "9.9.10.2"
     dropped = DB2["TraitNodeXTraitNodeEntry"].pop(1)          # 50003
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         assert ft.main([]) == 0
     g2 = json.loads(ft.TRAIT_GEOMETRY.read_text())
-    assert g2["build"] == "9.9.9.2" and set(CSV_BUILDS[n_csv:]) == {"9.9.9.2"}
+    assert g2["build"] == "9.9.10.2" and set(CSV_BUILDS[n_csv:]) == {"9.9.10.2"}
     assert "50003" not in g2["entries"] and "50004" in g2["entries"]
     assert "no longer in the game: 0 nodes, 1 entries" in buf.getvalue(), \
         buf.getvalue()
     DB2["TraitNodeXTraitNodeEntry"].insert(1, dropped)
     # THE NEXT HOURLY RUN starts from a fresh checkout: the committed file is
-    # still the one read at 9.9.9.1. The copy the last run left in the
+    # still the one read at 9.9.10.1. The copy the last run left in the
     # collector's cache is newer and is used -- no table is read again.
     after = ft.TRAIT_GEOMETRY.read_text()
     assert ft.CARRIED_GEOMETRY.read_text() == after
@@ -1387,7 +1531,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert ft.main([]) == 0
     assert len(CSV_BUILDS) == n_csv, "the carried copy was not used"
     assert ft.TRAIT_GEOMETRY.read_text() == after
-    assert "geometry read at 9.9.9.2 by an earlier run" in buf.getvalue()
+    assert "geometry read at 9.9.10.2 by an earlier run" in buf.getvalue()
     # ...and a cache copy OLDER than the committed file is never used
     ft.CARRIED_GEOMETRY.write_text(before)
     buf = io.StringIO()
@@ -1397,7 +1541,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert ft.TRAIT_GEOMETRY.read_text() == after == ft.CARRIED_GEOMETRY.read_text()
     # a build whose tables are not published yet comes back nearly empty:
     # refused, the cache stays as it was, and the run says why
-    LIVE[0] = "9.9.9.3"
+    LIVE[0] = "9.9.10.3"
     before = ft.TRAIT_GEOMETRY.read_text()
     full_nodes = DB2["TraitNode"]
     DB2["TraitNode"] = full_nodes[:1]

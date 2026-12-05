@@ -215,6 +215,46 @@ vocabulary (spec auras, named abilities, set-bonus scalars, compensating auras,
 time- and hero-gated hotfixes). The dashboard hides the toggle when there is
 nothing to project.
 
+## When the game patches
+
+Checked against patch 12.1.7 on 2026-12-05 (`fleet/checklist.md`, section AO).
+
+**Follow the game by themselves, at the live retail build** (the newest build of product `wow`
+on wago.tools that is not staged for download; the list is one for the world, so for a day or
+two at a patch it is ahead of the regions still waiting):
+
+- The talent trees (`fetch_traits.py`, `data/trait_geometry.json`) are read again the hour the
+  build changes, and the import strings with them.
+- Item and enchant names (`fetch_names.py`) are asked once per id and kept. The hour the build
+  changes, every cached name is put against the live tables: a renamed item takes its new
+  name, an enchant that had none gets one, and nothing is blanked. The crafted-item list is
+  the live table as read. The embellishment map is derived whole every run.
+- A table asked without a build is answered from the newest build of any product, which is the
+  test realm for weeks before a patch, so neither script asks without one, and neither
+  believes a build older than the last it used.
+- Derived from the data on every build: dungeon timers, item-level bounds, the default key
+  range.
+
+**By hand, and only when the patch touches them:**
+
+- `data/tuning_patches.json`: a class-tuning pass, with the instant it went live per region. Not
+  a content patch. An entry switches the page to rows after it by default.
+- `scripts/fixtures/talent_strings.json`: when a class tree changes, `test_talent_string.py`
+  says how many strings it left out (see Tests).
+- `data/hero_talent_map.json` (`build_hero_map.py`): when hero trees change.
+- The weekly reset table: `RESET_RULES` and `RESET_DEFAULT` in `build_site_data.py` (Americas
+  Tuesday 15:00 UTC, Europe Wednesday 04:00, everything else Wednesday 23:00). The payload
+  carries it and the page buckets by the payload's, so there is one copy; the page keeps the
+  table as it was before 2026-12-05 only for a payload built before then.
+  `test_reset_buckets.py` runs both. (`dashboard.py`, the retired Season 1 page, has its own.)
+- A new season: `ZONE_ID`, `ENCOUNTERS` and `BRACKETS` in `fetch_data.py`.
+- The spell lists of the execution bundle live in the addon's repository (`execution.LISTS_URL`).
+
+**Not collected: the Omnium Folio.** Warcraft Logs does not put a player's runes in the Summary
+table. They reach a report as buffs during the fight and as one damage ability named "Omnium
+Folio". `scripts/diag_folio.py` and `scripts/diag_folio_shape.py` show where, and what one
+request per run would return.
+
 ## Dashboard
 
 * Groups by **Class / Spec / Hero Talent**, with tabs for Average and Median

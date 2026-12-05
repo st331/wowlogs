@@ -890,3 +890,36 @@
       `test_watchdog_probe.py` ties it to `scripts/retention.py`, which nothing did before.
     - The payload is gzipped at this size (above 8 MB), so the site serves `data.json.gz`
       again; nothing reads the plain form's absence as a fault.
+
+47. **PATCH 12.1.7 (owner, 2026-12-05: "update all the code to match the latest patch, including
+    any changes to the omnium folio or other things").**
+
+    MY READING, not the owner's words. "Match the latest patch" means: find everything in the
+    code and the committed data that depends on the game's version, bring what is stale up to
+    12.1.7, and say what was checked and needed nothing. It does not, by itself, order a new
+    feature. The Omnium Folio is named because it is what the patch changed; the dashboard
+    held nothing about it before, so there was nothing of it to update.
+
+    What follows from it (fleet/checklist.md, section AO):
+    - THE PATCH MOVED NOTHING THE PAGE SHOWS. No class, talent, dungeon, timer, item level,
+      enchant or embellishment changed, and measured damage at the same key and dungeon is
+      within 0.6% of the week before. So the page says nothing about the patch (#45: a
+      sentence only qualifies a figure with a number or reports something abnormal now).
+    - NO ENTRY IN `data/tuning_patches.json`. That file is for class tuning; an entry would
+      have hidden nine rows in ten by default.
+    - FIXED: the names fetcher read the game tables from the 12.2 test realm (14 crafted ids
+      that are not in the game) and never re-read a name, so an item the patch renamed kept
+      its old one and 26 enchants had none; names now follow the live build. Fifteen enchant
+      names showed raw client codes. The Asian weekly reset was an hour early in the code,
+      and the page now takes the reset table from the payload instead of keeping a copy.
+    - THE OMNIUM FOLIO IS NOT COLLECTED, AND I DID NOT START COLLECTING IT. Warcraft Logs
+      does not put a player's runes in the table the collector reads. One more request per
+      run (2 points, about 4% more quota at the current rate) would give each player's stat
+      rune, whether the core rune is Orbs, and the Folio's share of their damage (0.1% to
+      0.9% for damage dealers in the keys sampled). Three runes, the new Empowerment among
+      them, leave no trace in a log. Why I asked instead of building it: it is a new column,
+      a new request per run and a new panel, and the two earlier features of this kind (the
+      flask column, the trinket Lab) were removed on the owner's word (#39). ASKED in the
+      report of 2026-12-05; not answered yet.
+    - FOUND AND LEFT FOR THE OWNER: Pulse and Compare pool key levels, so a week with more
+      +23s reads as specs "Surging". Asked in the same report.

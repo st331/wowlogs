@@ -37,8 +37,15 @@ TYPES = {1: "stat(legacy)", 2: "stat alloc", 3: "quality", 4: "name suffix",
 
 
 def item_bonus() -> dict[int, list[tuple]]:
+    # at the live game build: asked without one the table comes from the newest build of any product, which is
+    # the test realm for weeks before a patch (fetch_names.py, THE BUILD)
+    import fetch_names
+    build = fetch_names.live_build()
+    if not build:
+        sys.exit("[diag] the live game build could not be learned; not reading ItemBonus from an unknown build")
+    print(f"[diag] ItemBonus at game build {build}")
     raw = urllib.request.urlopen(
-        urllib.request.Request("https://wago.tools/db2/ItemBonus/csv", headers=UA),
+        urllib.request.Request(f"https://wago.tools/db2/ItemBonus/csv?build={build}", headers=UA),
         timeout=180).read().decode("utf-8", "replace")
     out: dict[int, list[tuple]] = collections.defaultdict(list)
     for r in csv.DictReader(io.StringIO(raw)):

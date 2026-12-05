@@ -5,13 +5,20 @@ The builder (build_site_data.py _window_mask) keeps or drops a RUN by the reset 
 most of its rows carry, a row with no region casting no vote. The page (site/index.html computeResetBuckets) puts
 every row in one of the resets the policy keeps (0 = this reset, 1 = last reset, ...) or past the window. The two
 must agree, or the page hides rows the builder shipped: until 2026-11-26 the page read each row's own region, so the
-one member of an EU run that was filed under no region took the default boundary (Wed 22:00 UTC instead of Wed 04:00)
+one member of an EU run that was filed under no region took the default boundary (then Wed 22:00 UTC, instead of Wed 04:00)
 and was marked past the window while its four group mates were shown. 1 row on that day's payload, and nothing on
 the page said so.
 
 This runs the page's own function in node over a synthetic payload and the builder's own function over the same
 rows, and requires: a row is past the window on the page exactly when the builder drops it; every row of a run
 sits in one bucket; the count of rows past the window is the count the page would print.
+
+SINCE 2026-12-05 THE PAGE TAKES THE RESET TABLE FROM THE PAYLOAD (retention.reset_rules, the builder's own), so
+the two cannot disagree on a boundary: that day the Asian reset was corrected from Wednesday 22:00 UTC to 23:00,
+and a page with its own copy would have called five shipped rows "past the kept resets" until the next build. A
+payload without the table was built before that day; the page then uses its legacy table (Asia at 22:00), which
+is what that payload was cut by. Both are run here: the page over a payload carrying the builder's table against
+the builder, and the page over a payload without one against the builder as it was.
 
 Nothing here is a literal reset count. The cut is the current reset less 7 x (RETENTION_RESETS - 1) days and every
 boundary between two kept buckets is probed, so the file holds for two resets (the policy until 2026-11-28) and
@@ -34,21 +41,32 @@ html = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
 m = re.search(r"^function computeResetBuckets\(\)\{.*?^\}\n", html, re.S | re.M)
 assert m, "computeResetBuckets() not found in the page"
 FN = m.group(0)
-m = re.search(r"^const RESET_RULES = [^\n]*\n", html, re.M)
-assert m, "RESET_RULES not found in the page"
-RULES = m.group(0)
-assert "US:[1,15]" in RULES and "EU:[2,4]" in RULES and "RESET_DEFAULT=[2,22]" in RULES, "the page's reset table moved: " + RULES.strip()
-assert b.RESET_RULES == {"US": (1, 15), "EU": (2, 4)} and b.RESET_DEFAULT == (2, 22), "the builder's reset table moved"
+m = re.search(r"^const RESET_RULES_LEGACY = [^\n]*\n", html, re.M)
+assert m, "RESET_RULES_LEGACY not found in the page"
+m2 = re.search(r"^function resetRules\(\)\{.*?^\}\n", html, re.S | re.M)
+assert m2, "resetRules() not found in the page"
+RULES = m.group(0) + m2.group(0)
+# the page has no table of its own for a payload that carries one; its legacy table is the builder's before 2026-12-05
+assert m.group(0).strip() == 'const RESET_RULES_LEGACY = {US:[1,15], EU:[2,4], "*":[2,22]};', "the page's legacy reset table moved: " + m.group(0).strip()
+assert "RESET_DEFAULT" not in html and "RESET_RULES[" not in html, "the page buckets by resetRules(), nothing else"
+# the Asian reset is Wednesday 23:00 UTC (22 until 2026-12-05; see RESET_DEFAULT in the builder for the evidence)
+assert b.RESET_RULES == {"US": (1, 15), "EU": (2, 4)} and b.RESET_DEFAULT == (2, 23), "the builder's reset table moved"
+assert b.reset_rules_doc() == {"US": [1, 15], "EU": [2, 4], "*": [2, 23]}, b.reset_rules_doc()
+assert '"retention": {**RETENTION_INFO, "reset_rules": reset_rules_doc()},' in (ROOT / "scripts" / "build_site_data.py").read_text(), \
+    "the payload carries the builder's reset table"
 
 EPOCH = pd.Timestamp("2026-01-01T00:00:00Z")
-NOW = pd.Timestamp("2026-11-26T07:32:00Z")          # a Thursday: US reset Tue 24 15:00, EU Wed 25 04:00, others Wed 25 22:00
+NOW = pd.Timestamp("2026-11-26T07:32:00Z")          # a Thursday: US reset Tue 24 15:00, EU Wed 25 04:00, others Wed 25 23:00
 REGIONS = ["CN", "EU", "KR", "US", "Unknown"]
 N = b.RETENTION_RESETS
 assert N >= 2, "the retention window is off, or holds a single reset"
 LAST = N - 1                                        # the oldest bucket the policy keeps
 WEEK, H = pd.Timedelta(days=7), pd.Timedelta(hours=1)
 RESET = {"US": pd.Timestamp("2026-11-24T15:00:00Z"), "EU": pd.Timestamp("2026-11-25T04:00:00Z"),
-         "KR": pd.Timestamp("2026-11-25T22:00:00Z"), "CN": pd.Timestamp("2026-11-25T22:00:00Z")}
+         "KR": pd.Timestamp("2026-11-25T23:00:00Z"), "CN": pd.Timestamp("2026-11-25T23:00:00Z")}
+# the fixture's reset instants are the builder's own rule, not a second copy of it
+for _reg, _t in RESET.items():
+    assert b.reset_instants(NOW, [_reg])[_reg] == _t, f"{_reg}: the builder's newest reset at {NOW} is {b.reset_instants(NOW, [_reg])[_reg]}, the fixture says {_t}"
 CUT = {r: t - WEEK * LAST for r, t in RESET.items()}
 DEF_CUT = CUT["KR"]                                 # a run nobody can place is cut on the default boundary
 
@@ -99,7 +117,8 @@ assert facts["floored"] == 0 and not facts["stale"], "the age ceiling must not m
 anchor = facts["anchor"]
 
 payload = {
-    "D": {"epoch": "2026-01-01", "regions": REGIONS, "retention": {"anchor": anchor.strftime("%Y-%m-%dT%H:%M:%SZ"), "resets": N}},
+    "D": {"epoch": "2026-01-01", "regions": REGIONS, "retention": {"anchor": anchor.strftime("%Y-%m-%dT%H:%M:%SZ"), "resets": N,
+                                                                   "reset_rules": b.reset_rules_doc()}},
     "R": {"day": [int((r["start"] - EPOCH) // pd.Timedelta(days=1)) for r in rows],
           "hr": [int(r["start"].hour) for r in rows],
           "reg": [REGIONS.index(r["region"] or "Unknown") for r in rows],
@@ -111,6 +130,8 @@ HARNESS = """
 const P=JSON.parse(require('fs').readFileSync(process.argv[2],'utf8'));
 let D=P.D, R=P.R, N=R.day.length, runCount=P.runCount;
 if(process.argv[3]==='days') delete R.hr;
+if(process.argv[4]==='legacy') delete D.retention.reset_rules;                  // a payload built before 2026-12-05
+if(process.argv[4]==='broken') D.retention.reset_rules={US:[1,15], EU:[2,4]};   // a table with no "*" is not a table
 let KEEP_BUCKETS=+P.D.retention.resets, outWindowRows=0; const OUTW=1000;
 %s
 let availWeeks=[], weekCounts=new Map(), usB0=0, bucketSpan=new Map(), resetHoles=[], curMinDay=0, curMaxDay=-1;
@@ -120,11 +141,11 @@ computeResetBuckets();
 console.log(JSON.stringify({rb:Array.from(R.rbucket), rreg:Array.from(R.rreg), out:outWindowRows, wc:[...weekCounts], avail:availWeeks}));
 """ % (RULES, FN)
 
-def page(mode):
+def page(mode, table="shipped"):
     with tempfile.TemporaryDirectory() as td:
         pj, js = pathlib.Path(td) / "p.json", pathlib.Path(td) / "h.js"
         pj.write_text(json.dumps(payload)); js.write_text(HARNESS)
-        out = subprocess.run(["node", str(js), str(pj), mode], capture_output=True, text=True, timeout=60)
+        out = subprocess.run(["node", str(js), str(pj), mode, table], capture_output=True, text=True, timeout=60)
         assert out.returncode == 0, "the page's computeResetBuckets() threw in node:\n" + out.stderr[-800:]
         return json.loads(out.stdout)
 
@@ -168,6 +189,25 @@ for ri, (label, start, regs) in enumerate(runs):
     bk = {days["rb"][i] for i, r in enumerate(rows) if r["run"] == ri}
     assert len(bk) == 1, f"day fallback: one run sits in more than one bucket: {label}: {sorted(bk)}"
 
+# ---- a payload from before 2026-12-05 carries no table: the page buckets it by the legacy one, which is the rule
+# that payload was cut by, so it hides exactly what the builder of that day dropped and nothing it shipped
+_now_rule = b.RESET_DEFAULT
+b.RESET_DEFAULT = (2, 22)
+try:
+    keep_old, _ = b._window_mask(df, b.RETENTION_RESETS, b.RETENTION_MAX_AGE_DAYS, NOW)
+finally:
+    b.RESET_DEFAULT = _now_rule
+assert int((keep_old != keep).sum()) > 0, "the fixture holds no run in the hour the two rules differ on"
+for table in ("legacy", "broken"):
+    old = page("hours", table)
+    wrong = [f"{r['label']} (row region {r['region']}): the builder of that day {'kept' if keep_old[i] else 'dropped'} it, page bucket {old['rb'][i]}"
+             for i, r in enumerate(rows) if (old["rb"][i] == OUTW) == bool(keep_old[i])]
+    assert not wrong, f"a payload with {'no' if table == 'legacy' else 'a malformed'} reset table: the page and the legacy rule disagree:\n  " + "\n  ".join(wrong)
+    assert old["out"] == int((~keep_old).sum())
+# and the transition itself: the rows the two rules disagree on are shown by the legacy page and hidden by neither
+moved = [r["label"] for i, r in enumerate(rows) if keep_old[i] != keep[i]]
+
 print(f"reset buckets at {N} resets (cuts " + ", ".join(f"{r} {t:%m-%d %H:%M}" for r, t in CUT.items()) + f"): {len(runs)} runs, {len(rows)} rows; "
-      f"the page hides exactly the {int((~keep).sum())} rows the builder drops; buckets {sorted(w for w in got['avail'] if w < 999)}; one bucket and one region per run")
+      f"the page hides exactly the {int((~keep).sum())} rows the builder drops; buckets {sorted(w for w in got['avail'] if w < 999)}; one bucket and one region per run; "
+      f"a payload with no reset table is bucketed by the legacy one ({len(set(moved))} runs differ between the two rules)")
 print("\nPASS")

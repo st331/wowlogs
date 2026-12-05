@@ -66,6 +66,12 @@ Every run asks for the live build (one request); when it is not the build the
 cache was read at, the geometry is re-read at once -- the game patched, and a
 tree from before the patch is exactly as wrong as one from after it. A build
 staged for background download is not the live build (see live_build). The
+live build is one for the whole world while the regions patch over two days:
+the list named 12.1.7.71138 from 2026-12-01 02:20 UTC, thirteen hours before
+the Americas went down for it and two days before Asia had it. That was
+harmless (12.1.7 changed no class tree); a patch that does change one puts the
+new tree on the page a day or two before the last region plays it.
+fetch_names.py reads its tables at the same build since 2026-12-05. The
 refreshed file also rides the collector's cache (data/processed), so the next
 run does not read it all again; that copy is used only when it is newer than
 the committed one. A refresh
@@ -283,7 +289,7 @@ def fetch_geometry(build):
             "subtrees": subtrees, "trees": trees, "entries": entries}
 
 
-def fetch_visibility(trees: dict, node_tree: dict, get=None):
+def fetch_visibility(trees: dict, node_tree: dict, get):
     """Who sees which node and which nodes are free, written INTO `trees`
     ("vis", "grant"); returns ({chrSpecId: treeId}, {chrSpecId: "Class|Spec"})
     or None on any failed table (the caller then keeps the previous cache).
@@ -291,7 +297,8 @@ def fetch_visibility(trees: dict, node_tree: dict, get=None):
     The spec key is the class and spec names with spaces removed, which is how
     Warcraft Logs spells them ("DemonHunter|Devourer", "Hunter|BeastMastery").
     """
-    get = get or fn._get_csv
+    # `get` is the caller's getter, pinned to a build. There is no default: a table asked without a build is
+    # answered from the tables' newest build of any product (fetch_names.py, THE BUILD).
     tables = {}
     for t in ("TraitCond", "TraitNodeXTraitCond", "TraitNodeGroupXTraitCond",
               "TraitNodeGroupXTraitNode", "SpecSetMember",

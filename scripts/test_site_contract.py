@@ -49,7 +49,7 @@ _b = (ROOT / "scripts" / "build_site_data.py").read_text()
 assert '"caps": {"items": item_cap' in _b and '"stats_all": list(SIDECAR_STATS)' in _b and _b.count("_retention_header(df, ") >= 2, "sidecar headers carry caps/window/stats_all, the window from retention"
 # 2026-09-14 retention: the build drops rows; the payload ships what it dropped and where it cut,
 # every sidecar window is BOUND to the retention constant, and the sentence leads with the policy
-assert '"retention": dict(RETENTION_INFO)' in _b and "SIDECAR_WINDOW_RESETS = RETENTION_RESETS" in _b and "BUILDS_WINDOW_RESETS = RETENTION_RESETS" in _b, "retention facts ship; sidecar windows bind to retention"
+assert '"retention": {**RETENTION_INFO, "reset_rules": reset_rules_doc()},' in _b and "function resetRules(){" in html and 'const [wd,hh]=RR[reg]||RR["*"];' in html and "SIDECAR_WINDOW_RESETS = RETENTION_RESETS" in _b and "BUILDS_WINDOW_RESETS = RETENTION_RESETS" in _b, "retention facts ship, the builder's reset table with them, and the page buckets by that table (scripts/test_reset_buckets.py runs it); sidecar windows bind to retention"
 assert '"coverage": coverage' in (ROOT / "scripts" / "build_site_data.py").read_text() and 'persist_sweep_stats({"sweep.public_runs"' in (ROOT / "scripts" / "fetch_data.py").read_text(), "coverage facts flow fetch -> build; the payload carries them and the page prints none of it"
 # 2026-09-14 retention (owner): the page buckets on the builder's anchor and has no control that reaches
 # past the resets the policy keeps (two until 2026-11-28, three since). (It no longer STATES the window in a

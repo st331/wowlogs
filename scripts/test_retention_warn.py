@@ -86,7 +86,8 @@ assert "state.bPicked=false" in INIT_PERIODS, "a new payload must start with nob
 
 # The retention block published by the build of 2026-11-28 05:56:23Z (refresh run #6071), cut to what the page
 # reads. The first three-reset build, 04:55:39Z, carried the same cuts and no held_from: the builder did not
-# write one yet.
+# write one yet. Its CN, KR and Unknown cuts are at 22:00 because the builder's rule for Asia was an hour early
+# until 2026-12-05; the block stands as published, and the builder half below compares the US and EU cuts only.
 REGIONS = ["CN", "EU", "KR", "US", "Unknown"]
 CUT = {"CN": "2026-11-11T22:00:00Z", "EU": "2026-11-11T04:00:00Z", "KR": "2026-11-11T22:00:00Z",
        "US": "2026-11-10T15:00:00Z", "Unknown": "2026-11-11T22:00:00Z"}
@@ -106,7 +107,7 @@ if getattr(R, "HELD_FROM", None) and R.RETENTION_RESETS == 3:
                        "report_code": [f"W{i}" for i in range(len(rows))], "fight_id": 1})
     B.apply_retention(df.copy(), "warn", now=pd.Timestamp("2026-11-28T05:56:23Z"))
     info = copy.deepcopy(B.RETENTION_INFO)
-    check(info["held_from"] == HELD == R.HELD_FROM and {k: info["cut"][k] for k in ("CN", "EU", "KR", "US")} == {k: CUT[k] for k in ("CN", "EU", "KR", "US")}
+    check(info["held_from"] == HELD == R.HELD_FROM and {k: info["cut"][k] for k in ("EU", "US")} == {k: CUT[k] for k in ("EU", "US")}
           and info["resets"] == 3 and info["oldest_seen"] == FIX["oldest_seen"] and info["window_before_data"] is False,
           f"the builder ships the block the page is tested on: held_from {info['held_from']}, cuts {info['cut']}")
     # the two numbers in the sentence, from what the builder returned

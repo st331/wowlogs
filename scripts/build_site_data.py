@@ -3560,7 +3560,7 @@ def build(name: str, cfg: dict) -> None:
         # runs collected vs published on this build; equal unless a MAX_RUNS
         # cap is back, in which case the client shows it (never a silent sample)
         "sample": dict(SAMPLE_INFO),
-        "retention": dict(RETENTION_INFO),
+        "retention": {**RETENTION_INFO, "reset_rules": reset_rules_doc()},
         # what the leaderboard sweep listed / could not list (see above);
         # {} until a fetch on or after 2026-09-08 has run
         "coverage": coverage,
@@ -3725,7 +3725,26 @@ def build(name: str, cfg: dict) -> None:
 # live here was removed on 2026-09-02 at the owner's request.
 # --------------------------------------------------------------------------
 RESET_RULES = {"US": (1, 15), "EU": (2, 4)}   # (weekday, hour UTC), Mon = 0
-RESET_DEFAULT = (2, 22)
+# Everything else (Korea, Taiwan, China, and a row with no region): Wednesday
+# 23:00 UTC, Thursday 07:00 in Taipei and Beijing, 08:00 in Seoul. This read
+# 22 until 2026-12-05. The data settles it. A key started after the reset
+# cannot carry the outgoing week's affix, and the weekly affix shows from +5.
+# Over the six Wednesdays from 2026-10-28 (the seeds of 2026-11-12 and
+# 2026-12-05), every Asian run at +5 to +11 started in the 22:00 hour carries
+# the OUTGOING affix (3 of 3: China 10-28 22:13 and 11-04 22:36, Korea 11-11
+# 22:07) and every one in the 23:00 hour the incoming (7 of 7, the earliest
+# at 23:40). Taiwan has no such run in either hour and rests on Raider.IO,
+# whose season starts for kr, tw and cn are at 23:00 UTC in three seasons.
+# One hour a week of Asian runs (4 of 34,216 in a 24-day seed) sat in the
+# wrong reset.
+RESET_DEFAULT = (2, 23)
+
+
+def reset_rules_doc() -> dict:
+    """The table as the payload carries it (retention.reset_rules): the page
+    buckets by THIS, so a boundary cannot differ between the two. "*" is the
+    rule for every region without one of its own."""
+    return {**{reg: list(v) for reg, v in RESET_RULES.items()}, "*": list(RESET_DEFAULT)}
 
 
 def reset_instants(now, regions):

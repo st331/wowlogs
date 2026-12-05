@@ -56,7 +56,7 @@ out = B.apply_retention(df.copy(), "widen", now=ANCHOR + pd.Timedelta(minutes=5)
 info = copy.deepcopy(B.RETENTION_INFO)
 back = pd.Timedelta(days=7 * (R.RETENTION_RESETS - 1))
 cut = {"US": pd.Timestamp("2026-11-24T15:00:00Z") - back, "EU": pd.Timestamp("2026-11-25T04:00:00Z") - back,
-       "KR": pd.Timestamp("2026-11-25T22:00:00Z") - back}
+       "KR": pd.Timestamp("2026-11-25T23:00:00Z") - back}
 check(info["cut"]["US"] == cut["US"].strftime("%Y-%m-%dT%H:%M:%SZ") and info["floored"] == 0 and not info["stale"],
       f"the cut is the reset cut, not the age floor: {info['cut']}")
 want = {f"W{i}" for i, (reg, t) in enumerate(rows) if t >= cut[reg]}

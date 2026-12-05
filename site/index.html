@@ -1612,7 +1612,18 @@ const RANGED = new Set(["Druid|Balance","Druid|Restoration","Evoker|Augmentation
   "Mage|Arcane","Mage|Fire","Mage|Frost","Priest|Discipline","Priest|Holy","Priest|Shadow",
   "Shaman|Elemental","Shaman|Restoration","Warlock|Affliction","Warlock|Demonology",
   "Warlock|Destruction"]);
-const RESET_RULES = {US:[1,15], EU:[2,4]}, RESET_DEFAULT=[2,22]; // [weekday Mon=0, hour UTC]
+/* The weekly reset table, [weekday Mon=0, hour UTC] per region, "*" for every region without a rule of its own
+   (Korea, Taiwan, China, unknown). It is the BUILDER's: the payload carries it (retention.reset_rules, since
+   2026-12-05) and the page buckets by that, so a boundary cannot differ between the page and the rows it was
+   handed. A payload without one was built before that day, when the builder cut Asia at Wednesday 22:00 UTC, an
+   hour early (the reset is 23:00): the legacy table reproduces those cuts, so such a payload still shows every
+   row it ships. */
+const RESET_RULES_LEGACY = {US:[1,15], EU:[2,4], "*":[2,22]};
+function resetRules(){
+  const r=retInfo(), t=r&&r.reset_rules;
+  const ok=v=>Array.isArray(v)&&v.length===2&&Number.isInteger(v[0])&&v[0]>=0&&v[0]<7&&Number.isInteger(v[1])&&v[1]>=0&&v[1]<24;
+  return (t&&typeof t==="object"&&ok(t["*"])&&Object.keys(t).every(k=>ok(t[k])))?t:RESET_RULES_LEGACY;
+}
 
 const TABS = [
   {id:"avg", label:"Average DPS", fmt:fmtInt, betterUp:true, inlay:"deaths",
@@ -2429,9 +2440,9 @@ function computeResetBuckets(){
   // runs appear "within a few hours" of the rollover. That is the day
   // fallback, not the game.
   const HR=(R.hr&&R.hr.length===N)?R.hr:null;
-  const boundsH={}, boundsD={};
+  const boundsH={}, boundsD={}, RR=resetRules();
   D.regions.forEach((reg,ri)=>{
-    const [wd,hh]=RESET_RULES[reg]||RESET_DEFAULT;
+    const [wd,hh]=RR[reg]||RR["*"];
     const b=new Date(now); b.setUTCHours(hh,0,0,0);
     const shift=(((b.getUTCDay()+6)%7)-wd+7)%7;
     b.setUTCDate(b.getUTCDate()-shift);
@@ -2507,7 +2518,7 @@ function computeResetBuckets(){
   const nowH=Math.floor((wallNow-epoch)/36e5);   // wall clock: "reset N hours ago" stays honest
   resetHoles=[];
   for(const [ri,n] of regAll)
-    if(n>0&&!reg0.get(ri)&&RESET_RULES[D.regions[ri]])
+    if(n>0&&!reg0.get(ri)&&D.regions[ri]!=="*"&&RR[D.regions[ri]])
       resetHoles.push({reg:D.regions[ri], agoH:Math.max(0,nowH-boundsH[ri]), rows:n});
   resetHoles.sort((a,b)=>a.agoH-b.agoH);
   availWeeks=[...weekCounts.keys()].sort((a,b)=>a-b);

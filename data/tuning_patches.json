@@ -4,14 +4,22 @@
     "The dashboard's 'Since latest tuning' filter compares each run's exact start",
     "instant (epoch ms, UTC) against the cutoff for the region whose realm the run",
     "was played on, so a run counts only once tuning was live for it. Add a new",
-    "entry at the TOP after each pass - the dashboard and the LLM export always",
-    "use patches[0], and both hide the filter while this list is empty.",
+    "entry at the TOP after each pass - the dashboard always uses patches[0],",
+    "and hides the filter while this list is empty.",
     "",
     "'regions' maps a WCL region code to the ISO8601 UTC instant tuning went live",
     "there; 'default' covers every region not listed.",
     "",
     "Emptied at the Season 2 launch: the Aug 18 pass shipped with the season, so",
-    "every recorded run already postdates it and there is nothing to split on."
+    "every recorded run already postdates it and there is nothing to split on.",
+    "",
+    "A CONTENT PATCH IS NOT A TUNING PASS. Patch 12.1.7 (live 2026-12-02 in the",
+    "Americas and Europe, 2026-12-03 in Asia) is deliberately not entered: it",
+    "changed no class or talent, and measured damage at the same key and dungeon",
+    "did not move (within 0.6%). An entry also switches the page to rows after",
+    "it by default, which on the day would have hidden nine rows in ten, emptied",
+    "'Last reset' and Pulse's baseline, and tightened the trust gate. Checked on",
+    "a scratch build, 2026-12-05 (fleet/checklist.md, section AO)."
   ],
   "patches": []
 }

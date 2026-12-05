@@ -379,12 +379,33 @@ readable without the Actions log API (which returns only tails).
   trip the refusal again. The fix when wanted: apply the grace first and judge the share
   on what would remain. (This entry first said the refusal "fires every time" and the
   share "can only fall"; both were wrong.)
-- **After 2 December 2026: set `retention.HELD_FROM = None`** (scripts/retention.py). The
-  part-filled warning is inert from the EU reset of that day; the constant, the builder's
-  `held_from` and the page's `retentionShort()` then do nothing. Setting it to None is
-  safe (the builder reads it with getattr; `test_widening.py` runs that). Removing the
-  page's sentence and `test_retention_warn.py`'s first half can follow, or stay for the
-  next widening.
+- **`retention.HELD_FROM` is None since 2026-12-05** (checklist 297). The page's part-filled
+  sentence and the first half of `test_retention_warn.py` stay for the next widening.
+- **OMNIUM FOLIO: not collected; the owner was asked 2026-12-05 (user_prefs #47, checklist
+  293).** What one more request per run would give, measured: `events(dataType: Buffs,
+  filterExpression: "ability.id in (rune auras) and type = applybuff")`, 2.0 points, 500 to
+  900 rows a key, grouped by source: the stat rune of every player (always visible), the
+  core rune when it is Void-Touched Orbs, a defensive rune when it procs. A DamageDone
+  table filtered to the rune damage ids adds the Folio's share of each player's damage
+  (Warcraft Logs books it all as "Omnium Folio", 1302265). Overload, Residual Energy and
+  Empowerment cannot be seen at all; Unleashed Fire, Echoes and Critical Mass only as part
+  of that one total. Cost at today's intake (60 to 80 new runs an hour): 120 to 320 points
+  an hour on about 3,000, under the 70% cap of 12,600. If it is wanted: a rune table keyed
+  by SPELL id (12.1.7 gave the amplifier row a new node and new entries; the spells kept
+  theirs), forward only from the day it starts, and a place on the Character screen beside
+  enchants. Until 8 and 9 December players hold 6 of 7 nodes.
+- **PULSE AND COMPARE POOL KEY LEVELS (found 2026-12-05, checklist 299; the owner was
+  asked).** A period's figure is pooled over the key band in view and damage rises about
+  5.5% a key level, so two periods with different key mixes differ for that alone. This
+  reset: Retribution +4.5% "Surging" on the page, -0.8% at the same key, dungeon and
+  region. The fix, if wanted: weight period B to period A's key mix per spec (direct
+  standardisation) in `renderPulse` and the Compare badges, and say nothing more.
+- **Look again after one full post-patch reset** (US from 2026-12-08 15:00 UTC, EU from
+  2026-12-09 04:00): the step at the patch per spec, Elemental Shaman first (-1.7% on 216
+  rows); whether intake came back; and whether a seventh Folio node moved anything.
+- **The addon repository's `lists.json` says "Re-seed each patch"** and is still at version
+  12.1, generated 2026-09-27. 12.1.7 changed no class ability, so nothing in it should
+  have moved; it is that repository's to re-seed.
 - **Off-leaderboard loss from the outage.** Runs from Aug 27–31 that dropped off their
   (dungeon, key) leaderboard before the fix cannot be re-swept; Aug 28 is the worst day.
   Recovering them would need a resurrect-by-report-code stage (the FAILED keys are known).
