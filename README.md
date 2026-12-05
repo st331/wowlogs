@@ -251,12 +251,10 @@ two at a patch it is ahead of the regions still waiting):
   `test_reset_buckets.py` runs both. (`dashboard.py`, the retired Season 1 page, has its own.)
 - A new season: `ZONE_ID`, `ENCOUNTERS` and `BRACKETS` in `fetch_data.py`.
 - The spell lists of the execution bundle live in the addon's repository (`execution.LISTS_URL`).
-
-**Not collected: the Omnium Folio.** Warcraft Logs does not put a player's runes in the Summary
-table. They reach a report as buff and damage events during the fight; a damage table folds
-them into one ability named "Omnium Folio", the events keep each rune's own spell id.
-`scripts/diag_folio.py` and `scripts/diag_folio_shape.py` show where, and what two more requests
-per run would return.
+- The Omnium Folio's runes, when a patch adds or changes one: the ids `scripts/folio.py` asks
+  Warcraft Logs for, and `data/folio_runes.json`, which says which logged id means which rune.
+  `test_folio_sidecar.py` fails while the two disagree. Raise `folio.VERSION` with any change to
+  what is asked, and add the rune's icon to `site/icons`. See The Omnium Folio.
 
 ## Dashboard
 
@@ -282,6 +280,9 @@ per run would return.
   sortable.
 * A **Top Comps** table ranks 5-player compositions by a key-normalised
   Strength score, sortable on every column.
+* The Character screen's **Folio** tab: which Omnium Folio rune the players
+  around the chosen percentile run on each node, with shares and counts (see
+  The Omnium Folio).
 
 ## Data dictionary (`data/mythic_runs.csv.gz`)
 
@@ -366,6 +367,78 @@ ever pulled from Warcraft Logs twice (§1). What this repository adds:
   `baselines.*` land in `build_health.txt`, sizes and the largest shard included, with a
   flag when the set is over the 40 MB budget (13 MB gzipped today with no
   bundled rows; ~27 MB projected once half the runs carry the bundle).
+
+## The Omnium Folio
+
+The Folio is a tree of runes outside the class talents (seven nodes since patch 12.1.7).
+Warcraft Logs carries a player's runes nowhere it carries a build: not in the Summary table,
+not in the talent tree. A rune is in a report only through what it does in the fight. So
+since 2026-12-05 each run is asked, beside its Summary table and under the same report alias,
+for two more things (`scripts/folio.py`, which lists every spell id and what it is):
+
+* one page of events over every event type, filtered to the rune auras, the rune damage, the
+  rune heals and the curse of Echoes;
+* one damage table filtered to every rune's damage, which gives each player's Folio damage.
+
+In the collector's own request of eight runs this costs about 1.5 points a run on top of the
+Summary (2.8 together, 9.0 with the six-table bundle; `scripts/diag_folio_batch.py`).
+
+* **What is stored is raw.** Counts per player, by the event's source, on the player's gear
+  journal record under `folio`; the layout is in `folio.py`. Which rune a count means is
+  decided in the builder from `data/folio_runes.json`, so a correction needs no run asked
+  again. A player with no gear in the report gets a record for the Folio alone.
+* **Forward only.** A run fetched before 2026-12-05 14:46 UTC has no record and never will:
+  no run is asked twice. The same goes for a run fetched while the Folio was paused, held
+  back or tripped (below).
+* **What a log cannot show.** Overload and Residual Energy, the two amplifiers that only
+  enlarge another rune's numbers. The page's Amplifier row is Echoes against "Overload,
+  Residual Energy or none", and that residual holds the row when it leads (the rune table's
+  `rest_leads`): it is a choice of its own, and Echoes was on one player of forty in the first
+  keys measured. Lingering and Empowerment are no choice and have no row. And a rune that
+  never fired in a key: "none seen" is not "not taken", so a defensive rune's share is a floor.
+* **The sidecar.** `build_site_data.folio_sidecar` writes `folio.json.gz`, row-aligned with
+  the payload like the stats and builds sidecars: a flags byte, one byte per node (an index
+  into the node's runes, 0 = none of them seen) and the Folio's damage in basis points of the
+  player's own damage. A row is known only when its events came back whole (a page cut at
+  10,000 rows is not) and its record was made by a form of the request that asked for every
+  rune of the table (a rune added later carries `since`). The header carries the payload's
+  own `built` stamp: the page fetches the document lazily, and refuses one of another build
+  even when the row count agrees. A failure in it costs the sidecar, never the build.
+* **The page.** A fourth tab on the Character screen, "Folio", when the sidecar is there. One
+  row per node: the most-run rune, its share of the Folio-known parses in the lens window and
+  its n, the others behind the expander, the residual last. A node none of whose runes anyone
+  in the window shows is headed by its residual, never by a rune at n=0. No floor: a share
+  prints at any n. The section head carries the median of the Folio's share of the players'
+  own damage, over Folio-known rows only, and not for a healer (against a healer's own small
+  damage it reads several times a damage dealer's, and the Folio's heals are not in it).
+  While the sidecar is still on its way a restored Folio tab draws Gear and keeps the place;
+  the request gives up after 30 seconds.
+* **What keeps it from costing the sweep anything** (all in `fetch_data.fetch_summaries`):
+  a batch is marked for the Folio only when every run still unanswered fits under the hour's
+  ceiling with it, each priced at what the governor reserves for a bundled run with the Folio
+  (11 points) while the bundle is on, so a backlog hour marks nothing; first round only, a
+  retry is asked as before, and a run fetched again for its gear is not asked for its Folio
+  again; a marked request gets one try, and on a network error, a timeout, a 4xx, a 5xx or a
+  reply that is not JSON it comes back to be asked plain in the retry round; marked batches go
+  out one at a time until one has come back with the Folio's events; when two marked batches
+  in a row bring none of the events, or eight marked runs have been answered and under half
+  brought them, the stage stops asking, the batches not yet sent go out plain, it prints a
+  workflow warning and writes `fetch.folio.tripped=1`, and the next hour tries again; a marked
+  run is not marked FAILED on that answer unless the error is on the report itself; the parser
+  cannot raise into the caller.
+* **Pausing it.** Commit an empty `data/folio.paused` (or set `FOLIO=off` in the environment)
+  and no run is asked for its Folio; everything else goes on. `fetch.folio.paused` says which
+  state a run was in.
+* **Health lines.** From the collector, as `fetch.folio.*` in `build_health.txt`: `paused`,
+  `asked`, `held` (sent without it because the hour could not afford the queue with it),
+  `lost_batches`, `answered` (marked runs whose request came back), `unsent` (marked, then
+  sent plain because the stage had stopped asking), `tripped`, `runs` of `runs_parsed`,
+  `events`, `table`, `cut`, `errors`, `players`, `players_stat`, `rows`, `stray`. From the
+  builder, as `folio.*`: `rows`,
+  `records`, `rows_with_record`, `rows_known`, `rows_damage_known`, `rows_cut`, `conflicts`
+  (a player showing two runes of one node), `unmapped_ids` (an id the rune table does not
+  name), one line of counts per node, `nodes_unseen` (a node none of whose runes any known
+  row shows), `size_gz`.
 
 ## Cadence and quota
 
@@ -471,6 +544,11 @@ for t in scripts/test_*.py; do python3 "$t" >/dev/null; case $? in 0) echo "ok  
 `test_gear_parse.py`, `test_export_stream.py`, `test_quota_ceiling.py`, `test_build_entry.py`,
 `test_execution_bundle.py` (the bundle's parsers on the real fixture), `test_exec_gate.py`
 (the quota gate), `test_exec_wiring.py` (the request, the caller's path, export and seed),
+`test_folio.py` (the Omnium Folio's request, parser and switches, and the real summary stage
+driven with a faked fetch and the real client driven with scripted replies: what it marks and
+reserves, the probe, the ways it stops asking, the retry that asks plain), `test_folio_sidecar.py` (the rune table against the request, the builder's
+sidecar row for row, and the page's decoder and row model cut out of `site/index.html` and
+executed under node),
 `test_build_baselines.py` (cells, tiers, shards, the round trip), `test_backfill.py` (the
 backfill switch and mode), `test_cadence.py` (the cadence file, the cap every client
 resolves, the Chain step's decision, the cron and the watchdog threshold pinned to the file),

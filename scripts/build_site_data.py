@@ -16,6 +16,7 @@ import gzip
 from collections import Counter
 import hashlib
 import json
+import math
 import os
 import pathlib
 import re
@@ -863,6 +864,192 @@ def _sidecar_window(df, resets: int, now=None):
     None when windowing is off. On the retained frame it is all True."""
     keep, _ = _window_mask(df, resets, RETENTION_MAX_AGE_DAYS, now)
     return keep
+
+
+# --------------------------------------------------------------------------
+# The Omnium Folio sidecar (folio.json.gz)
+# --------------------------------------------------------------------------
+# The collector stores, per player, raw counts of what a run's log shows of
+# the Folio's runes (scripts/folio.py). Which rune a count means is decided
+# HERE, from data/folio_runes.json, so a correction needs no run asked again.
+# The document is row-aligned with the payload like the stats and builds
+# sidecars (`n` is the contract), dense, one byte per node:
+#
+#   fl     bit0 the events came back whole: the node columns mean something
+#          bit1 the damage table came back: bp means something
+#          bit2 the events page was cut at its limit (the row is NOT known:
+#               a rune missing from a cut page is not a rune not taken)
+#   <key>  per node of the rune table, 1-based index into its runes, 0 = none
+#          of them seen on a known row
+#   bp     the Folio's damage as basis points of the player's damage, u16
+#          little-endian, 65535 = unknown
+#
+# A row whose record shows two runes of one node keeps the one with more
+# events and is counted (folio.conflicts). An id on a record that the table
+# does not name is counted (folio.unmapped_ids), never guessed at. A node
+# none of whose runes any known row of the payload shows is named on the
+# health channel (folio.nodes_unseen): every id of the table has been seen in
+# a log (scripts/folio.py), so a zero there is a finding, not a doubt, and
+# the node ships like the others.
+#
+# A rune added to the table after collection began carries "since": the
+# request version (folio.VERSION) that first asked for its ids. A record made
+# by an older form of the request never asked for them, so its row is not
+# known: "none seen" on a node may only be said of rows that were asked.
+FOLIO_RUNES_FILE = ROOT / "data" / "folio_runes.json"
+FOLIO_BP_UNKNOWN = 65535
+
+
+def load_folio_runes(path=None) -> list[dict]:
+    """The rune table's nodes, validated: [] when the file is missing or malformed."""
+    try:
+        doc = json.loads(pathlib.Path(path or FOLIO_RUNES_FILE).read_text())
+        nodes = doc["nodes"]
+        for nd in nodes:
+            assert isinstance(nd["key"], str) and isinstance(nd["name"], str) and isinstance(nd["rest"], str)
+            assert isinstance(nd.get("rest_leads", False), bool)
+            assert 1 <= len(nd["runes"]) <= 250
+            for r in nd["runes"]:
+                assert isinstance(r["spell"], int) and isinstance(r["name"], str) and isinstance(r["icon"], str)
+                assert isinstance(r["seen"], dict)
+                assert all(k in ("a", "d", "h", "c") and isinstance(v, list) and all(isinstance(i, int) for i in v)
+                           for k, v in r["seen"].items())
+                assert isinstance(r.get("since", 1), int) and r.get("since", 1) >= 1
+        assert len({nd["key"] for nd in nodes}) == len(nodes)
+        assert not ({nd["key"] for nd in nodes} & {"fl", "bp"})
+        return nodes
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, AssertionError):
+        return []
+
+
+def _folio_count(part, sid) -> int:
+    """Events of one id in one part of a record: a/c hold counts, d/h hold [events, ...]."""
+    v = part.get(str(sid)) if isinstance(part, dict) else None
+    if isinstance(v, list):
+        v = v[0] if v else 0
+    return int(v) if _folio_number(v) and v > 0 else 0
+
+
+def _folio_number(v) -> bool:
+    """A finite int or float, never a bool: one corrupt value must cost one row, not the document."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _folio_whole(rec) -> bool:
+    """The events of a record came back whole: the two count dicts are there and the page was not cut."""
+    return (isinstance(rec, dict) and isinstance(rec.get("a"), dict) and isinstance(rec.get("d"), dict)
+            and not rec.get("x"))
+
+
+def folio_row(rec: dict, nodes: list[dict]) -> tuple[int, list[int], int | None, int]:
+    """(flags, the code per node, the table's damage or None, conflicts) for one journal record."""
+    cut = bool(rec.get("x"))
+    v = rec.get("v", 1)
+    v = v if isinstance(v, int) and not isinstance(v, bool) else 1
+    # known: the events whole, and made by a form of the request that asked for every rune of the table
+    known = _folio_whole(rec) and all(r.get("since", 1) <= v for nd in nodes for r in nd["runes"])
+    t = rec.get("t")
+    has_t = _folio_number(t) and t >= 0
+    fl = int(known) | (int(has_t) << 1) | (int(cut) << 2)
+    codes, conflicts = [], 0
+    for nd in nodes:
+        best, best_n, hits = 0, 0, 0
+        if known:
+            for j, r in enumerate(nd["runes"], 1):
+                n = sum(_folio_count(rec.get(part), sid) for part, ids in r["seen"].items() for sid in ids)
+                if n > 0:
+                    hits += 1
+                    if n > best_n:
+                        best, best_n = j, n
+        conflicts += int(hits > 1)
+        codes.append(best)
+    return fl, codes, (int(t) if has_t else None), conflicts
+
+
+def folio_sidecar(df, journal: dict, name: str, nodes: list[dict] | None = None,
+                  built: str | None = None) -> str | None:
+    """The row-aligned Folio document, or None when there is nothing to ship.
+
+    Walks df in payload order and looks each row's record up by the gear key,
+    exactly as stats_sidecar does, so position i is row i of the payload.
+    None (and a health line) when the rune table is unreadable or no row in
+    the payload has a record: the page then has no Folio block at all.
+
+    built: the payload's own "built" stamp. The page fetches this document
+    lazily, possibly an hour and a build after it read the payload, and two
+    builds can have the same row count; the page refuses a document whose
+    stamp is not its payload's.
+    """
+    nodes = load_folio_runes() if nodes is None else nodes
+    n = len(df)
+    health(f"folio.rows={n}")
+    health(f"folio.records={len(journal)}")
+    if not nodes:
+        health(f"[{name}] folio sidecar OMITTED: data/folio_runes.json is missing or malformed")
+        print("::warning::data/folio_runes.json is missing or malformed; the site is published "
+              "without the Omnium Folio", flush=True)
+        return None
+    named = {str(i) for nd in nodes for r in nd["runes"] for ids in r["seen"].values() for i in ids}
+    fl = np.zeros(n, dtype=np.uint8)
+    cols = {nd["key"]: np.zeros(n, dtype=np.uint8) for nd in nodes}
+    bp = np.full(n, FOLIO_BP_UNKNOWN, dtype="<u2")
+    dmg = df["damage_done"].tolist() if "damage_done" in df.columns else [None] * n
+    with_rec = known = tabled = cut = conflicts = 0
+    unmapped: Counter = Counter()
+    for i, (code, fid, ch, sv) in enumerate(zip(
+            df["report_code"], df["fight_id"], df["character"], df["server"])):
+        rec = journal.get(_gear_key(code, fid, ch, sv))
+        if rec is None:
+            continue
+        with_rec += 1
+        f, codes, t, c = folio_row(rec, nodes)
+        fl[i] = f
+        for nd, v in zip(nodes, codes):
+            cols[nd["key"]][i] = v
+        known += f & 1
+        cut += (f >> 2) & 1
+        conflicts += c
+        d = dmg[i]
+        if t is not None and _folio_number(d) and d > 0:
+            bp[i] = min(FOLIO_BP_UNKNOWN - 1, int(round(10000.0 * t / d)))
+            tabled += 1
+        else:
+            fl[i] &= ~np.uint8(2)                  # no usable share: the bit is off
+        for part in ("a", "d", "h", "c"):
+            for k in (rec.get(part) or {}) if isinstance(rec.get(part), dict) else ():
+                if k not in named:
+                    unmapped[k] += 1
+    health(f"folio.rows_with_record={with_rec}")
+    health(f"folio.rows_known={known}")
+    health(f"folio.rows_damage_known={tabled}")
+    health(f"folio.rows_cut={cut}")
+    health(f"folio.conflicts={conflicts}")
+    health(f"folio.unmapped_ids={len(unmapped)}"
+           + (" (" + ", ".join(f"{k}x{v}" for k, v in unmapped.most_common(8)) + ")" if unmapped else ""))
+    if not with_rec:
+        health(f"[{name}] folio sidecar OMITTED: no row in the payload has a Folio record")
+        return None
+    unseen = []
+    for nd in nodes:
+        col = cols[nd["key"]]
+        shares = Counter(col[(fl & 1) == 1].tolist())
+        health(f"folio.{nd['key']}=" + " ".join(
+            f"{(nd['runes'][j - 1]['name'] if j else nd['rest']).replace(' ', '_')}:{shares.get(j, 0)}"
+            for j in [*range(1, len(nd['runes']) + 1), 0]))
+        if not any(v for k, v in shares.items() if k):
+            unseen.append(nd["key"])
+    health("folio.nodes_unseen=" + (",".join(unseen) or "none"))
+
+    def b64(a):
+        return base64.b64encode(a.tobytes()).decode()
+    obj = {"v": 1, "n": n, **({"built": built} if built else {}),
+           "window": _retention_header(df, SIDECAR_WINDOW_RESETS),
+           "nodes": [{"k": nd["key"], "n": nd["name"], "rest": nd["rest"],
+                      **({"rl": 1} if nd.get("rest_leads") else {}),
+                      "r": [{"s": r["spell"], "n": r["name"], "ic": r["icon"]} for r in nd["runes"]]}
+                     for nd in nodes],
+           "cols": {"fl": b64(fl), **{nd["key"]: b64(cols[nd["key"]]) for nd in nodes}, "bp": b64(bp)}}
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
 
 
 def _retention_header(df, resets: int) -> dict | None:
@@ -2936,13 +3123,17 @@ class GearJournalPass:
     sees it; on its own it is not what talents_doc needs. The counters are
     for build_health.txt.
     """
-    __slots__ = ("stats", "meta", "traits", "lines", "parsed",
+    __slots__ = ("stats", "meta", "traits", "folio", "lines", "parsed",
                  "prefiltered", "wall_s", "src")
 
     def __init__(self):
         self.stats: dict[tuple, dict] = {}
         self.meta: dict[tuple, dict] = {}
         self.traits: dict[str, dict] = {}
+        # the Omnium Folio record of each player that has one (scripts/folio.py):
+        # its own dict, never a field of `meta`, which skips a record with
+        # neither gear nor a build and is compared with the legacy reader
+        self.folio: dict[tuple, dict] = {}
         self.lines = 0               # raw lines seen
         self.parsed = 0              # lines json-parsed (<= lines)
         self.prefiltered = 0         # lines skipped on the byte-level test
@@ -2980,7 +3171,7 @@ def gear_journal_pass(codes=None) -> GearJournalPass:
     # file iteration IS the cost of a skipped record: ~1-2 us at 2.7 KB)
     fh = (gzip.open(src, "rb") if src.suffix == ".gz"
           else open(src, "rb", buffering=8 << 20))
-    stats, meta, traits = out.stats, out.meta, out.traits
+    stats, meta, traits, folio_recs = out.stats, out.meta, out.traits, out.folio
     shapes = {"string": 0, "tree": 0, "neither": 0}
     core = SPECSTATS_CORE
     lines = parsed = skipped = 0
@@ -3008,6 +3199,14 @@ def gear_journal_pass(codes=None) -> GearJournalPass:
                 gear = None                    # talents only: gear unknown
             tal = rec.get("talents")
             tal_ok = isinstance(tal, dict)
+            # ---- the Omnium Folio: the last copy that HAS one. A later copy
+            # of the record without the key (a run re-appended by a path that
+            # did not ask) erases nothing, and neither does a later copy that
+            # knows less (its events errored or its page was cut) when the
+            # one already kept has its events whole.
+            fo = rec.get("folio")
+            if isinstance(fo, dict) and (_folio_whole(fo) or not _folio_whole(folio_recs.get(key))):
+                folio_recs[key] = fo
             # ---- stats_from_gear_journal
             st = tal.get("stats") if tal_ok else None
             if isinstance(st, dict):
@@ -3660,6 +3859,30 @@ def build(name: str, cfg: dict) -> None:
         # which is what the watchdog and a reader of build_health.txt can
         # check against the published site.
         health(f"[{name}] stats.json.gz REMOVED from the site directory")
+    # the Omnium Folio sidecar, same discipline: rewritten or unlinked with the
+    # payload, so a copy from an older build can never sit beside newer rows.
+    # It is an extra: whatever goes wrong in it, the build goes on without it
+    # and says so (the page then has no Folio tab).
+    try:
+        fdoc = folio_sidecar(df, gj.folio, name, built=payload.get("built"))
+    except Exception as e:      # noqa: BLE001
+        fdoc = None
+        health(f"[{name}] folio sidecar FAILED and is not shipped: {type(e).__name__}: {e}")
+        print(f"::warning::the Omnium Folio sidecar could not be built ({type(e).__name__}: {e}); "
+              f"the site is published without it", flush=True)
+    for d in SITE_DIRS:
+        out = d / "folio.json.gz"
+        if fdoc is None:
+            out.unlink(missing_ok=True)
+        else:
+            with gzip.open(out, "wt", encoding="utf-8",
+                           compresslevel=9) as fh:
+                fh.write(fdoc)
+    if fdoc is not None:
+        sz = (SITE_DIRS[0] / "folio.json.gz").stat().st_size
+        health(f"folio.size_gz={sz}")
+        print(f"[{name}] folio sidecar -> folio.json.gz "
+              f"({sz / 1e3:.0f} KB gz, {len(fdoc) / 1e6:.1f} MB raw)")
     # builds sidecar, same discipline: rewritten or unlinked with the payload
     builds = builds_sidecar(df, meta_journal, name, traits=traits)
     for d in SITE_DIRS:

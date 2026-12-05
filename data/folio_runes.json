@@ -1,0 +1,69 @@
+{
+  "comment": [
+    "The Omnium Folio's runes as the page names them, and what in a combat log shows each (scripts/folio.py asks",
+    "for exactly these ids). Trait tree 1186, read at game build 12.1.7.71319. One entry per node that has",
+    "something a log can show, in tree order, which is the order the page lists them in. For each rune: `spell`",
+    "is the rune's own trait spell (the wowhead link on its icon), `name` what the page prints, `icon` the file in",
+    "site/icons, and `seen` the ids whose presence on a player's record means the player runs it: a = an aura",
+    "applied, d = damage dealt, h = a heal, c = a curse applied. A node's `rest` is the page's word for the",
+    "players of a node on whom none of its runes was seen: 'none seen' where every rune of the node shows in a",
+    "log. The amplifier's other two runes (Overload, Residual Energy) only enlarge another rune's numbers and",
+    "leave nothing of their own, so its `rest` names them, and `rest_leads` says the residual is itself a choice:",
+    "the page lets it hold the node's row when it outnumbers the rune a log can show. Not listed at all, because",
+    "they are no choice: Lingering and Empowerment. Critical Mass has two forms, one per core rune; they are one",
+    "rune.",
+    "BY HAND when the game changes the tree: a new rune needs its ids here AND in scripts/folio.py's request;",
+    "scripts/test_folio_sidecar.py fails while the two disagree."
+  ],
+  "tree": 1186,
+  "build": "12.1.7.71319",
+  "nodes": [
+    {
+      "key": "core",
+      "name": "Core",
+      "rest": "none seen",
+      "runes": [
+        {"spell": 1279599, "name": "Unleashed Fire", "icon": "inv_summerfest_firespirit", "seen": {"d": [1286970], "h": [1263002]}},
+        {"spell": 1279596, "name": "Void-Touched Orbs", "icon": "inv_12_dh_void_ability_soulfragments", "seen": {"d": [1286716], "h": [1286721], "a": [1287425]}}
+      ]
+    },
+    {
+      "key": "def",
+      "name": "Defensive",
+      "rest": "none seen",
+      "runes": [
+        {"spell": 1279603, "name": "Self-Mending", "icon": "spell_shadow_felmending", "seen": {"h": [1287908]}},
+        {"spell": 1279604, "name": "Void-Tainted Shell", "icon": "ability_rhyolith_magmaflow_wave", "seen": {"a": [1287955]}},
+        {"spell": 1279605, "name": "Lynxlike Reflexes", "icon": "inv_babyarathilynx_gold", "seen": {"a": [1287978]}}
+      ]
+    },
+    {
+      "key": "stat",
+      "name": "Stat",
+      "rest": "none seen",
+      "runes": [
+        {"spell": 1279609, "name": "Critical Power", "icon": "spell_mage_overpowered", "seen": {"a": [1287772]}},
+        {"spell": 1279610, "name": "Burning Haste", "icon": "spell_fire_burningspeed", "seen": {"a": [1287774]}},
+        {"spell": 1279612, "name": "Masterful Cunning", "icon": "ability_hunter_fervor", "seen": {"a": [1287771]}},
+        {"spell": 1279613, "name": "Versatile Warrior", "icon": "ability_warrior_stalwartprotector", "seen": {"a": [1287770]}}
+      ]
+    },
+    {
+      "key": "amp",
+      "name": "Amplifier",
+      "rest": "Overload, Residual Energy or none",
+      "rest_leads": true,
+      "runes": [
+        {"spell": 1279616, "name": "Echoes", "icon": "spell_rogue_shadow_reflection", "seen": {"d": [1303048], "c": [1289063], "h": [1303071]}}
+      ]
+    },
+    {
+      "key": "mass",
+      "name": "Critical Mass",
+      "rest": "none seen",
+      "runes": [
+        {"spell": 1324904, "name": "Critical Mass", "icon": "inv_12_dualityphoenix_lightvoid_explosion", "seen": {"d": [1325140, 1325431], "h": [1325540, 1325432]}}
+      ]
+    }
+  ]
+}

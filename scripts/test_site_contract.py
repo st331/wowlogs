@@ -417,4 +417,37 @@ assert "const old=KEEP_BUCKETS-1, reads=w=>!w.size||w.has(old);" in html and "co
 assert "const TRUST_REF_RESETS=2;" in html and "{ const w=R.rbucket[i]; if(w>=TRUST_REF_RESETS&&w<999) continue; }" in html, "how much history is kept does not move the trust gate: its reference is the newest two resets"
 print("retention   : %d resets kept, each with its own period chip; a part-filled oldest reset is said with its hours" % _ret.RETENTION_RESETS)
 
+# 2026-12-05 (owner: "please get the folio information and display it where appropriate"): the Omnium Folio is a
+# fourth tab of the Character screen, read from its own lazy sidecar. No sidecar, no tab. Every share prints
+# with its n at any n (#27). The residual holds a node's row only when no named rune was seen in the window, or
+# when the node says its residual is a choice of its own and it leads. Names come from the sidecar, never from the page.
+_fo = html[html.index("function csFolioHTML"):html.index("/* crafted & embellishments", html.index("function csFolioHTML"))]
+_fm = html[html.index("function csFolioModel"):html.index("function csFolioHTML")]
+assert "let FOLIOC=null, folioCP=null, folioGone=false;" in html and 'fetch("folio.json.gz",{cache:"no-cache",signal:sig})' in html and "AbortSignal.timeout(30000)" in html and "function decodeFolioSidecar(j){" in html, "the Folio sidecar is its own lazy document, and a request that never answers ends"
+_fd = html[html.index("function decodeFolioSidecar"):html.index("/* ---- talent-tree document", html.index("function decodeFolioSidecar"))]
+assert "if(j.n!==N){" in _fd and 'if(typeof j.built==="string"&&D&&typeof D.built==="string"&&j.built!==D.built){' in _fd and 'console.warn("folio sidecar ignored: n="' in _fd and "j.v!==1" in _fd and "if(fl.length<N) return null;" in _fd and "if(bb.length<2*N) return null;" in _fd and "if(col.length<N) return null;" in _fd, "the Folio decoder refuses a document that is not row-aligned, whole, of its version and of the payload's own build"
+assert "if(dec) FOLIOC=dec; else folioGone=true;\n    if(state.screen) renderScreen();" in html and "loadFolioSidecar();" in html[html.index("function enterScreen("):html.index("function exitScreen(")], "kicked on screen entry; an absent document is remembered; the answer, either way, redraws the screen"
+assert '+(FOLIOC?t("folio","Folio",d.folIdx.length):"")' in html and "(gear|ench|tal|folio)(~lean)?$/" in html, "the tab exists only with the sidecar; the hash knows it"
+assert html.index('if(screenTab==="folio"&&folioGone) screenTab="gear";') < html.index("h+=csSubnavHTML(d);") and 'try{ h+=FOLIOC?csFolioHTML(ctx,d):""; }' in html, "a restored Folio tab with no sidecar falls back to Gear before the tab row is drawn; a pane that throws costs the pane"
+_rs = html[html.index("function renderScreen("):html.index("function wireScreen(")]
+assert (_rs.index('waiting=screenTab==="folio"&&!FOLIOC;') < _rs.index('if(waiting) screenTab="gear";') < _rs.index("h+=csSubnavHTML(d);")
+        < _rs.index('if(waiting) screenTab="folio";') < _rs.rindex("wireScreen(host,ctx,d);")), "while the sidecar is on its way a restored Folio tab draws Gear with its tab lit, and the place is kept in the URL"
+assert "let screenFolioOpen=new Set();" in html and html.index("screenFolioOpen=new Set();", html.index("function resetScreenPerSpec(")) < html.index("function setScreenSpec("), "open Folio rows are a per-spec reading"
+assert 'data-sid="cs:folio"' in _fo and 'sortState("cs:folio","node",cols,1)' in _fo, "the Folio table sorts under its own registry id, tree order by default"
+assert """'<a class="whico" href="https://www.wowhead.com/spell='+(+r.s)""" in html and "esc(r.n)" in html[html.index("function folioRuneHTML"):html.index("function csFolioModel")], "the icon is the one wowhead surface; the name is plain text"
+_fh = html[html.index("function csFolioHead"):html.index("function csFolioHTML")]
+assert '" Folio-known of "+fmtInt(wN)+" in window"' in _fh and '"% of damage, median"' in _fh and '(b.length!==known?" (n="+fmtInt(b.length)+")":"")' in _fh and "n=0 Folio known of '" in _fo, "known of in-window, the damage median with its n when smaller, and the empty window, all with their numbers"
+assert "const fs=FOLIOC?csFolioSlice(win,FOLIOC.fl,FOLIOC.bp):{idx:[],bps:[]};" in html and "folIdx:fs.idx, folBp:fs.bps" in html and "csFolioModel(FOLIOC.nodes,d.folIdx)" in _fo and "csFolioHead(total,wN,d.folBp,!healer)" in _fo and 'const healer=D.roles[R.role[d.win[0]]]==="Healer";' in _fo, "the pane is fed by the pure slice, model and head that test_folio_sidecar.py runs; no damage clause for a healer"
+assert "CS_THIN" not in _fo and "CS_THIN" not in _fm and "title=" not in _fo, "no minimum-n floor and no hover prose on the Folio pane"
+assert "let wv=1;" in _fm and "if(cnt[wv]===0||(nd.rl&&cnt[0]>cnt[wv])) wv=0;" in _fm and "if(wv&&cnt[0]) alts.push(cat(0));" in _fm, "the residual holds the row only with no named rune seen, or where the node says it is a choice and it leads; otherwise it is listed last"
+assert "    if(open) for(const a of r.alts)\n      rows+='<tr class=\"ealt\"><td></td><td class=\"txt\">'+cell(a.r,r.rest)" in _fo, "an open row's alternatives are emitted directly under it, so a sort cannot part them"
+assert """'<tr'+(r.alts.length?' class="erow" data-fn="'+escA(r.k)+'"':'')+'><td class="txt gsl">'""" in _fo, "a row with nothing behind it is not a row to click"
+assert '.cs-ench tr.erow[data-es]' in html and '.cs-folio tr.erow[data-fn]' in html and html.count('if(e.target.closest("a")) return;') >= 2, "each table's expander by its own attribute; the wowhead icon stays a link"
+for _nm in ("Unleashed Fire", "Void-Touched Orbs", "Self-Mending", "Void-Tainted Shell", "Lynxlike Reflexes", "Critical Power", "Burning Haste",
+            "Masterful Cunning", "Versatile Warrior", "Critical Mass", "Echoes", "Overload", "Residual Energy", "Empowerment", "Lingering", "Rune of"):
+    assert _nm not in html, "rune names come from the sidecar, never from the page: " + _nm
+assert 'fdoc = folio_sidecar(df, gj.folio, name, built=payload.get("built"))' in _b and '**({"built": built} if built else {})' in _b and 'out = d / "folio.json.gz"' in _b and "folio sidecar FAILED and is not shipped" in _b and '"window": _retention_header(df, SIDECAR_WINDOW_RESETS)' in _b, "the builder writes or unlinks the Folio sidecar with the payload, and a failure in it never costs the build"
+assert "folio.json.gz" in (ROOT / ".github" / "workflows" / "deploy-site.yml").read_text() and "site/folio.json.gz" in (ROOT / ".gitignore").read_text() and "docs/folio.json.gz" in (ROOT / ".gitignore").read_text(), "a UI-only deploy carries the live Folio sidecar over; it is never committed"
+print("folio       : a fourth Character-screen tab from its own sidecar of the same build; shares with n at any n; a row is never headed by a rune nobody runs; names from the sidecar")
+
 print("\nPASS")

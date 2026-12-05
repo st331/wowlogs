@@ -772,6 +772,8 @@ table.cs-ench{border-collapse:collapse; font-size:.86rem; width:100%}
 .cs-ench tr.ealt td{border-top:0; color:var(--ink2); font-size:.82rem;
   padding-top:.06rem; padding-bottom:.06rem}
 .cs-ench tr.ealt td.txt{padding-left:1.2rem}
+.cs-folio .gico{display:inline-block; vertical-align:middle; margin-right:.55rem}
+.cs-folio a.whico{vertical-align:middle}
 /* crafted & embellishments — equalized card pair, one shared gutter */
 #cs-crafted-pair{display:flex; gap:12px; align-items:stretch}
 #cs-crafted-pair>div{flex:1; background:var(--surface1); border:1px solid var(--line1);
@@ -4710,6 +4712,7 @@ let screenBaseS=null;             // PINNED BASE — the build HASH (r.s), never
 let screenDlOpen=false;              // diff ledger disclosure — closed at rest
 let __csBldS=[];                     // chip ordinal → build hash, for the wiring layer
 let screenEnchOpen=new Set();     // expanded enchant rows (retail slot ids)
+let screenFolioOpen=new Set();    // expanded Folio rows (node keys)
 let screenSecClosed=new Set(["crafted"]);   // §15.9 collapse; crafted starts closed
 let __screenRemapPres=null;       // merge-toggle remap request (class*100+spec to re-find)
 let __csCopy=[];                  // import strings behind the rendered copy buttons
@@ -4787,6 +4790,71 @@ function decodeBuildsSidecar(j){
       specs:(j.specs&&typeof j.specs==="object")?j.specs:{},
       caps:(j.caps&&typeof j.caps==="object")?j.caps:null,        // what the rung withheld
       window:(j.window&&typeof j.window==="object")?j.window:null}; // coverage window + cuts
+  }catch(e){ return null }
+}
+/* ---- Omnium Folio sidecar (folio.json.gz) — which runes each parse's log
+   shows, row-aligned like the builds sidecar (n is the contract). Kicked by
+   the first screen entry beside it. Any absence (404, no inflater, malformed,
+   a build from before the collector asked) is silent and final for the
+   session: FOLIOC stays null, folioGone says the answer is in, and the screen
+   has no Folio tab at all. ---- */
+let FOLIOC=null, folioCP=null, folioGone=false;
+function loadFolioSidecar(){
+  if(folioCP) return folioCP;
+  folioCP=(async()=>{
+    let dec=null;
+    try{
+      if(typeof DecompressionStream!=="function") throw new Error("no inflater");
+      // a request that never answers must end too: the screen waits on folioGone
+      const sig=(typeof AbortSignal==="function"&&AbortSignal.timeout)?AbortSignal.timeout(30000):undefined;
+      const gz=await fetch("folio.json.gz",{cache:"no-cache",signal:sig});
+      if(!gz.ok) throw new Error("HTTP "+gz.status);
+      const j=await new Response(
+        gz.body.pipeThrough(new DecompressionStream("gzip"))).json();
+      dec=decodeFolioSidecar(j);
+    }catch(e){ dec=null }
+    if(dec) FOLIOC=dec; else folioGone=true;
+    if(state.screen) renderScreen();
+  })();
+  return folioCP;
+}
+// reject rules as the builds sidecar's: a wrong n, a missing or short column,
+// a node without runes ⇒ absent (null), never a guess. And one more: the
+// document names the build it was written with (built), and one from another
+// build is refused even when the row count happens to agree. fl bit0 = runes
+// known for the row, bit1 = damage share known; a node column holds a 1-based
+// index into the node's runes, 0 = none of them seen; bp is u16 basis points.
+// A node with rl set has a residual that is itself a choice (the amplifier).
+function decodeFolioSidecar(j){
+  try{
+    if(!j||typeof j!=="object"||j.v!==1) return null;
+    if(j.n!==N){   // row-alignment is the whole contract — never guess past it
+      console.warn("folio sidecar ignored: n="+j.n+" does not match the payload's "
+        +N+" rows");
+      return null;
+    }
+    if(typeof j.built==="string"&&D&&typeof D.built==="string"&&j.built!==D.built){
+      console.warn("folio sidecar ignored: built "+j.built+", the payload "+D.built);
+      return null;
+    }
+    const c=j.cols;
+    if(!c||typeof c.fl!=="string"||typeof c.bp!=="string") return null;
+    if(!Array.isArray(j.nodes)||!j.nodes.length) return null;
+    const b64=s=>{const bin=atob(s), b=new Uint8Array(bin.length);
+      for(let i=0;i<bin.length;i++) b[i]=bin.charCodeAt(i); return b};
+    const fl=b64(c.fl); if(fl.length<N) return null;
+    const bb=b64(c.bp); if(bb.length<2*N) return null;
+    const bp=new Uint16Array(N);
+    for(let i=0;i<N;i++) bp[i]=bb[2*i]|(bb[2*i+1]<<8);     // little-endian, whatever the host
+    const nodes=[];
+    for(const nd of j.nodes){
+      if(!nd||typeof nd.k!=="string"||!Array.isArray(nd.r)||!nd.r.length) return null;
+      if(typeof c[nd.k]!=="string") return null;
+      const col=b64(c[nd.k]); if(col.length<N) return null;
+      nodes.push({k:nd.k, n:String(nd.n||nd.k), rest:String(nd.rest||"none seen"), rl:nd.rl?1:0, col,
+        r:nd.r.map(x=>({s:(x&&+x.s)||0, n:String((x&&x.n)||"?"), ic:(x&&x.ic)?String(x.ic):null}))});
+    }
+    return {fl, bp, nodes};
   }catch(e){ return null }
 }
 /* ---- talent-tree document (talents.json.gz, §1.7) — a third lazy doc.
@@ -5024,7 +5092,7 @@ function csSyncHash(){
   }catch(e){}
 }
 function csRestoreFromHash(){
-  const m=location.hash.match(/^#cs=(\d+)(?:\.(\d+))?\.(gear|ench|tal)(~lean)?$/);
+  const m=location.hash.match(/^#cs=(\d+)(?:\.(\d+))?\.(gear|ench|tal|folio)(~lean)?$/);
   if(!m||state.screen) return;
   const pk=+m[1], hero=m[2]!=null?+m[2]:null;
   let k=CHART_KEYS.find(x=>state.merge
@@ -5055,6 +5123,7 @@ function enterScreen(){
   const m=document.querySelector("main"); if(m) m.style.paddingBottom="";  // rail clearance off
   resetScreenPerSpec();                 // fold-outs default CLOSED on every entry
   loadBuildsSidecar();                  // lazy: the FIRST screen entry kicks it off, once
+  loadFolioSidecar();                   // beside it; the Folio tab exists only once it has arrived
   renderScreen();
   window.scrollTo(0,0);
 }
@@ -5081,6 +5150,7 @@ function resetScreenPerSpec(){          // active tab alone persists (§3.2.3)
   screenBaseS=null;
   screenDlOpen=false;
   screenEnchOpen=new Set();
+  screenFolioOpen=new Set();
   screenSecClosed=new Set(["crafted"]);
   gearMode="share";
   // the pooled fold-out's reading resets with the fold it belongs to (the
@@ -5131,7 +5201,8 @@ function screenData(ctx){
       if(fl&2) bldIdx.push(i);
     }
   }
-  return {L, win, vocab, gearIdx, bldIdx, sk:ctx.cls+"|"+ctx.spec};
+  const fs=FOLIOC?csFolioSlice(win,FOLIOC.fl,FOLIOC.bp):{idx:[],bps:[]};
+  return {L, win, vocab, gearIdx, bldIdx, folIdx:fs.idx, folBp:fs.bps, sk:ctx.cls+"|"+ctx.spec};
 }
 // hash-identified builds: WCL summaries carry no import strings, so production
 // builds are opaque tree-hashes ("t:…") and the pipeline marks the per-spec
@@ -5310,7 +5381,8 @@ function csSubnavHTML(d){
   return '<div class="tabs" id="cs-tabs">'
     +t("gear","Gear",d.gearIdx.length)
     +t("ench","Enchants & Crafted",BUILDSC&&BUILDSC.en?d.gearIdx.length:null)
-    +t("tal","Talents",d.bldIdx.length)+'</div>';
+    +t("tal","Talents",d.bldIdx.length)
+    +(FOLIOC?t("folio","Folio",d.folIdx.length):"")+'</div>';
 }
 /* geargrid + slotfold (§3.4) */
 /* The winner is the top NAMED item — vocab value 0 ("other / none") NEVER
@@ -6114,6 +6186,104 @@ function csEnchHTML(ctx,d){
   return csSecOpen("ench","Enchants",
     esc("n="+fmtInt(total)+" gear-known"))
     +'<table class="cs-ench" data-sid="cs:ench">'+sortHead(cols,st)+'<tbody>'
+    +rows+'</tbody></table></div>';
+}
+/* The Omnium Folio (owner, 2026-12-05: "get the folio information and display
+   it where appropriate"). One row per node of the rune tree that a combat log
+   can show, built like the Enchants table: the rune most of the window's
+   Folio-known players run, its share, and the others behind the expander.
+   Every share is against the Folio-known parses of the lens window, printed
+   with its n at any n (pref #27). A node's residual is the players on whom
+   none of its runes was seen; the sidecar words it. Like value 0 on a gear
+   tile it does not compete for the row, which is the most-run NAMED rune,
+   with two exceptions: a node none of whose runes anyone in the window shows
+   (a named rune at "0.0% n=0" would head the row with a rune nobody runs),
+   and a node whose residual is itself a choice (nd.rl, the amplifier: two of
+   its three runes leave nothing in a log), where the residual holds the row
+   when it leads. The icon is the one wowhead surface; the name is plain text
+   and comes from the sidecar, never from this file. */
+function folioRuneHTML(r){
+  const tile='<span class="gico xs"><span class="gph">'+esc(r.n.trim().charAt(0)||"•")+'</span>'
+    +(r.ic?'<img alt="" loading="lazy" src="icons/'+encodeURIComponent(r.ic)
+      +'.jpg" onerror="this.remove()">':'')+'</span>';
+  return (r.s?'<a class="whico" href="https://www.wowhead.com/spell='+(+r.s)
+    +'" target="_blank" rel="noopener">'+tile+'</a>':tile)+esc(r.n);
+}
+// The Folio's slice of a window: the rows whose runes are known and, of those
+// rows only, the damage shares the log's table gave. Pure, so node can run it.
+function csFolioSlice(win,fl,bp){
+  const idx=[], bps=[];
+  for(const i of win){
+    const f=fl[i];
+    if(!(f&1)) continue;
+    idx.push(i);
+    if((f&2)&&bp[i]!==65535) bps.push(bp[i]);
+  }
+  return {idx, bps};
+}
+// rows: one per node, in the sidecar's (tree) order. cols: each node's code
+// column; idx: the Folio-known rows of the window. Pure, so node can run it.
+function csFolioModel(nodes,idx){
+  const total=idx.length, model=[];
+  nodes.forEach((nd,j)=>{
+    const cnt=new Array(nd.r.length+1).fill(0);
+    for(const i of idx){ const v=nd.col[i]; cnt[v<=nd.r.length?v:0]++; }
+    let wv=1;                                   // the most-run named rune; the first on a tie
+    for(let v=2;v<cnt.length;v++) if(cnt[v]>cnt[wv]) wv=v;
+    if(cnt[wv]===0||(nd.rl&&cnt[0]>cnt[wv])) wv=0;   // the residual holds the row (see above)
+    const cat=v=>({r:v?nd.r[v-1]:null, share:total?100*cnt[v]/total:0, n:cnt[v]});
+    const alts=[];
+    for(let v=1;v<cnt.length;v++) if(v!==wv) alts.push(cat(v));
+    alts.sort((a,b)=>b.n-a.n);
+    if(wv&&cnt[0]) alts.push(cat(0));           // the residual: last, and only when someone is in it
+    model.push({j, k:nd.k, lab:nd.n, rest:nd.rest, rune:wv?nd.r[wv-1].n:nd.rest, win:wv?nd.r[wv-1]:null,
+      share:total?100*cnt[wv]/total:0, n:cnt[wv], alts});
+  });
+  return model;
+}
+// The section's scope line. known: Folio-known rows of the window; wN: the
+// window; bps: their damage shares in basis points (a subset of the known
+// rows, so its n is printed only when smaller); dmg: whether the damage
+// clause is printed at all. Pure, so node can run it.
+function csFolioHead(known,wN,bps,dmg){
+  let s="n="+fmtInt(known)+" Folio-known of "+fmtInt(wN)+" in window";
+  if(dmg&&bps.length){
+    const b=[...bps].sort((x,y)=>x-y);
+    s+=" · Folio "+(qp(b,.5)/100).toFixed(2)+"% of damage, median"
+      +(b.length!==known?" (n="+fmtInt(b.length)+")":"");
+  }
+  return s;
+}
+function csFolioHTML(ctx,d){
+  const total=d.folIdx.length, wN=d.win.length;
+  if(!total)
+    return csSecOpen("folio","Omnium Folio","")+'<div class="cs-thin">n=0 Folio known of '
+      +fmtInt(wN)+' in window</div></div>';
+  const model=csFolioModel(FOLIOC.nodes,d.folIdx);
+  const cols=[["node","Node","txt"],["rune","Rune","txt"],["share","Share"],
+    ["n","n"],[null,"","expm"]];
+  const st=sortState("cs:folio","node",cols,1);
+  const val=(r,k)=>k==="node"?r.j:k==="rune"?r.rune:r[k];
+  const cell=(x,rest)=>x?folioRuneHTML(x):'<span class="na">'+esc(rest)+'</span>';
+  let rows="";
+  for(const r of sortRows(model,st,val)){
+    const open=screenFolioOpen.has(r.k);
+    // a row with nothing behind it is not a row to click
+    rows+='<tr'+(r.alts.length?' class="erow" data-fn="'+escA(r.k)+'"':'')+'><td class="txt gsl">'+esc(r.lab)
+      +'</td><td class="txt">'+cell(r.win,r.rest)+'</td>'
+      +'<td>'+r.share.toFixed(1)+'%</td>'
+      +'<td>n='+fmtInt(r.n)+'</td>'
+      +'<td class="expm">'+(r.alts.length?(open?"−":"+"):"")+'</td></tr>';
+    if(open) for(const a of r.alts)
+      rows+='<tr class="ealt"><td></td><td class="txt">'+cell(a.r,r.rest)
+        +'</td><td>'+a.share.toFixed(1)+'%</td><td>n='+fmtInt(a.n)+'</td><td></td></tr>';
+  }
+  // The Folio's share of each player's own damage, where the log's table gave
+  // it. Not printed for a healer: against a healer's own small damage it reads
+  // several times a damage dealer's, and the Folio's heals are not in it.
+  const healer=D.roles[R.role[d.win[0]]]==="Healer";
+  return csSecOpen("folio","Omnium Folio",esc(csFolioHead(total,wN,d.folBp,!healer)))
+    +'<table class="cs-ench cs-folio" data-sid="cs:folio">'+sortHead(cols,st)+'<tbody>'
     +rows+'</tbody></table></div>';
 }
 /* crafted & embellishments (§3.4) — collapsed by default with a live summary.
@@ -7266,6 +7436,7 @@ function renderScreen(){
     return;
   }
   const d=screenData(ctx);
+  let waiting=false;       // a restored Folio tab whose sidecar is still on its way
   h+=csBandHTML(ctx,d);
   if(ctx.g){
     const gN=d.gearIdx.length, bN=d.bldIdx.length;
@@ -7273,8 +7444,21 @@ function renderScreen(){
       // both empty ⇒ no sub-nav — honest, not dormant (§3.5)
       h+='<div class="cs-thin">no builds data for this spec yet</div>';
     }else{
+      // a restored #cs=….folio waits for the sidecar; once it is known to be
+      // absent the place falls back to Gear and the hash corrects itself
+      if(screenTab==="folio"&&folioGone) screenTab="gear";
+      // ...and while the answer is not in yet, Gear is drawn with its tab lit
+      // and the place is kept: the sidecar's arrival re-renders into the Folio
+      waiting=screenTab==="folio"&&!FOLIOC;
+      if(waiting) screenTab="gear";
       h+=csSubnavHTML(d);
       if(screenTab==="gear") h+=csGearPaneHTML(ctx,d);
+      else if(screenTab==="folio"){
+        // the pane is an extra: if it throws, the screen falls back to Gear
+        try{ h+=FOLIOC?csFolioHTML(ctx,d):""; }
+        catch(e){ console.warn("folio pane failed: "+e); FOLIOC=null; folioGone=true;
+          screenTab="gear"; return renderScreen(); }
+      }
       else if(screenTab==="ench"){
         const eh=csEnchHTML(ctx,d), ch=csCraftedHTML(ctx,d);
         h+=(eh||ch)?eh+ch:csThinHTML(gN,"gear");
@@ -7283,6 +7467,7 @@ function renderScreen(){
     }
   }
   host.innerHTML=h;
+  if(waiting) screenTab="folio";   // before the wiring, which writes the place into the URL
   wireScreen(host,ctx,d);
 }
 function wireScreen(host,ctx,d){
@@ -7333,10 +7518,18 @@ function wireScreen(host,ctx,d){
       // falls back to <body>; a mouse click leaves focus alone
       if(e.detail===0){ const nb=host.querySelector("#cs-poolview button.on"); if(nb) nb.focus(); } };
   });
-  host.querySelectorAll(".cs-ench tr.erow").forEach(tr=>{
+  host.querySelectorAll(".cs-ench tr.erow[data-es]").forEach(tr=>{
     tr.onclick=()=>{
       const s=+tr.dataset.es;
       screenEnchOpen.has(s)?screenEnchOpen.delete(s):screenEnchOpen.add(s);
+      renderScreen();
+    };
+  });
+  host.querySelectorAll(".cs-folio tr.erow[data-fn]").forEach(tr=>{
+    tr.onclick=e=>{
+      if(e.target.closest("a")) return;          // the wowhead icon stays a link
+      const k=tr.dataset.fn;
+      screenFolioOpen.has(k)?screenFolioOpen.delete(k):screenFolioOpen.add(k);
       renderScreen();
     };
   });

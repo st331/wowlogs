@@ -77,7 +77,7 @@ jobs:
             mkdir -p /tmp/out/runs
             {
               for f in data.json.gz data.json stats.json.gz builds.json.gz talents.json.gz \
-                       baselines.json.gz build_health.txt; do echo "$f"; done
+                       folio.json.gz baselines.json.gz build_health.txt; do echo "$f"; done
               for i in $(seq 0 255); do printf 'runs/%02x.json.gz\n' "$i"; done
             } | xargs -P 16 -I{} sh -c \
               'curl -sfL -o "/tmp/out/{}" "https://st331.github.io/wowlogs/{}" || rm -f "/tmp/out/{}"'

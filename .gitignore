@@ -50,6 +50,10 @@ docs/builds.json.gz
 site/talents.json.gz
 docs/talents.json.gz
 
+# Omnium Folio sidecar: same — rebuilt every run from the gear journal
+site/folio.json.gz
+docs/folio.json.gz
+
 # baselines sidecar + per-run store for the Key Level Logs site: rebuilt
 # every run from the CSV and the runs journal (scripts/build_baselines.py)
 site/baselines.json.gz
