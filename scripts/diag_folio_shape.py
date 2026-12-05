@@ -53,7 +53,8 @@ def main():
     roster = {}
     last = None
     for tag, body in shapes:
-        q = ("{ rateLimitData { pointsSpentThisHour } reportData { r: report(code: \"" + code + "\") { "
+        # (the client appends its own rateLimitData block and reads all three of its fields)
+        q = ("{ reportData { r: report(code: \"" + code + "\") { "
              "masterData { actors(type: \"Player\") { id name subType } } x: " + body + " } } }")
         try:
             data = client.query(q, est_cost=2.0)
