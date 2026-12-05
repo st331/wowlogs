@@ -838,7 +838,9 @@ FOLIO_TALLY: Counter = Counter()
 # runs sent without it because the hour could not afford the queue with it,
 # marked batches that came back with nothing, and whether the stage stopped
 # asking (with why).
-FOLIO_RUN = {"paused": 0, "asked": 0, "held": 0, "lost": 0, "answered": 0, "tripped": 0, "why": ""}
+FOLIO_RUN = {"paused": None, "asked": 0, "held": 0, "lost": 0, "answered": 0, "unsent": 0, "hot": 0,
+             "tripped": 0, "why": ""}
+_FOLIO_LOCK = threading.Lock()      # "unsent" and "hot" are the two counts a worker thread writes
 
 
 def folio_report() -> None:
@@ -848,7 +850,10 @@ def folio_report() -> None:
     quota stop (QuotaDeadline out of a worker) leaves fetch_summaries before
     its last lines: the runs under pressure are the ones whose story is
     needed. Writing twice is harmless, write_outputs keeps the last value."""
-    t, r = FOLIO_TALLY, FOLIO_RUN
+    t, r = FOLIO_TALLY, dict(FOLIO_RUN)
+    if r["paused"] is None:             # the summary stage never ran (a quota stop in the sweep): say what the switch says
+        r["paused"] = int(folio.paused())
+    r["asked"] -= r["unsent"]           # marked, then sent plain because the stage had stopped asking meanwhile
     print(f"[folio] {r['asked']:,} runs asked for their Omnium Folio "
           f"({r['held']:,} sent without it, the hour could not afford the queue with it; "
           f"{r['lost']:,} marked batches lost"
@@ -862,6 +867,7 @@ def folio_report() -> None:
                      "folio.held": r["held"],
                      "folio.lost_batches": r["lost"],
                      "folio.answered": r["answered"],
+                     "folio.unsent": r["unsent"],
                      "folio.tripped": int(r["tripped"]),
                      "folio.runs": t["runs"],
                      "folio.runs_parsed": t["runs_parsed"],
@@ -1284,6 +1290,20 @@ def _fetch_batch(batch: list[dict]):
     journal anything.
     """
     client = _worker_client()
+    # The stage stopped asking for the Folio after this batch was marked and
+    # before a worker picked it up: send it plain. (The marks are this
+    # batch's own dicts; the stage reads them only once the batch is back.)
+    # The workers know before the stage does: "hot" counts marked requests
+    # that failed in a row as the workers saw them, so when a whole wave
+    # fails together the batches queued behind it are not sent into the same
+    # wall while the stage is still reading the first results.
+    if (FOLIO_RUN["tripped"] or FOLIO_RUN["hot"] >= folio.LOST_TRIP) and any(f.get("_folio") for f in batch):
+        n = 0
+        for f in batch:
+            n += int(bool(f.get("_folio")))
+            f["_folio"] = False
+        with _FOLIO_LOCK:
+            FOLIO_RUN["unsent"] += n
     # a request that carries the Folio may not be re-sent for ever on a
     # transport failure: it comes back, and the retry round asks it plain
     bounded = folio.TRANSPORT_TRIES if any(f.get("_folio") for f in batch) else None
@@ -1292,7 +1312,12 @@ def _fetch_batch(batch: list[dict]):
                             fail_after=bounded)
     except RuntimeError as e:
         print(f"[summaries] batch failed, will requeue: {e}", flush=True)
+        if bounded:
+            with _FOLIO_LOCK:
+                FOLIO_RUN["hot"] += 1
         return batch, None, {}, client.spent
+    if bounded:
+        FOLIO_RUN["hot"] = 0
     return (batch, data.get("reportData") or {},
             alias_error_map(data.get("_errors")), client.spent)
 
@@ -1463,14 +1488,17 @@ def fetch_summaries(regions: set[str] | None, limit: int | None = None,
     # listed in that module's docstring; all of it is in this function.
     folio_paused = folio.paused()
     FOLIO_TALLY.clear()
-    FOLIO_RUN.update(paused=int(folio_paused), asked=0, held=0, lost=0, answered=0, tripped=0, why="")
+    FOLIO_RUN.update(paused=int(folio_paused), asked=0, held=0, lost=0, answered=0, unsent=0, hot=0, tripped=0, why="")
+    # a run fetched again for its gear already has its Folio, or never will: it is not asked twice for it
+    regear_keys = again if regear else set()
     if folio_paused:
         print("[folio] PAUSED (data/folio.paused present or FOLIO=off): no run is "
               "asked for its Omnium Folio this run", flush=True)
     answered = 0             # runs of the current round whose batch has come back
-    folio_proved = False     # a marked batch has come back with an answer
-    folio_wait = False       # the first marked batch is out and nothing more is submitted until it is back
-    folio_lost_row = 0       # marked batches lost in a row
+    folio_proved = False     # a marked batch has come back with the Folio's events
+    folio_wait = False       # a probe is out: nothing more is submitted until it is back
+    probe = None             # that batch
+    folio_lost_row = 0       # marked batches in a row that brought none of the events
 
     def folio_trip(why: str) -> None:
         """Stop asking for the rest of the stage, and say so where it is read."""
@@ -1482,24 +1510,25 @@ def fetch_summaries(regions: set[str] | None, limit: int | None = None,
               f"See fetch.folio.* in build_health.txt", flush=True)
 
     def gated(b: list[dict]) -> list[dict]:
-        """Decide the bundle per run and the Folio per batch the moment the batch is submitted."""
+        """Decide the bundle and the Folio per run the moment the batch is submitted."""
         nonlocal n_bundle
         for f in b:
             f["_bundle"] = gate.admits(f.get("specs"), f.get("dungeon"),
                                        f.get("key_level"))
             n_bundle += int(f["_bundle"])
-            f["_folio"] = False      # a run back for a retry carries the mark of its first round
         # First round only: a run that comes back for a retry is asked as it
         # always was, so whatever went wrong, the Folio cannot be why it goes
         # wrong again. And only when the whole queue still fits in the hour
-        # with it (folio.affordable), so a backlog hour loses no run to it.
+        # with it (folio.affordable), so a backlog hour loses no run to it:
+        # every unanswered run is priced as a bundled one while the bundle is
+        # on, whatever this batch holds, because the queue behind it may be.
         want = (not folio_paused) and retry_round == 0 and not FOLIO_RUN["tripped"]
         ok = want and folio.affordable(len(pending) - answered,
-                                       batch_est_cost(b) / max(len(b), 1),
+                                       SUMMARY_EST_COST if gate.paused else ex.EST_COST_BUNDLE,
                                        QUOTA.spent, QUOTA.ceiling, QUOTA.observed)
         for f in b:
-            f["_folio"] = ok
-        FOLIO_RUN["asked"] += len(b) if ok else 0
+            f["_folio"] = ok and f"{f['code']}:{f['fid']}" not in regear_keys
+            FOLIO_RUN["asked"] += int(f["_folio"])
         FOLIO_RUN["held"] += len(b) if (want and not ok) else 0
         return b
 
@@ -1523,40 +1552,39 @@ def fetch_summaries(regions: set[str] | None, limit: int | None = None,
             def fill() -> None:
                 """Keep SUMMARY_WORKERS * 2 batches submitted, as the stage always has.
 
-                THE FOLIO'S PROBE: the first batch marked for the Folio is
-                the last one submitted until it is back. If the request is
-                refused, hangs or errors, one batch learns it (and is retried
-                plain), not twenty-eight; its answer opens the rest. Batches
-                already out, and a stage that marks nothing, are untouched."""
-                nonlocal folio_wait
+                THE FOLIO'S PROBE: until a marked batch has come back with
+                the Folio's events, a batch marked for it is the last one
+                submitted until it is back. If the request is refused, hangs
+                or errors, one batch at a time learns it (and is retried
+                plain), not twenty-eight; an answer with the events opens the
+                rest. Batches already out, and a stage that marks nothing,
+                are untouched. The probe is known by what it is, not by its
+                marks: a worker may have taken them off (_fetch_batch)."""
+                nonlocal folio_wait, probe
                 while not STOP and not folio_wait and len(futures) < SUMMARY_WORKERS * 2:
                     nxt = next(it, None)
                     if not nxt:
                         return
                     b = gated(nxt)
+                    # read before the batch is handed over: from then on a worker may take the marks off
+                    folio_wait = any(f.get("_folio") for f in b) and not folio_proved
+                    if folio_wait:
+                        probe = b
                     futures.add(pool.submit(_fetch_batch, b))
-                    folio_wait = bool(b[0].get("_folio")) and not folio_proved
 
-            folio_wait = False
+            folio_wait, probe = False, None
             fill()
             while futures:
                 fut = next(as_completed(futures))
                 futures.remove(fut)
                 batch, rep, errmap, spent = fut.result()
                 answered += len(batch)
-                marked = bool(batch) and bool(batch[0].get("_folio"))
-                if marked:
-                    folio_wait = False
-                if marked and rep is None:
-                    FOLIO_RUN["lost"] += 1
-                    folio_lost_row += 1
-                    if not folio_proved:
-                        folio_trip("the first request that carried it came back with nothing")
-                    elif folio_lost_row >= folio.LOST_TRIP:
-                        folio_trip(f"{folio_lost_row} requests in a row that carried it came back with nothing")
-                elif marked:
-                    folio_proved, folio_lost_row = True, 0
-                    FOLIO_RUN["answered"] += len(batch)
+                marked = sum(1 for f in batch if f.get("_folio"))     # runs of this batch sent with the Folio
+                if marked or batch is probe:
+                    folio_wait, probe = False, None
+                if marked and rep is not None:
+                    FOLIO_RUN["answered"] += marked
+                events_before = FOLIO_TALLY["events"]
                 if rep is None:
                     transient.extend(batch)  # whole request failed
                 else:
@@ -1622,6 +1650,20 @@ def fetch_summaries(regions: set[str] | None, limit: int | None = None,
                 if n_done % EXPORT_EVERY == 0:
                     export()
                     gate.save()
+                # What this marked batch says about the Folio. It is proved
+                # only by a run that was journaled with the Folio's events: a
+                # lost request, an answer whose nodes are all null, an answer
+                # without the events all "brought nothing" and count towards
+                # the stop. Until one batch has proved it, marked batches go
+                # out one at a time (fill).
+                if marked:
+                    if FOLIO_TALLY["events"] > events_before:
+                        folio_proved, folio_lost_row = True, 0
+                    else:
+                        folio_lost_row += 1
+                        FOLIO_RUN["lost"] += 1
+                        if folio_lost_row >= folio.LOST_TRIP:
+                            folio_trip(f"{folio_lost_row} requests in a row that carried it brought none of its events")
                 # The answers are there and the Folio is not in them: stop
                 # paying for it. Judged over every marked run that was
                 # ANSWERED, so a run that came back without its Summary (and

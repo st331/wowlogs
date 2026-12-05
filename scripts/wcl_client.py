@@ -471,11 +471,12 @@ class WCLClient:
 
         fail_after: give up with RuntimeError after this many TRANSPORT
         failures (a network error or timeout, an HTTP 5xx, a 200 that is not
-        JSON) instead of re-sending the same text until the deadline. None,
-        the default, is the standing behaviour: retry for ever. A caller whose
-        request carries something optional sets it, so the request comes back
-        to be asked again without the optional part (the Omnium Folio,
-        fetch_data._fetch_batch). A 429 and a quota refusal never count.
+        JSON, a 4xx other than 401, 403 and 429) instead of re-sending the
+        same text until the deadline. None, the default, is the standing
+        behaviour: retry for ever, and a 4xx raises as it always did. A caller
+        whose request carries something optional sets it, so the request
+        comes back to be asked again without the optional part (the Omnium
+        Folio, fetch_data._fetch_batch). A 429 and a quota refusal never count.
         """
         if "rateLimitData" not in gql:
             gql = gql.rstrip()
@@ -560,6 +561,10 @@ class WCLClient:
                         self.session.headers["Authorization"] = f"Bearer {self.token}"
                         continue
                     sys.exit(f"auth failure (HTTP {r.status_code}): check WCL token")
+                if fail_after and 400 <= r.status_code < 500:
+                    # a refusal of the request itself: with a bound set it is
+                    # the optional part's to answer for, not the run's
+                    raise RuntimeError(f"HTTP {r.status_code} on a bounded request")
                 r.raise_for_status()
 
                 try:

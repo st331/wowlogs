@@ -245,7 +245,8 @@ class _Resp:
         return self._p
 
     def raise_for_status(self):
-        pass
+        if self.status_code >= 400:
+            raise W.requests.HTTPError(f"HTTP {self.status_code}")
 
 
 class _Sess:
@@ -262,6 +263,8 @@ class _Sess:
             return _Resp(504)
         if step == "429":
             return _Resp(429)
+        if step == "400":
+            return _Resp(400)
         if step == "junk":
             return _Resp(200, junk=True)
         return _Resp(200, {"data": {"reportData": {"a0": {"table": {"data": {}}}},
@@ -294,7 +297,9 @@ class _quota_and_no_sleep:
         fd.QUOTA.limit, fd.QUOTA.fraction, fd.QUOTA.spent, fd.QUOTA.inflight, fd.QUOTA.observed, fd.QUOTA.deadline = self.q
 
 
-def fetch_through(script, marked, batch=None):
+def fetch_through(script, marked, batch=None, keep_hot=False):
+    if not keep_hot:
+        fd.FOLIO_RUN["hot"] = 0             # each case starts with no marked request lost before it
     c = scripted_client(script)
     real_client = fd._worker_client
     fd._worker_client = lambda: c
@@ -307,18 +312,45 @@ def fetch_through(script, marked, batch=None):
     return rep_, c.session.calls
 
 
-for label, script in (("a network error then a 504", ["net", "504", "ok"]), ("two timeouts", ["net", "net", "ok"]),
-                      ("a 504 then a reply that is not JSON", ["504", "junk", "ok"])):
+for label, script in (("a network error", ["net", "ok"]), ("a 504", ["504", "ok"]), ("a reply that is not JSON", ["junk", "ok"]),
+                      ("a 400", ["400", "ok"])):
     rep_, calls = fetch_through(script, marked=True)
-    check(rep_ is None and calls == 2, f"transport: a marked request meeting {label} comes back after two tries")
-rep_, calls = fetch_through(["net", "ok"], marked=True)
-check(rep_ is not None and calls == 2, "transport: a marked request that fails once and then answers is an answer")
+    check(rep_ is None and calls == 1, f"transport: a marked request meeting {label} comes back at once, to be asked plain")
+rep_, calls = fetch_through(["ok"], marked=True)
+check(rep_ is not None and calls == 1, "transport: a marked request that is answered is an answer")
 rep_, calls = fetch_through(["net", "504", "junk", "net", "504", "ok"], marked=False)
 check(rep_ is not None and calls == 6, "transport: an unmarked request is retried until it answers, as before")
-check(folio.TRANSPORT_TRIES == 2, "transport: two tries")
-rep_, calls = fetch_through(["net", "504"], marked=True)
+try:
+    fetch_through(["400"], marked=False)
+    raised = False
+except W.requests.HTTPError:
+    raised = True
+check(raised, "transport: a 4xx on an unmarked request raises, as it always did")
+check(folio.TRANSPORT_TRIES == 1 and folio.LOST_TRIP == 2, "transport: one try for a marked request; two in a row without the events stop the asking")
+rep_, calls = fetch_through(["net"], marked=True)
 check(rep_ is None and fetch_through.last[1].inflight_after == 0.0,
       "transport: a marked request that gives up leaves no reservation behind")
+# a batch marked before the stage stopped asking, picked up by a worker after: sent plain, and counted
+fd.FOLIO_RUN.update(tripped=1, unsent=0)
+late = [dict(plain, _folio=True), dict(bundled, _folio=True), dict(lean, _folio=False)]
+rep_, calls = fetch_through(["ok"], marked=True, batch=late)
+check("folio" not in fetch_through.last[0].sent and fetch_through.last[1].reserved == [2.6 + 7.5 + 3.0]
+      and not any(f["_folio"] for f in late) and fd.FOLIO_RUN["unsent"] == 2,
+      "fetch: a marked batch a worker starts after the stage stopped asking is sent plain, reserved plain and counted")
+fd.FOLIO_RUN.update(tripped=0, unsent=0, hot=0)
+# the workers' own count: marked requests that failed in a row, as the workers saw them
+rep_, calls = fetch_through(["net"], marked=True)
+rep_, calls = fetch_through(["504"], marked=True, keep_hot=True)
+check(fd.FOLIO_RUN["hot"] == 2, "fetch: each marked request a worker loses is counted where the next worker reads it")
+hot_b = [dict(plain, _folio=True)]
+rep_, calls = fetch_through(["ok"], marked=True, batch=hot_b, keep_hot=True)
+check(rep_ is not None and "folio" not in fetch_through.last[0].sent and fd.FOLIO_RUN["unsent"] == 1 and fd.FOLIO_RUN["hot"] == 2,
+      "fetch: after two lost in a row the next marked batch is sent plain at once, before the stage has read the losses")
+fd.FOLIO_RUN.update(hot=1, unsent=0)
+rep_, calls = fetch_through(["ok"], marked=True, keep_hot=True)
+check(rep_ is not None and "folio: events(" in fetch_through.last[0].sent and fd.FOLIO_RUN["hot"] == 0,
+      "fetch: one loss does not hold the next marked request back, and an answer starts the count again")
+fd.FOLIO_RUN.update(tripped=0, unsent=0, hot=0)
 rep_, calls = fetch_through(["429", "429", "ok"], marked=True)
 check(rep_ is not None and calls == 3, "transport: a 429 is not a transport failure: a marked request waits it out")
 c0 = scripted_client(["504", "504", "net", "ok"])
@@ -375,6 +407,10 @@ _lock = threading.Lock()
 def fake_fetch(batch):
     t_start = time.monotonic()
     marked_b = bool(batch) and bool(batch[0].get("_folio"))
+    if any(f["code"].startswith("Strip") for f in batch):
+        for f in batch:                              # what a worker does to a marked batch it picks up after the stop
+            f["_folio"] = False
+        fd.FOLIO_RUN["unsent"] += len(batch)
     rep, errs = {}, fd.AliasErrors()
     lose = False
     for i, f in enumerate(batch):
@@ -421,7 +457,7 @@ def fake_fetch(batch):
 SLOW = [0.0]       # seconds each faked request takes (so what is in flight together can be seen)
 
 
-def stage(tp, codes, spent, observed=True, env=None):
+def stage(tp, codes, spent, observed=True, env=None, regear=None):
     """One summary stage over `codes` (newest first), the quota reading set as given."""
     raw = tp / "raw"
     raw.mkdir(exist_ok=True)
@@ -435,7 +471,7 @@ def stage(tp, codes, spent, observed=True, env=None):
     calls_log.clear()
     fd._OUTPUTS.clear()
     try:
-        fd.fetch_summaries(None)
+        fd.fetch_summaries(None, regear=regear)
     finally:
         if env is not None:
             if old_env is None:
@@ -508,9 +544,9 @@ with tempfile.TemporaryDirectory() as tmp:
         check([s[:2] for s in sent] == [("BoomRunCode00007", True), ("BoomRunCode00007", False)]
               and "folio" not in sent[1][2] and done.get("BoomRunCode00007:8") == "OK"
               and h["folio.asked"] == "1" and h["folio.held"] == "0" and h["folio.players"] == "0"
-              and h["folio.lost_batches"] == "1" and h["folio.tripped"] == "1"
+              and h["folio.lost_batches"] == "1" and h["folio.tripped"] == "0"
               and all("folio" not in r for r in gear if r["report_code"] == "BoomRunCode00007"),
-              "stage: a request that fails with the Folio in it is retried without, the run is journaled, the stage says it stopped asking")
+              "stage: a request that fails with the Folio in it is retried without and the run is journaled; one loss does not stop the asking")
         # (f) a report that is gone: never marked FAILED on the answer to a Folio request, only on the retry's
         h, gear, done = stage(tp, ["GoneRunCode00008"], spent=100)
         check([s[:2] for s in sent] == [("GoneRunCode00008", True), ("GoneRunCode00008", False)]
@@ -577,16 +613,28 @@ with tempfile.TemporaryDirectory() as tmp:
         codes = ["BoomProbe%07d" % 0] + ["ProbeRun%08d" % i for i in range(1, 20)]
         h, gear, done = stage(tp, codes, spent=100)
         first8 = {c for c in codes[:8]}
-        check({s[0] for s in sent if s[1]} == first8 and [s[1] for s in sent[:8]] == [True] * 8
+        order = [c[0] for c in sorted(calls_log, key=lambda c: c[1])]
+        check({s[0] for s in sent if s[1]} == set(codes) and [s[1] for s in sent[:16]] == [True] * 16 and order[:2] == [True, True]
               and all(done.get(c + ":8") == "OK" for c in codes) and len(sent) == 20 + 8
-              and h["folio.asked"] == "8" and h["folio.lost_batches"] == "1" and h["folio.tripped"] == "1" and h["folio.players"] == "0",
-              "stage: the first marked batch goes out alone; when it is lost no other batch is marked and all twenty runs are journaled")
+              and h["folio.asked"] == "20" and h["folio.lost_batches"] == "1" and h["folio.tripped"] == "0" and h["folio.players"] == "60",
+              "stage: the first marked batch is lost; the next goes out alone too, answers, and the rest follow; all twenty runs are journaled")
+        mc = sorted((c for c in calls_log if c[0]), key=lambda c: c[1])
+        check(len(mc) >= 3 and mc[1][1] >= mc[0][2] and mc[2][1] >= mc[1][2], "stage: each of the two probes was out alone")
+        codes = ["BoomProbe%07d" % i for i in range(100, 116)] + ["AfterTwo%08d" % i for i in range(16)]
+        h, gear, done = stage(tp, codes, spent=100)
+        check({s[0] for s in sent if s[1]} == set(codes[:16]) and all(done.get(c + ":8") == "OK" for c in codes) and len(sent) == 32 + 16
+              and h["folio.asked"] == "16" and h["folio.lost_batches"] == "2" and h["folio.tripped"] == "1" and h["folio.players"] == "0",
+              "stage: two probes lost in a row stop the asking; the rest of the queue goes plain and every run is journaled")
         # (k) the answers come back without the events: after one batch of them the stage stops paying
         codes = ["ErrEmpty%08d" % i for i in range(24)]
         h, gear, done = stage(tp, codes, spent=100)
         check(sum(1 for s in sent if s[1]) == 8 and len(sent) == 24 and all(done.get(c + ":8") == "OK" for c in codes)
-              and h["folio.asked"] == "8" and h["folio.tripped"] == "1" and h["folio.events"] == "0" and h["folio.runs_parsed"] == "8",
+              and h["folio.asked"] == "8" and h["folio.tripped"] == "1" and h["folio.events"] == "0" and h["folio.runs_parsed"] == "8"
+              and h["folio.lost_batches"] == "1",
               "stage: eight answers without the events and the stage stops asking; the runs are journaled")
+        h, gear, done = stage(tp, ["ErrFew%010d" % i for i in range(5)], spent=100)
+        check(h["folio.asked"] == "5" and h["folio.answered"] == "5" and h["folio.lost_batches"] == "1" and h["folio.tripped"] == "0",
+              "stage: five answers without the events are a request that brought nothing, and too few to stop the asking on")
         # (l) a healthy stage of several batches: the probe first, then every batch marked
         codes = ["ManyRuns%08d" % i for i in range(40)]
         h, gear, done = stage(tp, codes, spent=100)
@@ -596,7 +644,7 @@ with tempfile.TemporaryDirectory() as tmp:
         # (m) a queue the hour cannot afford with the Folio: nothing is marked until what is left fits
         codes = ["Backlog%09d" % i for i in range(400)]
         SLOW[0] = 0.01
-        h, gear, done = stage(tp, codes, spent=12600 - 400 - 1500)      # room for 245 runs at 2.6 + 3.5
+        h, gear, done = stage(tp, codes, spent=12600 - 400 - 3300)      # room for 299 runs at 7.5 + 3.5: every waiting run is priced as a bundled one
         SLOW[0] = 0.0
         marked_ = [s[0] for s in sent if s[1]]
         mcalls = sorted((c for c in calls_log if c[0]), key=lambda c: c[1])
@@ -606,7 +654,7 @@ with tempfile.TemporaryDirectory() as tmp:
               and set(marked_) <= set(codes[-180:]) and h["folio.held"] == str(400 - len(marked_)) and h["folio.asked"] == str(len(marked_))
               and h["folio.tripped"] == "0",
               f"stage: a queue too long for the hour goes unmarked; only its tail, once it fits, is asked ({len(marked_)} of 400)")
-        h, gear, done = stage(tp, ["Backlog2%08d" % i for i in range(400)], spent=12600 - 400 - 1300)
+        h, gear, done = stage(tp, ["Backlog2%08d" % i for i in range(400)], spent=12600 - 400 - 2400)   # 218 runs: fewer than are in flight
         check(not any(s[1] for s in sent) and h["folio.asked"] == "0" and h["folio.held"] == "400",
               "stage: when the batches in flight alone would not fit, no run of the queue is marked")
         # (n) a gone report whose error sits on the report node: marked FAILED on the first answer, marked or not
@@ -627,6 +675,19 @@ with tempfile.TemporaryDirectory() as tmp:
         check(len(sent) == 40 and all(s[4] and s[1] for s in sent) and sum(s[3] for s in sent) == 40 * (7.5 + 3.5) < 500
               and h["folio.asked"] == "40",
               "stage: in 500 points they fit: every one is marked, and what is reserved for the queue stays under what was left")
+        h, gear, done = stage(tp, ["PlainQ%010d" % i for i in range(40)], spent=12600 - 400 - 400)
+        check(len(sent) == 40 and not any(s[4] for s in sent) and not any(s[1] for s in sent) and h["folio.held"] == "40",
+              "stage: forty plain runs are priced as bundled too (the queue behind a batch may be): 400 points do not afford them")
+        real_bp = ex.PAUSE_FILE
+        ex.PAUSE_FILE = tp / "bundle.paused"
+        ex.PAUSE_FILE.write_text("")
+        try:
+            h, gear, done = stage(tp, ["PausedB%09d" % i for i in range(40)], spent=12600 - 400 - 400)
+        finally:
+            ex.PAUSE_FILE.unlink()
+            ex.PAUSE_FILE = real_bp
+        check(len(sent) == 40 and all(s[1] and not s[4] for s in sent) and h["folio.asked"] == "40",
+              "stage: with the bundle paused every run is a plain one, 6.1 points each, and 400 points afford forty")
         # (p) what is in flight: the probe alone, then the stage's usual fourteen at once
         SLOW[0] = 0.03
         h, gear, done = stage(tp, ["ConcRun%09d" % i for i in range(240)], spent=100)
@@ -637,6 +698,12 @@ with tempfile.TemporaryDirectory() as tmp:
         check(probe[0] and all(o[1] >= probe[2] for o in log_[1:]) and peak == fd.SUMMARY_WORKERS and len(log_) == 30
               and h["folio.asked"] == "240" and h["folio.tripped"] == "0",
               f"stage: the first marked request is out alone; after its answer {peak} run at once, as before the Folio")
+        # (p2) one marked request lost in mid-stage stops nothing
+        codes = ["MidRun%010d" % i for i in range(160)] + ["LoseMarked%06d" % i for i in range(8)] + ["MidTail%09d" % i for i in range(312)]
+        h, gear, done = stage(tp, codes, spent=100)
+        check(h["folio.lost_batches"] == "1" and h["folio.tripped"] == "0" and h["folio.asked"] == "480" and h["folio.runs"] == "472"
+              and all(done.get(c + ":8") == "OK" for c in codes),
+              "stage: one marked request lost in mid-stage: its eight runs go plain, every other run keeps its Folio, nothing stops")
         # (q) three marked requests lost in a row stop the asking; two, then an answer, then two, do not
         real_workers = fd.SUMMARY_WORKERS
         fd.SUMMARY_WORKERS = 1                     # one request at a time: the order of answers is the order of the queue
@@ -649,16 +716,16 @@ with tempfile.TemporaryDirectory() as tmp:
             with _cl.redirect_stdout(buf):
                 h, gear, done = stage(tp, queue("A", {1, 2, 3}), spent=100)
             said = buf.getvalue()
-            check(h["folio.tripped"] == "1" and h["folio.lost_batches"] == "3" and 32 <= int(h["folio.asked"]) <= 48
+            check(h["folio.tripped"] == "1" and h["folio.lost_batches"] in ("2", "3") and 24 <= int(h["folio.asked"]) <= 40
                   and all(done.get(c + ":8") == "OK" for c in queue("A", {1, 2, 3})),
-                  f"stage: three marked requests lost in a row stop the asking; every run is journaled (asked {h['folio.asked']} of 96)")
-            check("::warning::the Omnium Folio is not being collected this run: 3 requests in a row" in said
-                  and "STOPPED ASKING: 3 requests in a row that carried it came back with nothing" in said,
+                  f"stage: two marked requests in a row that bring nothing stop the asking; every run is journaled (asked {h['folio.asked']} of 96)")
+            check("::warning::the Omnium Folio is not being collected this run: " in said
+                  and "requests in a row that carried it brought none of its events" in said and "STOPPED ASKING: " in said,
                   "stage: the stop is a workflow warning and is in the stage's own line")
-            h, gear, done = stage(tp, queue("B", {1, 2, 4, 5}), spent=100)
-            check(h["folio.tripped"] == "0" and h["folio.lost_batches"] == "4" and h["folio.asked"] == "96"
-                  and all(done.get(c + ":8") == "OK" for c in queue("B", {1, 2, 4, 5})),
-                  "stage: two lost, one answered, two lost: the count starts again at an answer and the asking goes on")
+            h, gear, done = stage(tp, queue("B", {1, 3, 5}), spent=100)
+            check(h["folio.tripped"] == "0" and h["folio.lost_batches"] == "3" and h["folio.asked"] == "96"
+                  and all(done.get(c + ":8") == "OK" for c in queue("B", {1, 3, 5})),
+                  "stage: lost, answered, lost, answered, lost: the count starts again at an answer and the asking goes on")
         finally:
             fd.SUMMARY_WORKERS = real_workers
         # (r) a lost request that carried no Folio is not the Folio's
@@ -689,6 +756,44 @@ with tempfile.TemporaryDirectory() as tmp:
         check(sorted(s[:2] for s in sent) == [("GoneSoftB000013", False), ("GoneSoftB000013", True), ("GoneTopB0000012", True)]
               and done.get("GoneTopB0000012:8", "").startswith("FAILED") and done.get("GoneSoftB000013:8") == "OK",
               "stage: only the run whose error is on its own report is marked FAILED on a marked answer; its batch mate goes round again")
+        # (v) a run fetched again for its gear is not asked for its Folio again; a new run beside it is
+        SLOT["RegearNew0000014"] = 0.5       # an hour old: beside the first stage's runs, inside the window their newest anchors
+        h, gear, done = stage(tp, ["RegearNew0000014", "GoodRunCode00001", "ManyRuns00000003"], spent=100, regear=(1, 60))
+        # (the ledger remembers every run of the stages above, so the regear takes them all)
+        check([s[0] for s in sent if s[1]] == ["RegearNew0000014"] and len(sent) > 500 and ("GoodRunCode00001", False) in {s[:2] for s in sent}
+              and h["folio.asked"] == "1" and h["folio.answered"] == "1" and h["folio.players"] == "5",
+              f"stage: {len(sent) - 1} runs fetched again for their gear go without the Folio (they have it, or never will); the one new run is asked")
+        again_ = [r for r in gear if r["report_code"] == "GoodRunCode00001"]
+        check(len(again_) == 9 and sum(1 for r in again_ if "folio" in r) == 5,
+              "stage: the regear appends the four records that have gear again, without the key; the first five copies keep it")
+        # (w) a quota stop in the sweep, before the stage ever ran: the report says what the switch says
+        fd.FOLIO_RUN.update(paused=None, asked=0, held=0, lost=0, answered=0, unsent=0, tripped=0, why="")
+        fd.FOLIO_TALLY.clear()
+        os.environ["FOLIO"] = "off"
+        try:
+            fd.folio_report()
+        finally:
+            os.environ.pop("FOLIO", None)
+        hh = dict(line.split("=", 1) for line in (fd.PROCESSED / "fetch_health.txt").read_text().splitlines() if "=" in line)
+        fd.folio_report()
+        hh2 = dict(line.split("=", 1) for line in (fd.PROCESSED / "fetch_health.txt").read_text().splitlines() if "=" in line)
+        check(hh["folio.paused"] == "1" and hh2["folio.paused"] == "0" and fd.FOLIO_RUN["paused"] is None,
+              "report: with no stage run it reads the switch itself, off and on")
+        fd.FOLIO_RUN.update(paused=0, asked=24, unsent=8)
+        fd.folio_report()
+        hh3 = dict(line.split("=", 1) for line in (fd.PROCESSED / "fetch_health.txt").read_text().splitlines() if "=" in line)
+        check(hh3["folio.asked"] == "16" and hh3["folio.unsent"] == "8" and fd.FOLIO_RUN["asked"] == 24,
+              "report: runs marked and then sent plain are not counted as asked; the tally itself is left alone")
+        # (x) a probe whose marks a worker took off: it is still the probe, and the stage goes on behind it
+        strip = [f"StripRun{i:08d}" for i in range(8)] + [f"AfterStrip{i:06d}" for i in range(16)]
+        h, gear, done = stage(tp, strip, spent=100)
+        check(all(done.get(f"{c}:8") == "OK" for c in strip)
+              and [s[1] for s in sent] == [False] * 8 + [True] * 16 and calls_log[0][0] and calls_log[0][2] <= calls_log[1][1]
+              and sum(1 for r in gear if r["report_code"].startswith("AfterStrip") and "folio" in r) == 16 * 5
+              and not any("folio" in r for r in gear if r["report_code"].startswith("StripRun"))
+              and h["folio.asked"] == "16" and h["folio.unsent"] == "8" and h["folio.answered"] == "16"
+              and h["folio.lost_batches"] == "0" and h["folio.tripped"] == "0",
+              "stage: a probe that comes back without its marks still opens the queue; the batches behind it are asked and journaled")
         # (d) paused: not asked, and not counted as held
         h, gear, done = stage(tp, ["PausedRunCode006"], spent=100, env="off")
         check([s[:2] for s in sent] == [("PausedRunCode006", False)]

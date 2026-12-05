@@ -64,15 +64,23 @@ asked for its Folio.
 
 WHAT KEEPS IT FROM COSTING THE SWEEP ANYTHING (all in fetch_data.fetch_summaries):
   * affordable(): a batch is marked only when every run still unanswered fits in what is left of the hour's
-    ceiling WITH the Folio on each. In an ordinary hour (tens to hundreds of runs waiting) that is every run. In
-    a backlog hour, where the stage would stop at the ceiling anyway, no run is marked and the hour reaches as
-    many runs as it did before the Folio existed.
-  * first round only: a run that comes back for a retry is asked as it always was.
-  * a marked request gives up on transport failures after TRANSPORT_TRIES (the client otherwise re-sends the
-    same text until the deadline), so it comes back and is retried plain.
-  * one marked batch goes out alone first. If it is lost, or LOST_TRIP marked batches in a row are lost, or
-    EMPTY_MIN marked runs have been read and fewer than EMPTY_SHARE of them brought the events, the stage stops
-    marking, prints a workflow warning and writes fetch.folio.tripped=1. The next hour probes again.
+    ceiling WITH the Folio on each, every one priced at what the governor reserves for a bundled run with the
+    Folio (11 points) while the bundle is on. In an ordinary hour (up to about 800 runs waiting after a sweep of
+    3,500 points) that is every run. In a backlog hour, where the stage would stop at the ceiling anyway, no run
+    is marked and the hour reaches as many runs as it did before the Folio existed. Between the two, part of
+    the queue goes without: the price of never letting the Folio take a run's place.
+  * first round only: a run that comes back for a retry is asked as it always was. A run fetched again for
+    its gear (--regear-min-key) is not asked for its Folio again.
+  * a marked request gets ONE try (TRANSPORT_TRIES): on a network error, a timeout, a 5xx, a 4xx or a reply that
+    is not JSON it comes back, and the retry round asks it plain. The client otherwise re-sends the same text
+    until the deadline.
+  * the probe: until a marked batch has come back with the Folio's events, a marked batch goes out alone and
+    nothing more is submitted until it is back. So a request that is refused, hangs or errors from the start is
+    learned by one batch at a time, two at most.
+  * the stage stops marking, prints a workflow warning and writes fetch.folio.tripped=1 when LOST_TRIP marked
+    batches in a row bring none of the events (lost, or answered without them), or when EMPTY_MIN marked runs
+    have been answered and fewer than EMPTY_SHARE of them brought the events. A batch a worker has not yet
+    started is then sent plain. The next hour probes again.
   * a marked run is never marked FAILED on that answer unless the error sits on the report itself.
   * the parser cannot raise into the caller.
 """
@@ -99,8 +107,8 @@ TABLE = "folioDmg"
 EVENT_LIMIT = 10000         # the most rows Warcraft Logs returns in one events page
 EST_COST = 3.5              # per run, reserved before the request (measured 3.05 to 3.33 cold)
 RESERVE = 400.0             # points kept clear of the ceiling when judging what the hour affords
-TRANSPORT_TRIES = 2         # transport failures a marked request may meet before it comes back
-LOST_TRIP = 3               # marked batches lost in a row before the stage stops asking
+TRANSPORT_TRIES = 1         # a marked request gets one try; the retry round is its second, without the Folio
+LOST_TRIP = 2               # marked batches in a row that bring none of the events before the stage stops asking
 EMPTY_MIN = 8               # marked runs read before the answers are judged...
 EMPTY_SHARE = 0.5           # ...and the share of them that must have brought the events
 
@@ -119,8 +127,10 @@ def affordable(unanswered, per_run_est, spent, ceiling, observed=True) -> bool:
     """True when every run still unanswered fits in what is left of the hour with the Folio on each.
 
     unanswered: runs of this round not yet answered, the ones in flight included (so their reserved cost is
-    not counted a second time). per_run_est: what one of them is reserved without the Folio. Without a quota
-    reading the answer is no.
+    not counted a second time). per_run_est: what the governor reserves for one of them without the Folio.
+    The price is the RESERVATION (per_run_est + EST_COST), not the measured cost, on purpose: the governor
+    admits a request against its reservation, so a queue judged affordable at a lower price could still have
+    its last requests refused at the ceiling. Without a quota reading the answer is no.
     """
     if not observed or not ceiling or ceiling <= 0:
         return False
