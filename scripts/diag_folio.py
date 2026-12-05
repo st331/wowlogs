@@ -125,6 +125,44 @@ def main():
             else:
                 print(f"    {k} = {short(v, 1500)}")
 
+    # ---- part 2 (after part 1 found nothing in the Summary table: no custom power set, no talent outside the class
+    # trees): the auras each player carries at the pull, and every buff seen on a friendly during the fight, for two
+    # fights after the patch and two before it. A rune that is a passive aura or a proc shows here by name.
+    import re
+    sub = [r for r in p if r[0] == "AFTER"][:2] + [r for r in p if r[0] == "BEFORE"][:2]
+    parts2 = []
+    for i, (_, c, f, *_r) in enumerate(sub):
+        parts2.append(f'e{i}: report(code: "{c}") {{ events(fightIDs: [{f}], dataType: CombatantInfo, limit: 20) {{ data }} }}')
+        parts2.append(f'b{i}: report(code: "{c}") {{ table(fightIDs: [{f}], dataType: Buffs, hostilityType: Friendlies) }}')
+    d2 = client.query("{ reportData { " + " ".join(parts2) + " } }", est_cost=4.0 * len(sub)).get("reportData") or {}
+    pull, buffs = {}, {}
+    for i, (tag, c, f, when, *_r) in enumerate(sub):
+        evs = ((d2.get(f"e{i}") or {}).get("events") or {}).get("data") or []
+        names = {}
+        for e in evs:
+            for a in (e.get("auras") or []) if isinstance(e, dict) else ():
+                if isinstance(a, dict):
+                    names[f"{a.get('name')}#{a.get('ability')}"] = names.get(f"{a.get('name')}#{a.get('ability')}", 0) + 1
+        pull[(tag, c)] = names
+        print(f"\n[diag] ===== {tag} {c}#{f} {when}: auras at the pull over {len(evs)} players (name#spell: players)")
+        print("   " + short(dict(sorted(names.items())), 6000))
+        t = (d2.get(f"b{i}") or {}).get("table") or {}
+        au = (t.get("data") or {}).get("auras") if isinstance(t, dict) else None
+        bn = {f"{a.get('name')}#{a.get('guid')}": a.get("totalUses") for a in (au or []) if isinstance(a, dict)}
+        buffs[(tag, c)] = bn
+        print(f"[diag] ===== {tag} {c}#{f}: {len(bn)} buffs on friendlies during the fight (name#spell: uses)")
+        print("   " + short(dict(sorted(bn.items())), 12000))
+    for label, src in (("auras at the pull", pull), ("buffs during the fight", buffs)):
+        aft = [set(v) for (tag, _), v in src.items() if tag == "AFTER"]
+        bef = [set(v) for (tag, _), v in src.items() if tag == "BEFORE"]
+        if aft and bef:
+            only_after = set.union(*aft) - set.union(*bef)
+            in_all_after = set.intersection(*aft) - set.union(*bef)
+            print(f"\n[diag] ===== {label}: in an AFTER fight and in no BEFORE fight: {short(sorted(only_after), 6000)}")
+            print(f"[diag] ===== {label}: in EVERY AFTER fight and in no BEFORE fight: {short(sorted(in_all_after), 3000)}")
+        hits = sorted({n for v in src.values() for n in v if re.search(r"rune|omni|folio|mote|empower|critical mass|inquiry", n, re.I)})
+        print(f"[diag] ===== {label}: names that look like the Folio: {short(hits, 4000)}")
+
 
 if __name__ == "__main__":
     main()
