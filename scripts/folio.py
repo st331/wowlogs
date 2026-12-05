@@ -5,7 +5,8 @@ The Omnium Folio (patch 12.0.7; two more runes and a points reset in 12.1.7) is 
 class talents: trait tree 1186, seven nodes, one rank each. Warcraft Logs does not carry it where it carries a
 build. The Summary table's combatantInfo has gear, talents and stats; the custom power sets are empty and the
 talent tree is the class tree alone (scripts/diag_folio.py). A rune is in a report only through what it does
-during the fight (scripts/diag_folio_shape.py, diag_folio_cost.py, diag_folio_one.py, all run 2026-12-05):
+during the fight (scripts/diag_folio_shape.py, diag_folio_cost.py, diag_folio_one.py, diag_folio_batch.py, all
+run 2026-12-05). Every id below has been seen in a log, Echoes and the three heals in diag_folio_batch's run:
 
   node                what a log shows of it                                    spell id
   core rune           Unleashed Fire: its damage, its heal                      1286970, 1263002
@@ -25,13 +26,17 @@ Everything is attributed by SOURCE: the Lingering heal and the Orbs land on othe
 
 THE REQUEST (subquery): two sub-queries beside a run's Summary table, under the same report alias.
   folio     events over every event type, filtered to the ids above by type (applybuff, damage, heal,
-            applydebuff). 650 to 2,400 rows a run on 2026-12-05, 100 to 390 kB, never a second page.
+            applydebuff). 530 to 2,860 rows a run over sixteen keys from +14 to +24 on 2026-12-05, never a
+            second page (a page holds 10,000).
   folioDmg  one DamageDone table filtered to every rune's damage, Lingering included. Warcraft Logs folds
             it into one ability, "Omnium Folio", with a total per player.
-Measured cold on six untouched keys: 2.3 points for the events alone, 3.1 to 3.3 with the table. The cost of a
-request is read from the NEXT response: rateLimitData rides in the same query and does not hold that query's own
-cost. A table costs about a point, an events sub-query less, and the rows hardly matter, so one events
-sub-query over all types is cheaper than one per type and no dearer than the two it replaces.
+Measured alone, cold, on six untouched keys: 2.3 points for the events, 3.1 to 3.3 with the table. Measured as
+the collector sends it (diag_folio_batch.py: eight runs in one request, read back through parse_node): 2.8
+points a run with the Summary table, 9.0 with the six-table bundle; 7 and 15 seconds a request; 1.5 and 4.2 MB
+an answer; no error; a Folio record for each of the 80 players, 77 showing a stat rune. The cost of a request is
+read from the NEXT response: rateLimitData rides in the same query and does not hold that query's own cost. A
+table costs about a point, an events sub-query less, and the rows hardly matter, so one events sub-query over
+all types is cheaper than one per type.
 
 WHAT IS STORED (parse): raw counts per player, never a conclusion, on the gear journal record under "folio":
   v  the form of the request that made it       VERSION below; a count of 0 means "not seen" only for the ids
