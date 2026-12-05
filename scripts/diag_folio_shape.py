@@ -24,7 +24,10 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from wcl_client import WCLClient  # noqa: E402
 import diag_folio  # noqa: E402
 
-RUNES = [1287425, 1287665, 1287770, 1287771, 1287772, 1287774, 1287955, 1287978]
+# the proc auras of the runes that have one (game tables, TraitTree 1186): Void-Touched Orbs stacks (a core rune),
+# Lingering (a heal over time that lands on allies: attribute it by SOURCE), the four stat runes, the two defensive
+# runes that proc, and the curse of Echoes
+RUNES = [1287425, 1287665, 1287770, 1287771, 1287772, 1287774, 1287955, 1287978, 1289063]
 IDS = ", ".join(str(i) for i in RUNES)
 
 
@@ -93,7 +96,50 @@ def main():
             print(f"   row types: {types}")
             for tid, ab in sorted(pairs.items(), key=lambda kv: str(kv[0])):
                 print(f"     target {tid} {roster.get(tid, '?')}: runes {sorted(ab)}")
-    print(f"\n[shape] roster: {roster}")
+    print(f"\n[shape] roster of the fight: { {k: v for k, v in roster.items() if not v.endswith('/Unknown')} }")
+
+    # ---- part 2: the runes that have no buff. The game tables (TraitTree 1186, SpellEffect at 12.1.7.71319) give the
+    # damage spells: Unleashed Fire 1286970 and Void-Touched Orbs 1286716 (the two core runes), Lingering 1287663,
+    # Echoes 1303048, and the patch's Critical Mass 1325140 (with Fire) / 1325431 (with Orbs). One DamageDone table
+    # filtered to those ids: who dealt it, how much, and what share of the player's damage it is. Two fights.
+    DMG = [1286970, 1286716, 1287663, 1303048, 1325140, 1325431]
+    dexpr = f'ability.id in ({", ".join(str(i) for i in DMG)})'
+    for tagf, codef, fidf, whenf, *_r in picks[:2]:
+        ff = f"fightIDs: [{fidf}]"
+        q = ('{ reportData { r: report(code: "' + codef + '") { '
+             f'all: table({ff}, dataType: DamageDone) '
+             f'runes: table({ff}, dataType: DamageDone, filterExpression: "{dexpr}") '
+             f'byab: table({ff}, dataType: DamageDone, filterExpression: "{dexpr}", viewBy: Ability) '
+             f'ev: events({ff}, dataType: Buffs, hostilityType: Friendlies, limit: 10000, filterExpression: "{expr} and type = \\"applybuff\\"") {{ data nextPageTimestamp }} '
+             '} } }')
+        try:
+            data = client.query(q, est_cost=8.0)
+        except Exception as e:
+            print(f"\n[shape] ===== damage, {codef}#{fidf}: REFUSED {type(e).__name__}: {str(e)[:400]}")
+            continue
+        r = (data.get("reportData") or {}).get("r") or {}
+        spent = (data.get("rateLimitData") or {}).get("pointsSpentThisHour")
+        print(f"\n[shape] ===== damage runes, {codef}#{fidf} {whenf}: points spent this hour {spent}" + (f" (+{spent - last:.2f} for the four tables in one request)" if last is not None and spent is not None else ""))
+        last = spent if spent is not None else last
+        tot = {e.get("id"): e.get("total") for e in (((r.get("all") or {}).get("data") or {}).get("entries") or []) if isinstance(e, dict)}
+        ent = ((r.get("runes") or {}).get("data") or {}).get("entries") or []
+        print(f"   filtered table: {len(ent)} rows; keys of a row {sorted(ent[0]) if ent else None}")
+        for e in ent:
+            share = (100.0 * e.get("total", 0) / tot[e.get("id")]) if tot.get(e.get("id")) else None
+            abil = e.get("abilities")
+            print(f"     {e.get('name')}/{e.get('type')} id {e.get('id')}: rune damage {e.get('total')} of {tot.get(e.get('id'))}"
+                  + (f" = {share:.2f}%" if share is not None else "") + f"; abilities {short(abil, 500)}")
+        ab = ((r.get("byab") or {}).get("data") or {}).get("entries") or []
+        print(f"   by ability: {len(ab)} rows; keys of a row {sorted(ab[0]) if ab else None}")
+        for e in ab:
+            print(f"     {short({k: v for k, v in e.items() if k not in ('subentries', 'targets', 'sources')}, 300)}")
+        ev = ((r.get("ev") or {}).get("data") or [])
+        bysrc = {}
+        for e in ev:
+            bysrc.setdefault(e.get("sourceID"), set()).add(e.get("abilityGameID"))
+        print(f"   buff applications: {len(ev)} rows, next page {(r.get('ev') or {}).get('nextPageTimestamp')}; runes by SOURCE:")
+        for sid, ab2 in sorted(bysrc.items(), key=lambda kv: str(kv[0])):
+            print(f"     source {sid} {roster.get(sid, '?')}: {sorted(ab2)}")
 
 
 if __name__ == "__main__":
