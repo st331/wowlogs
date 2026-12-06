@@ -400,7 +400,8 @@ Summary (2.8 together, 9.0 with the six-table bundle; `scripts/diag_folio_batch.
   only while a committed `data/folio_backfill.json` is in force). In scope is a run journaled
   OK that started at or after its region's reset instant (the file's `since`, one instant per
   region; the region is read from the export as the builder reads it, a run the export does
-  not hold is judged by its listing or held to the latest instant), whose gear records carry
+  not hold is judged by its listing or held to the latest instant) and before the file's
+  `before` (the moment the collector began asking, 2026-12-05 14:46 UTC), whose gear records carry
   no Folio events, which is not marked in `data/processed/folio_backfill_done.txt`, and which
   was fetched BEFORE the collector asked for the Folio: a run fetched since, whatever became
   of its Folio, is left alone (it is told apart in the gear journal, where it has a record
@@ -415,7 +416,10 @@ Summary (2.8 together, 9.0 with the six-table bundle; `scripts/diag_folio_batch.
   events did not come, the stage was stopping). `OK` and `FAILED` are final; a run with a
   `TRY` is asked ONE more time, after every run not asked yet and alone in its request, and
   after a second `TRY` it is given up. So the backfill sends a run twice at most, and the
-  second time only when the first request did not work for it.
+  second time only when the first request did not work for it. A request of several runs
+  whose every report reads as gone is the request's fault (its runs are marked `TRY`; asked
+  alone, a report that really is gone is `FAILED`), and a request that never left the process
+  (no connection, no name, a refused token) is not a try at all.
   It runs after the hour's own runs, on what the hour left under the ceiling less the file's
   `reserve` (1,500 at least), for at most the file's `minutes`, and stops by itself: the first
   batch goes out alone and must bring the events, after any batch without them it goes one
@@ -435,7 +439,9 @@ Summary (2.8 together, 9.0 with the six-table bundle; `scripts/diag_folio_batch.
   (`candidates`, `selected`, `after_live` left alone, `sent`, `runs` and `players` that got their Folio, `tries`,
   `given_up`, `failed`, `lost_batches`, `left` still to ask, `stop` the reason the hour's
   pass ended, `points`, `wall_s`). Deleting the file, its `until` passing or
-  `FOLIO_BACKFILL=off` ends it; the marks stay. Do NOT dispatch `fresh_start` while the file
+  `FOLIO_BACKFILL=off` ends it; the marks stay. What it cannot know: the marks and the gear
+  lines of an hour reach the next run through the cache save at the end of the job, so an
+  hour whose save is lost is an hour whose runs are asked again. Do NOT dispatch `fresh_start` while the file
   is there, and do NOT name such a file `data/backfill.json`: that is the bundle backfill's
   switch (Cadence and quota) and changes how every run is fetched.
 * **What keeps it from costing the sweep anything** (all in `fetch_data.fetch_summaries`):

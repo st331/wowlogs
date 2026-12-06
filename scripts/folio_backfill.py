@@ -34,6 +34,11 @@ THE SWITCH (data/folio_backfill.json, committed so the workflow sees it; FOLIO_B
                                               at all is judged by "*"); a run the export does not hold is judged
                                               by its listing's region, else held to the LATEST instant, so no
                                               run of an earlier reset is asked
+  before    iso                               REQUIRED. A run is in scope only when it started before this
+                                              instant: the moment the collector began asking for the Folio. A
+                                              run that started later was fetched later, and is never this
+                                              stage's (the journal's own order says the same, see below; this
+                                              is the bound that does not depend on the journal)
   until     iso                               the switch is off after this instant
   minutes   wall clock the stage may take in one hourly run (default 5): the fresh runs wait that long to be built
   max_runs  the most runs one hourly run sends (default: no cap)
@@ -72,6 +77,13 @@ WHAT KEEPS IT BEHIND THE HOURLY RUNS.
     reading shows the window has rolled under it, the stage ends: the new window is the next run's.
   * WORKERS requests are out at once and none waits in the pool; after a batch without the events the stage
     goes one request at a time until a batch brings them again.
+  * A request of several runs whose every report reads as gone is the request's fault, not eight reports
+    gone at once (private reports are 0.12% of the journal): its runs are marked TRY and it counts as a
+    batch without the events. Asked alone the next hour, a report that really is gone is marked FAILED.
+  * A request that never left the process (no connection, no name, a refused token) is not a try.
+  * WHAT IT CANNOT KNOW: the marks and the gear lines of an hour reach the next run only through the cache
+    save at the end of the job. An hour whose save is lost (the job cancelled, the runner lost) is an hour
+    whose runs are asked again: one hour's runs at most per lost save.
   * fetch_data.main() calls run() inside try/except: whatever goes wrong here, the hourly run goes on.
 """
 from __future__ import annotations
@@ -109,6 +121,7 @@ WORKERS = 6                 # requests out at once: what a server that starts fa
 TRIES = 2                   # a run whose request did not work for it this many times is given up
 JOURNAL_SHARE = 0.5         # under this share of the waiting runs in the gear journal, the journal is not theirs
 LOST_STOP = 2               # batches in a row without any of the Folio's events end the stage for the hour
+LOST_STOP_ALONE = 8         # second tries go one run to a request: that many of them in a row
 PARSE_STREAK_ABORT = 20
 LOG_LINES = 8
 # a per-alias error that means the report is gone (scripts/backfill.py's rule): it must name the report
@@ -154,6 +167,9 @@ def mode(now_s: float | None = None, path=None, env=None) -> dict | None:
     now_s = time.time() if now_s is None else float(now_s)
     if until_ms is None or until_ms <= now_s * 1000.0:
         return None
+    before_ms = _iso_ms(doc.get("before"))
+    if before_ms is None or before_ms <= min(since.values()):
+        return None                               # no upper bound, or one that leaves nothing: no scope is guessed
 
     def num(key, default, lo, hi):
         v = doc.get(key, default)
@@ -163,15 +179,17 @@ def mode(now_s: float | None = None, path=None, env=None) -> dict | None:
     max_runs = doc.get("max_runs")
     if isinstance(max_runs, bool) or not isinstance(max_runs, int) or max_runs < 1:
         max_runs = None
-    return {"since": since, "until": doc.get("until"), "minutes": num("minutes", MINUTES, 0.1, MINUTES_MAX),
+    return {"since": since, "before": before_ms, "until": doc.get("until"), "minutes": num("minutes", MINUTES, 0.1, MINUTES_MAX),
             "max_runs": max_runs, "reserve": num("reserve", RESERVE, RESERVE, 1e9), "note": doc.get("note")}
 
 
-def in_scope(f: dict, since: dict, region: str | None = None) -> bool:
-    """The run started at or after its region's instant. A run with no start time is never in scope; a run
-    whose region is not known is held to the latest instant of all."""
+def in_scope(f: dict, since: dict, region: str | None = None, before: float | None = None) -> bool:
+    """The run started at or after its region's instant, and before `before` when one is given. A run with no
+    start time is never in scope; a run whose region is not known is held to the latest instant of all."""
     st = f.get("start_time")
     if isinstance(st, bool) or not isinstance(st, (int, float)) or st != st or st <= 0:
+        return False
+    if before is not None and st >= before:
         return False
     reg = region or f.get("region") or ""
     cut = since.get(reg, since.get("*")) if reg else max(since.values())
@@ -313,13 +331,32 @@ def ask(batch: list[dict], not_after: float | None = None):
         data = client.query(fd.batch_query(batch), est_cost=fd.batch_est_cost(batch), fail_after=folio.TRANSPORT_TRIES)
     except QuotaDeadline:
         return batch, None, {}, False
-    except (Exception, SystemExit) as e:             # noqa: BLE001 -- the one try failed, or the worker fell over
+    except SystemExit as e:                          # the client's exit on a refused token: nothing was served
+        return batch, None, {"_unsent": "auth", "_error": f"SystemExit: {str(e)[:120]}"}, False
+    except Exception as e:                           # noqa: BLE001 -- the one try failed, or the worker fell over
+        if never_left(e):
+            return batch, None, {"_unsent": "network", "_error": f"{type(e).__name__}: {str(e)[:120]}"}, False
         return batch, None, {"_error": f"{type(e).__name__}: {str(e)[:120]}"}, True
     return batch, data.get("reportData") or {}, fd.alias_error_map(data.get("_errors")), True
 
 
+NEVER_LEFT = re.compile(r"NewConnectionError|NameResolutionError|Failed to establish a new connection|Name or service not known|"
+                        r"Temporary failure in name resolution|nodename nor servname|Connection refused|ConnectTimeout", re.IGNORECASE)
+
+
+def never_left(exc: BaseException) -> bool:
+    """The request failed before anything was sent: no connection was made (refused, no route, no name, a
+    connect timeout). A connection that broke after the request went out is not one of these."""
+    seen = 0
+    while exc is not None and seen < 6:
+        if NEVER_LEFT.search(f"{type(exc).__name__}: {exc}"):
+            return True
+        exc, seen = exc.__cause__ or exc.__context__, seen + 1
+    return False
+
+
 def select(fights: dict, ok_done: set[str], markers: set[str], since: dict, regions: dict | None = None,
-           tried=None) -> list[dict]:
+           tried=None, before: float | None = None) -> list[dict]:
     """The runs in scope that are journaled and not marked, highest key first, newest first within a level:
     the page opens on the high keys of this reset. Runs in `tried` (asked once already, and the request did
     not work for them) come after every run that has not been asked. Copies, so the summary stage's own dicts
@@ -328,7 +365,7 @@ def select(fights: dict, ok_done: set[str], markers: set[str], since: dict, regi
     regions = regions or {}
     tried = tried or ()
     for k, f in fights.items():
-        if k in ok_done and k not in markers and in_scope(f, since, regions.get(k)):
+        if k in ok_done and k not in markers and in_scope(f, since, regions.get(k), before):
             g = dict(f)
             g["_bundle"], g["_lean"], g["_folio"] = False, False, True
             out.append(g)
@@ -395,14 +432,16 @@ def run(fights: dict | None = None, now_s: float | None = None, switch: dict | N
     early = {k for k, f in fights.items() if k in ok_done and k not in marked
              and isinstance(f.get("start_time"), (int, float)) and f["start_time"] >= first}
     cands = select({k: fights[k] for k in early}, ok_done, marked, since, run_regions(fd.CSV_FILE, early, since),
-                   {k for k, n in tries.items() if n})
+                   {k for k, n in tries.items() if n}, switch.get("before"))
     n_scope = len(cands)
     have, seen, later = scan_gear(fd.GEAR_FILE, {f"{f['code']}:{f['fid']}" for f in cands})
-    if n_scope and len(seen) < JOURNAL_SHARE * n_scope:
+    # judged by the runs that would be asked: runs journaled since, which carry their Folio, are in any journal
+    n_ask = n_scope - len(have)
+    if n_ask and len(seen - have) < JOURNAL_SHARE * n_ask:
         # The runs are journaled OK and the gear journal does not know them: it is not the journal they were
         # written into (a fresh start restores the done-set from the committed checkpoint and nothing else).
         # The marks went with it, so which runs were already asked cannot be known: ask none.
-        log(f"::warning::the Omnium Folio backfill did not start: the gear journal holds {len(seen):,} of the {n_scope:,} "
+        log(f"::warning::the Omnium Folio backfill did not start: the gear journal holds {len(seen - have):,} of the {n_ask:,} "
             f"runs it would ask, so it is not the journal they were written into and the marks of what was already asked "
             f"are gone with it. Delete data/folio_backfill.json", flush=True)
         return finish("journal", n_scope, 0)
@@ -519,7 +558,10 @@ def run(fights: dict | None = None, now_s: float | None = None, switch: dict | N
                         # the governor turned it away before it left: not asked, so not marked; nothing more is
                         # handed over, and what no worker has started is taken back
                         stats["sent"] -= len(batch)
-                        why = why or ("wall" if time.time() >= wall else "budget")
+                        if errmap.get("_unsent") and stats["logged"] < LOG_LINES:
+                            stats["logged"] += 1
+                            log(f"[folio backfill] a request never left ({errmap['_unsent']}): {errmap.get('_error', '')}", flush=True)
+                        why = why or errmap.get("_unsent") or ("wall" if time.time() >= wall else "budget")
                         take_back()
                         continue
                     n_back += 1
@@ -539,6 +581,11 @@ def run(fights: dict | None = None, now_s: float | None = None, switch: dict | N
                         if uniform and stats["logged"] < LOG_LINES:
                             stats["logged"] += 1
                             log(f"[folio backfill] whole batch errored: {str(uniform)[:160]}", flush=True)
+                        # every report of a request of several reads as gone: that is the request (or the
+                        # client's access), not that many reports gone at once. No run is marked FAILED on it.
+                        top = getattr(errmap, "top", ())
+                        all_gone = len(batch) > 1 and all(f"a{i}" in top and gone(errmap.get(f"a{i}", "")) and not rep.get(f"a{i}")
+                                                          for i in range(len(batch)))
                         for i, f in enumerate(batch):
                             key = f"{f['code']}:{f['fid']}"
                             node = rep.get(f"a{i}")
@@ -547,7 +594,7 @@ def run(fights: dict | None = None, now_s: float | None = None, switch: dict | N
                                 on_report = f"a{i}" in getattr(errmap, "top", ())
                                 # gone only when the error sits on the report itself AND names it as gone; a whole
                                 # batch of such reports is still eight reports that are gone
-                                if on_report and gone(msg):
+                                if on_report and gone(msg) and not all_gone:
                                     mark(key, "FAILED", msg)   # the report is gone: that says nothing about the Folio
                                 else:
                                     mark(key, "TRY", msg or "no answer for the run")
@@ -597,7 +644,7 @@ def run(fights: dict | None = None, now_s: float | None = None, switch: dict | N
                         # the first batch of runs not asked yet is the probe: lost, the stage ends. Anything else
                         # (the request has worked this hour, or it is a second try of one run alone) ends it
                         # after LOST_STOP in a row, so one run that cannot be answered does not end the hour's pass
-                        if lost_row >= (LOST_STOP if proved or retry else 1):
+                        if lost_row >= (LOST_STOP_ALONE if retry else LOST_STOP if proved else 1):
                             why = why or ("probe" if not proved else "lost")
                     if why is None:
                         why = fill()

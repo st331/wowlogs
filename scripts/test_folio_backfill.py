@@ -80,12 +80,13 @@ ROWS = [ev(162, "applybuff", 1287772)] * 3 + [ev(162, "damage", 1286970, amount=
 TABLE = {"data": {"entries": [{"id": 162, "name": "Cuteholy", "total": 1000}]}}
 MS = lambda iso: fb._iso_ms(iso)             # noqa: E731
 SINCE = {"US": "2026-12-01T15:00:00Z", "EU": "2026-12-02T04:00:00Z", "*": "2026-12-02T23:00:00Z"}
+BEFORE = "2026-12-05T14:46:00Z"              # the collector began asking for the Folio
 NOW_S = MS("2026-12-06T08:00:00Z") / 1000.0
 
 # --- 1. the switch -------------------------------------------------------------------------------------
 with tempfile.TemporaryDirectory() as tmp:
     sw = pathlib.Path(tmp) / "folio_backfill.json"
-    good = {"since": SINCE, "until": "2026-12-08T15:00:00Z", "minutes": 6, "max_runs": 240, "reserve": 2000}
+    good = {"since": SINCE, "before": BEFORE, "until": "2026-12-08T15:00:00Z", "minutes": 6, "max_runs": 240, "reserve": 2000}
 
     def m(doc, env=None, now=NOW_S):
         sw.write_text(doc if isinstance(doc, str) else json.dumps(doc))
@@ -103,7 +104,10 @@ with tempfile.TemporaryDirectory() as tmp:
     for flag in ("off", "OFF", " 0 ", "false", "no", "paused"):
         check(m(good, {"FOLIO_BACKFILL": flag}) is None, f"switch: FOLIO_BACKFILL={flag!r} -> off")
     check(m(good, {"FOLIO_BACKFILL": "on"}) is not None, "switch: any other value of FOLIO_BACKFILL leaves the file in force")
-    d = m({"since": SINCE, "until": good["until"]})
+    check(got is not None and got["before"] == MS(BEFORE) and m({k: v for k, v in good.items() if k != "before"}) is None
+          and m({**good, "before": "yesterday"}) is None and m({**good, "before": "2026-12-01T15:00:00Z"}) is None,
+          "switch: off without the instant the scope ends at, or with one that leaves nothing in scope")
+    d = m({"since": SINCE, "before": BEFORE, "until": good["until"]})
     check(d["minutes"] == fb.MINUTES and d["max_runs"] is None and d["reserve"] == fb.RESERVE, "switch: defaults for minutes, cap and reserve")
     d = m({**good, "minutes": 500, "max_runs": 0, "reserve": 10})
     check(d["minutes"] == fb.MINUTES and d["max_runs"] is None and d["reserve"] == fb.RESERVE,
@@ -131,6 +135,9 @@ check(not fb.in_scope(fight("a", "2026-12-02T22:59:00Z"), since) and fb.in_scope
       "scope: a run whose region is not known is held to the latest instant")
 check(fb.in_scope(fight("a", "2026-12-01T16:00:00Z"), since, "US") and not fb.in_scope(fight("a", "2026-12-01T16:00:00Z", "US"), since, "EU"),
       "scope: the region read from the export decides, over the listing's own")
+check(fb.in_scope(fight("a", "2026-12-05T14:45:59Z", "US"), since, None, MS(BEFORE)) and not fb.in_scope(fight("a", BEFORE, "US"), since, None, MS(BEFORE))
+      and fb.in_scope(fight("a", "2026-12-06T07:00:00Z", "US"), since),
+      "scope: with an upper bound, a run that started at or after it is not in scope; without one the scope has no end")
 check(not fb.in_scope(fight("a", None, "US"), since) and not fb.in_scope({**fight("a", None), "start_time": True}, since)
       and not fb.in_scope({**fight("a", None), "start_time": float("nan")}, since), "scope: a run with no start time is never in scope")
 fights = {}
@@ -237,7 +244,7 @@ saved = {k: getattr(fd, k) for k in ("ROOT", "PROCESSED", "SUMMARIES_DONE", "GEA
 real_ask = fb.ask
 qsaved = (fd.QUOTA.limit, fd.QUOTA.fraction, fd.QUOTA.spent, fd.QUOTA.inflight, fd.QUOTA.observed, fd.QUOTA.deadline)
 psaved, hsaved = folio.PAUSE_FILE, fd.fetch_summaries.hero
-SW = {"since": since, "until": "2026-12-08T15:00:00Z", "minutes": 5.0, "max_runs": None, "reserve": 1500.0, "note": None}
+SW = {"since": since, "before": MS(BEFORE), "until": "2026-12-08T15:00:00Z", "minutes": 5.0, "max_runs": None, "reserve": 1500.0, "note": None}
 with tempfile.TemporaryDirectory() as tmp:
     tp = pathlib.Path(tmp)
     folio.PAUSE_FILE = tp / "folio.paused"
@@ -287,7 +294,7 @@ with tempfile.TemporaryDirectory() as tmp:
         A = [fight(f"GoodRun{i:09d}", "2026-12-04T10:00:00Z", "US", 20 - i) for i in range(3)]
         OLD = fight("OldReset00000001", "2026-11-30T10:00:00Z", "US")
         FAILED = fight("FailedRun0000001", "2026-12-04T10:00:00Z", "US")
-        HAS = fight("HasFolio00000001", "2026-12-05T16:00:00Z", "US")
+        HAS = fight("HasFolio00000001", "2026-12-05T12:00:00Z", "US")
         journal(A + [OLD])
         with fd.SUMMARIES_DONE.open("a") as dh:
             dh.write("FailedRun0000001:8\tFAILED\tThis report does not exist.\n")
@@ -556,13 +563,15 @@ with tempfile.TemporaryDirectory() as tmp:
               and not any(marks_of(f["code"]) for f in Q3[40:]),
               f"stops: when the quota window rolls under the stage nothing more is sent (the new window is the next run's), and the points line is what the readings added, not two windows subtracted ({h.get('folio_backfill.points')})")
         # a run the summary stage fetched SINCE the collector asks for the Folio, and that has none: not this stage's
-        LV = [fight(f"SinceLive{i:07d}", "2026-12-05T18:00:00Z", "US", 31) for i in range(3)]
+        LV = [fight(f"SinceLive{i:07d}", "2026-12-05T10:00:00Z", "US", 31) for i in range(3)]      # played before, fetched since
         journal(LV, live=True)
+        LATE = [fight(f"StartedLate{i:05d}", "2026-12-05T18:00:00Z", "US", 31) for i in range(2)]   # played since: fetched since
+        journal(LATE)                                    # even were its records at the head of the journal
         OLDQ = queue(8)
-        rec, h = go(LV + OLDQ)
+        rec, h = go(LV + LATE + OLDQ)
         check({s_[0] for s_ in sent} == {f["code"] for f in OLDQ} and h.get("folio_backfill.after_live") == "3" and h.get("folio_backfill.candidates") == "8"
-              and not any(marks_of(f["code"]) for f in LV),
-              "stops: a run fetched since the collector asks for the Folio is left alone, whatever became of its Folio: no run is asked twice")
+              and not any(marks_of(f["code"]) for f in LV + LATE),
+              "stops: a run fetched since the collector asks for the Folio is left alone, whatever became of its Folio: by the journal's order, and by the instant it started at")
         # second tries only: one run that cannot be answered does not end the pass; two in a row do
         R3 = queue(3)
         with MARK.open("a") as mh:
@@ -574,15 +583,16 @@ with tempfile.TemporaryDirectory() as tmp:
               and marks_of(R3[1]["code"]) == ["TRY", "OK"] and marks_of(R3[2]["code"]) == ["TRY", "OK"] and h.get("folio_backfill.stop") == "done"
               and h.get("folio_backfill.given_up") == "1",
               "stops: among second tries, one run that fails again is given up and the next is asked")
-        R3 = queue(3)
+        R12 = queue(12)
         with MARK.open("a") as mh:
-            for f in R3:
+            for f in R12:
                 mh.write(f"{f['code']}:{f['fid']}\tTRY\tlost\n")
-        state["lose"] = {R3[0]["code"], R3[1]["code"]}
-        rec, h = go(R3)
+        state["lose"] = {f["code"] for f in R12[:10]}
+        rec, h = go(R12)
         state["lose"] = set()
-        check(reqs == [[R3[0]["code"]], [R3[1]["code"]]] and h.get("folio_backfill.stop") == "probe" and not marks_of(R3[2]["code"])[1:],
-              "stops: two second tries in a row that fail end the pass, so a dead server does not cost every run its last try")
+        check(reqs == [[f["code"]] for f in R12[:fb.LOST_STOP_ALONE]] and h.get("folio_backfill.stop") == "probe" and fb.LOST_STOP_ALONE == 8
+              and not marks_of(R12[8]["code"])[1:] and h.get("folio_backfill.given_up") == "8",
+              "stops: eight second tries in a row that fail end the pass, so a dead server does not cost every run its last try")
         # the loop itself fails on an answer: what was being read and what is out are marked, the stage ends, the deadline is put back
         BQ = queue(40)
         state["breaks"] = {BQ[8]["code"]}
@@ -634,12 +644,24 @@ with tempfile.TemporaryDirectory() as tmp:
         journal(GONE)
         state["gone"] = {f["code"] for f in GONE}
         rec, h = go(GONE + Q)
+        check(h.get("folio_backfill.failed") == "0" and h.get("folio_backfill.stop") == "probe" and h.get("folio_backfill.runs") == "0"
+              and all(marks_of(f["code"]) == ["TRY"] for f in GONE) and len(sent) == 8,
+              "stops: a request of eight whose every report reads as gone is the request's fault: no run is marked FAILED on it, and it is a batch without the events")
+        rec, h = go(GONE + Q)
         check(h.get("folio_backfill.failed") == "8" and h.get("folio_backfill.stop") == "done" and int(h.get("folio_backfill.runs")) == left_now
-              and sum(1 for x in marks() if x[0].startswith("GoneRun") and x[1] == "FAILED") == 8,
-              f"stops: eight reports that are gone at the head are marked FAILED and are neither proof nor loss; the {left_now} runs behind get their Folio")
+              and all(marks_of(f["code"]) == ["TRY", "FAILED"] for f in GONE) and sorted(r[0] for r in reqs if len(r) == 1) == sorted(f["code"] for f in GONE),
+              f"stops: asked alone the next hour, each report that really is gone is marked FAILED, and that is neither proof nor loss; the {left_now} runs ahead got their Folio")
         rec, h = go(GONE + Q)
         check(sent == [], "stops: a report that is gone is never asked again")
         state["gone"] = set()
+        # the journal guard is judged by the runs that would be asked: runs that carry their Folio are in any journal
+        NJ2 = [fight(f"NoJournalB{i:06d}", "2026-12-04T10:00:00Z", "US", 20) for i in range(10)]
+        with fd.SUMMARIES_DONE.open("a") as dh:
+            for f in NJ2:
+                dh.write(f"{f['code']}:{f['fid']}\tOK\n")
+        rec, h = go(NJ2 + Q)                           # Q: hundreds of runs of the reset that have their Folio by now
+        check(sent == [] and h.get("folio_backfill.stop") == "journal",
+              "stops: runs that already carry their Folio do not open the journal guard for runs the journal does not hold")
         # a gear journal that does not hold the runs (a fresh start: the done-set comes back from the checkpoint, the
         # journal and the marks do not): which runs were already asked cannot be known, so none is
         NJ = [fight(f"NoJournal{i:07d}", "2026-12-04T10:00:00Z", "US", 20) for i in range(10)]
@@ -815,6 +837,32 @@ with tempfile.TemporaryDirectory() as tmp:
             got = fb.ask([dict(Q[0], _folio=True, _bundle=False, _lean=False)])
             fd.QUOTA.deadline = None
             check(got[1] is None and got[3] is False and posts == [], "worker: past the governor's deadline nothing leaves the process, and the batch comes back as not sent")
+            class _Refused:
+                headers = {}
+
+                def post(self, url, json=None, timeout=None, **kw):
+                    posts.append(("", self.kind))
+                    raise W.requests.ConnectionError(self.text)
+            for kind, text, left in (("refused", "HTTPSConnectionPool(host='x', port=443): Max retries exceeded (Caused by NewConnectionError('Failed to establish a new connection: [Errno 111] Connection refused'))", False),
+                                     ("no name", "HTTPSConnectionPool(host='x', port=443): Max retries exceeded (Caused by NameResolutionError(\"Failed to resolve 'x'\"))", False),
+                                     ("reset", "('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))", True)):
+                c = W.WCLClient.__new__(W.WCLClient)
+                c.session, c.budget_margin, c.verbose, c.token, c.token_source = _Refused(), 400.0, False, "x", "env"
+                c.session.kind, c.session.text = kind, text
+                fd._worker_client = lambda c=c: c
+                posts.clear()
+                got = fb.ask([dict(Q[0], _folio=True, _bundle=False, _lean=False)])
+                check(got[1] is None and got[3] is left and len(posts) == 1 and (left or got[2].get("_unsent") == "network"),
+                      f"worker: a connection that was {kind} " + ("after the request went out is a request that was sent and lost" if left else "before anything was sent is a request that never left"))
+            QN = queue(16)
+            c = W.WCLClient.__new__(W.WCLClient)
+            c.session, c.budget_margin, c.verbose, c.token, c.token_source = _Refused(), 400.0, False, "x", "env"
+            c.session.kind, c.session.text = "refused", "Max retries exceeded (Caused by NewConnectionError('Failed to establish a new connection: [Errno 111] Connection refused'))"
+            fd._worker_client = lambda c=c: c
+            rec, h = go(QN)
+            check(h.get("folio_backfill.stop") == "network" and h.get("folio_backfill.sent") == "0" and not any(marks_of(f["code"]) for f in QN),
+                  "worker: a stage whose first request never left ends there, with nothing marked: no run loses a try to a connection that was never made")
+            real(lambda q: "ok")
             got = fb.ask([dict(Q[0], _folio=True, _bundle=False, _lean=False)], time.time() - 0.01)
             check(got[1] is None and got[3] is False and posts == [], "worker: past the stage's own clock nothing leaves the process either")
         finally:
@@ -849,9 +897,10 @@ if committed.exists():
           f"the committed switch names the reset instants the builder computes for 2026-12-06 ({doc.get('since')})")
     check(fb._iso_ms(doc.get("until")) is not None and fb._iso_ms(doc["until"]) <= fb._iso_ms("2026-12-09T04:00:00Z"),
           "the committed switch ends by itself before the next reset is a day old")
+    check(doc.get("before") == BEFORE, f"the committed switch ends its scope where the collector began asking for the Folio ({doc.get('before')})")
     sw_now = fb.mode(NOW_S, committed, {})
-    check(sw_now is not None and sw_now["reserve"] >= 1500 and sw_now["minutes"] <= 10,
-          "the committed switch keeps at least 1,500 points clear of the ceiling and takes at most ten minutes of an hourly run")
+    check(sw_now is not None and sw_now["reserve"] >= 5000 and sw_now["minutes"] <= 10,
+          "the committed switch leaves an hourly run's worth of points in the window and takes at most ten minutes of an hourly run")
 else:
     print("note: data/folio_backfill.json is not committed; the backfill is off")
 
