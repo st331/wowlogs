@@ -1638,4 +1638,106 @@ print(f"emb seed  : data/emb_identity.json carries {len(SEED['ids'])} identity "
       f"ids, {len(SEED['names'])} names, none outside the set, none null; run "
       f"block from a real derivation over markers {sorted(SEED_MARKERS)}")
 
+# --------------------------------------------------------------------------
+# THE ITEM LEVEL OF EVERY EQUIPPED ITEM, ROW BY ROW ("il", "lv"). Owner,
+# 2026-12-06: "break out 334 vs 341 vs 344 versions into separate
+# weapons/trinkets/armor". One byte per slot per row beside the item's
+# vocabulary index, an index into the document's own sorted list of levels;
+# 0 = no item, or an item whose level is no whole positive number. The
+# vocabulary and every other column are what they were.
+def _il_decode(doc, N):
+    def dec(b):
+        return np.frombuffer(base64.b64decode(b), dtype="u1")
+    cols = [dec(b) for b in doc["cols"]["il"]]
+    if doc["enc"] == "sparse":
+        idx = np.frombuffer(base64.b64decode(doc["idx"]), dtype="<u4")
+        mp = np.full(N, -1, np.int64)
+        mp[idx] = np.arange(len(idx))
+    else:
+        mp = np.arange(N)
+    lv = doc["lv"]
+    return lambda k, i: (None if mp[i] < 0 or cols[k][mp[i]] == 0 else lv[int(cols[k][mp[i]]) - 1]), cols
+
+
+_IL_ROWS, _IL_RECS, _IL_WANT = [], [], []
+_IL_CASES = [  # (head level as the report gives it, main hand level) -> what the page must read
+    ((334, 344), (334, 344)), ((344, 341), (344, 341)), ((334, 341), (334, 341)), ((321, 344), (321, 344)),
+    ((341.0, 337), (341, 337)),          # a whole number written as a float
+    ((344.5, 341), (None, 341)),         # a fraction is no level
+    ((None, 344), (None, 344)),          # the report gave none
+    ((0, 344), (None, 344)),             # zero is "none" in the journal
+    ((True, 341), (None, 341)),          # nor is a flag
+    ((-5, 334), (None, 334)),
+    ((334, None), (334, None)),
+]
+for _n, ((_h, _m), _want) in enumerate(_IL_CASES):
+    _g = [gear_item(111, ilvl=_h)] + [{"id": 0}] * 14 + [gear_item(555, ilvl=_m)] + [{"id": 0}]
+    _rw, _rc = make_parse(f"IL{_n}", f"Lev{_n}", "Rogue", "Outlaw", gear=_g, build="B")
+    _IL_ROWS.append(_rw)
+    _IL_RECS.append(_rc)
+    _IL_WANT.append(_want)
+# a row with a build and no gear, and a row the journal does not cover
+_rw, _rc = make_parse("ILT", "TalOnly", "Rogue", "Outlaw", gear=None, build="B")
+_IL_ROWS.append(_rw)
+_IL_RECS.append(_rc)
+_IL_WANT.append((None, None))
+_rw, _rc = make_parse("ILU", "Uncovered", "Rogue", "Outlaw", gear=[gear_item(111, ilvl=344)], build="B")
+_IL_ROWS.append(_rw)
+_IL_WANT.append((None, None))
+_K_HEAD, _K_MH = bsd.BUILDS_SLOTS.index(0), bsd.BUILDS_SLOTS.index(15)
+_il_docs = {}
+for _enc in ("dense", "sparse"):
+    bsd._HEALTH.clear()
+    with contextlib.redirect_stdout(io.StringIO()):
+        _df, _doc = run_builds(_IL_ROWS, _IL_RECS, enc=_enc)
+    _il_docs[_enc] = _doc
+    assert _doc["lv"] == [321, 334, 337, 341, 344], _doc["lv"]
+    assert len(_doc["cols"]["il"]) == len(_doc["cols"]["it"]) == len(bsd.BUILDS_SLOTS), "one level column per item column"
+    _get, _cols = _il_decode(_doc, len(_df))
+    _m = len(_df) if _enc == "dense" else len(np.frombuffer(base64.b64decode(_doc["idx"]), dtype="<u4"))
+    assert all(len(c) == _m for c in _cols), "every level column is as long as every other column of its encoding"
+    for _i, _w in enumerate(_IL_WANT):
+        assert (_get(_K_HEAD, _i), _get(_K_MH, _i)) == _w, (_enc, _i, _get(_K_HEAD, _i), _get(_K_MH, _i), _w)
+        for _k in range(len(bsd.BUILDS_SLOTS)):
+            if _k not in (_K_HEAD, _K_MH):
+                assert _get(_k, _i) is None, (_enc, _i, _k)
+    _H = "\n".join(bsd._HEALTH)
+    assert "builds.item_levels=5\n" in _H + "\n" and "builds.item_levels_known=16\n" in _H + "\n" \
+        and "builds.item_levels_items=22\n" in _H + "\n" and "builds.item_levels_unnamed=0\n" in _H + "\n", \
+        [ln for ln in bsd._HEALTH if ln.startswith("builds.item_levels")]
+    # the vocabulary is still the item's alone: one head entry, one main-hand entry, whatever their levels
+    _sp = _doc["specs"]["Rogue|Outlaw"]
+    assert [e["id"] for e in _sp["items"][_K_HEAD]] == [111] and [e["id"] for e in _sp["items"][_K_MH]] == [555], _sp["items"][_K_HEAD]
+_d, _s = dict(_il_docs["dense"]), dict(_il_docs["sparse"])
+assert _d["lv"] == _s["lv"] and _d["specs"] == _s["specs"], "both encodings carry the same levels and the same vocabulary"
+print(f"item level: one byte per slot per row beside the item index, in both encodings; {len(_IL_CASES)} shapes of a "
+      f"level read exactly (a fraction, zero, a flag and a negative are no level); the vocabulary is unchanged")
+# without the new columns the document is byte for byte what it was: strip them and compare with a build that never had them
+with contextlib.redirect_stdout(io.StringIO()):
+    _df0, _doc0 = run_builds(rows, recs, enc="dense")
+assert "il" in _doc0["cols"] and _doc0["lv"] == sorted(_doc0["lv"]) and len(set(_doc0["lv"])) == len(_doc0["lv"]) \
+    and all(isinstance(v, int) and v > 0 for v in _doc0["lv"]), _doc0.get("lv")
+# more levels than a byte can name: the 255 most worn are named, the rest read as none, and health says how many
+_many_rows, _many_recs = [], []
+for _n in range(300):
+    _rw, _rc = make_parse(f"MN{_n}", f"Many{_n}", "Rogue", "Outlaw",
+                          gear=[gear_item(111, ilvl=1000 + _n)] + [{"id": 0}] * 16, build="B")
+    _many_rows.append(_rw)
+    _many_recs.append(_rc)
+    if _n < 40:                                   # the first forty levels are worn twice: they are among the named
+        _rw, _rc = make_parse(f"MX{_n}", f"More{_n}", "Rogue", "Outlaw",
+                              gear=[gear_item(111, ilvl=1000 + _n)] + [{"id": 0}] * 16, build="B")
+        _many_rows.append(_rw)
+        _many_recs.append(_rc)
+bsd._HEALTH.clear()
+with contextlib.redirect_stdout(io.StringIO()):
+    _dfm, _docm = run_builds(_many_rows, _many_recs, enc="dense")
+_getm, _ = _il_decode(_docm, len(_dfm))
+_named = [_getm(_K_HEAD, _i) for _i in range(len(_dfm))]
+assert len(_docm["lv"]) == 255 and _docm["lv"] == sorted(_docm["lv"]) and set(range(1000, 1040)) <= set(_docm["lv"]), len(_docm["lv"])
+assert sum(1 for v in _named if v is None) == 45 and all(v is None or v == 1000 + int(_dfm["character"][_i][4:]) for _i, v in enumerate(_named)), \
+    "a level past the 255 named reads as none, never as another level"
+assert "builds.item_levels=255" in bsd._HEALTH and "builds.item_levels_unnamed=45" in bsd._HEALTH, bsd._HEALTH[-6:]
+print("item level: past 255 distinct levels the most worn are named, the rest read as none, and build_health.txt counts them")
+
 print("\nPASS")

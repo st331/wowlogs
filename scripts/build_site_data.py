@@ -2521,6 +2521,47 @@ def builds_sidecar(df, journal, name: str, enc: str | None = None,
         _DEBUG_TALLIES = {(sk, k): dict(tallies[sk]["it"][k])
                           for sk in tallies for k in range(len(BUILDS_SLOTS))}
 
+    # ---- THE ITEM LEVEL OF EVERY EQUIPPED ITEM, ROW BY ROW ("il", "lv").
+    # Owner, 2026-12-06: "for the items like weapons, break out 334 vs 341 vs
+    # 344 versions into separate weapons/trinkets/armor etc. cluster 344s with
+    # other 344s, 341s with 341s". The vocabulary stays keyed by (item id,
+    # embellishment): keyed by level as well, a slot would need 500 to 1,000
+    # entries to cover 99% of its wearers (scripts/diag_gear_ilvl.py, run
+    # 2026-12-06) where a column holds 24 or 40, and everything past the cap
+    # falls into "other / none". So the level rides BESIDE the item: one more
+    # byte per slot per row, an index into the document's own sorted list of
+    # levels ("lv"; 0 = no item, or an item whose level the report did not
+    # give), and the page forms (item, level) from the two. Nothing that
+    # reads the vocabulary changes; a page that does not know "il" ignores it.
+    # The columns do not depend on the caps, so they are built once, here.
+    def _lvl(v):
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v <= 0 or v != int(v):
+            return None
+        return int(v)
+    lv_counts: Counter = Counter()
+    il_items = 0
+    for _i, _sk, _slotkeys, *_rest in rows_c:
+        for _key in _slotkeys:
+            if _key is not None:
+                il_items += 1
+                _v = _lvl(_key[2])
+                if _v is not None:
+                    lv_counts[_v] += 1
+    # a byte holds 255 levels; a season has about 75. Past 255 the rarest go
+    # unnamed (index 0) and the health line counts what that cost
+    il_levels = sorted(v for v, _c in lv_counts.most_common(255))
+    il_index = {v: j + 1 for j, v in enumerate(il_levels)}
+    il_a = np.zeros((len(BUILDS_SLOTS), len(rows_c)), dtype="u1")
+    for _j, (_i, _sk, _slotkeys, *_rest) in enumerate(rows_c):
+        for _k, _key in enumerate(_slotkeys):
+            if _key is not None:
+                il_a[_k, _j] = il_index.get(_lvl(_key[2]), 0)
+    il_known = int((il_a > 0).sum())
+    health(f"builds.item_levels={len(il_levels)}")
+    health(f"builds.item_levels_known={il_known}")
+    health(f"builds.item_levels_items={il_items}")
+    health(f"builds.item_levels_unnamed={sum(lv_counts.values()) - il_known}")
+
     def make_doc(item_cap: int, item_cap_big: int, build_cap: int,
                  with_en: bool) -> str:
         """Both encodings at these caps; the smaller gz wins, loudly."""
@@ -2698,10 +2739,12 @@ def builds_sidecar(df, journal, name: str, enc: str | None = None,
                     return full
                 fl_c, bld_c = scat(fl_a), scat(bld_a)
                 it_c = [scat(it_a[k]) for k in range(len(BUILDS_SLOTS))]
+                il_c = [scat(il_a[k]) for k in range(len(BUILDS_SLOTS))]
                 en_c = [scat(en_a[k]) for k in range(n_en)]
             else:
                 fl_c, bld_c = fl_a, bld_a
                 it_c = [it_a[k] for k in range(len(BUILDS_SLOTS))]
+                il_c = [il_a[k] for k in range(len(BUILDS_SLOTS))]
                 en_c = [en_a[k] for k in range(n_en)]
 
             def b64(a):
@@ -2720,6 +2763,11 @@ def builds_sidecar(df, journal, name: str, enc: str | None = None,
             if with_en:
                 cols["en"] = [b64(a) for a in en_c]
             cols["bld"] = b64(bld_c)
+            if il_levels:
+                # parallel to "it": the level of the item in that slot of
+                # that row, as a 1-based index into "lv" (0 = none)
+                cols["il"] = [b64(a) for a in il_c]
+                obj["lv"] = il_levels
             obj["cols"] = cols
             obj["specs"] = specs_out
             return json.dumps(obj, separators=(",", ":"))
