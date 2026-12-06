@@ -253,9 +253,9 @@ until the backlog is gone.
 
 - **Gear by item level, open with the owner (2026-12-06, user_prefs #49).** Whether the pooled
   second tile should be a different item when the two most-worn entries are one item at two
-  levels, and whether the Upgrade lean reading should split by level too. Two reviewers of the
-  page (browser regressions, the tests' strength) had not reported when it shipped: read
-  their findings in the session's workflow journal if they are not recorded in the checklist.
+  levels, and whether the Upgrade lean reading should split by level too. The browser
+  reviewer's findings are in checklist 320; the reviewer of the tests' strength had not
+  reported when this was written.
 - **A string item level would crash the builder (found 2026-12-06, older than the split).**
   `builds_sidecar`'s median over a slot's levels assumes numbers. Warcraft Logs gives whole
   numbers, so nothing fails today; guard it with the same `_lvl` reading the new columns use.
