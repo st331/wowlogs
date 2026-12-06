@@ -142,6 +142,10 @@
     Naming rule that comes with it: "upgrade" may label a control, and must
     never sit attached to a number; the log carries no upgrade track, so the UI
     never says "upgraded", "crests", "invested" or "priority".
+    NARROWED 2026-12-06 (#49): the owner asked for the same item at 334, 341 and
+    344 to be separate entries, clustered by level. A level is now part of an
+    ENTRY's identity on the Gear tab. What this entry still forbids is a level
+    as a statistic OF A SLOT (a median, an average, "the slot's item level").
 
 14. **Ultracode is ON for this project — standing (2026-08-31).** The owner
     enabled it in the UI before the session began: "ultracode is on - I have
@@ -988,3 +992,35 @@
     - NOT ASKED OF THE OWNER, AND OPEN: whether a tripped Folio should also turn the workflow
       red or reach the watchdog (today: a workflow warning and `fetch.folio.tripped`).
 
+49. **GEAR COUNTED PER ITEM LEVEL (owner, 2026-12-06: "for the items like weapons, break out
+    334 vs 341 vs 344 versions into separate weapons/trinkets/armor etc. cluster 344s with
+    other 344s, 341s with 341s, etc.").**
+
+    MY READING, not the owner's words. On the Character screen's Gear tab the same item at two
+    item levels is two entries, and entries of one level are shown together. "etc." means every
+    slot, not only weapons.
+
+    What I decided, and why (fleet/checklist.md, section AQ):
+    - SHARE READING ONLY. A tile is the slot's most-worn item AT A LEVEL, with the level as a
+      small chip beside the n. The Upgrade lean reading stays on items: its subject is already
+      how far a slot is carried above its usual level, and the owner's #34 made it slot based.
+      The By-pair reading stays on items: it answers "trinket 1 AND trinket 2" (2026-09-30).
+    - THE FOLD-OUT HAS A LEVEL COLUMN AND OPENS SORTED ON IT, and that order is the clustering:
+      one head row per level worn in the slot, the higher level first, with the share of
+      gear-known players wearing any piece at that level and its n; under it the listed items
+      at that level. A click on Item, Share or n gives one flat list, each row with its level;
+      Level brings the clusters back. The first form kept Share as the sort and clustered
+      underneath it, so a click on a header changed the indicator and moved nothing (#12,
+      every table sorts): the review caught it.
+    - LISTING STAYS ON THE ITEM. Which ten items are listed, the floor of three wearers,
+      "N more listed" and "other / none" are decided on items, so splitting by level never
+      pushes an item off the list or under the floor. A level only unlisted pieces are worn
+      at still has its head row (no data hidden, #27), with no row under it.
+    - THE POOLED TILES (trinkets, rings) are the two most-worn (item, level) entries. The
+      second can be the first's item at another level, which is the literal reading of the
+      request. "with #1" then cannot be anything but 0%, so it is left out. Otherwise it
+      counts the players wearing both, each at the level its tile shows.
+    - NOTHING IS EXPLAINED ON THE PAGE (#45). The level is a number beside the entry.
+    - NOT ASKED OF THE OWNER, AND OPEN: whether the pooled second tile should be a different
+      item when the two most-worn entries are one item at two levels; whether the lean reading
+      should also split by level.
