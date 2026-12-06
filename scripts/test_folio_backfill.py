@@ -184,7 +184,7 @@ SLOW = [0.0]
 COST = [0.0]       # points a served run adds to the account's spend (the client reads it off every response)
 reqs = []          # the codes of each faked request, in the order the requests were started
 state = {"lose": set(), "nofolio": set(), "gone": set(), "uniform": False, "tableonly": set(), "raise": set(),
-         "gone_msg": "This report does not exist.", "nonode": set(), "busy": set(), "refuse": set(), "roll": None, "breaks": set()}
+         "gone_msg": "This report does not exist.", "nonode": set(), "busy": set(), "refuse": set(), "roll": None, "breaks": set(), "stale": set()}
 
 
 class _Breaks(dict):
@@ -228,8 +228,10 @@ def fake_fetch(batch, not_after=None):
     if SLOW[0]:
         time.sleep(SLOW[0])
     if state["roll"] is not None and any(f["code"] == state["roll"] for f in batch):
-        fd.QUOTA.spent = 0.0                         # the quota window rolled: the account's reading starts again
+        fd.QUOTA.spent, fd.QUOTA.reset_in = 0.0, 3600.0     # the quota window rolled: the account's reading starts again
     fd.QUOTA.spent += COST[0] * len(batch)
+    if any(f["code"] in state["stale"] for f in batch):
+        fd.QUOTA.spent -= 15.0                       # an answer read out of order: its reading is a little behind the last
     calls.append((t0, time.monotonic()))
     if any(f["code"] in state["raise"] for f in batch):
         raise RuntimeError("the worker fell over")
@@ -274,6 +276,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     def go(fs, spent=3700.0, switch=None, observed=True, **over):
         fd.QUOTA.limit, fd.QUOTA.fraction, fd.QUOTA.spent, fd.QUOTA.inflight, fd.QUOTA.observed, fd.QUOTA.deadline = 18000.0, 0.7, float(spent), 0.0, observed, None
+        fd.QUOTA.reset_in = 1800.0
         sent.clear()
         calls.clear()
         reqs.clear()
@@ -562,6 +565,13 @@ with tempfile.TemporaryDirectory() as tmp:
               and h.get("folio_backfill.left") == "24" and abs(float(h.get("folio_backfill.points")) - 4 * 22.4) < 1
               and not any(marks_of(f["code"]) for f in Q3[40:]),
               f"stops: when the quota window rolls under the stage nothing more is sent (the new window is the next run's), and the points line is what the readings added, not two windows subtracted ({h.get('folio_backfill.points')})")
+        # answers read a little out of order: a reading under the last one is not a window that rolled, and is not counted twice
+        Q4 = queue(96)
+        COST[0], state["stale"] = 2.8, {f["code"] for f in Q4[8::16]}
+        rec, h = go(Q4)
+        COST[0], state["stale"] = 0.0, set()
+        check(h.get("folio_backfill.stop") == "done" and h.get("folio_backfill.runs") == "96" and float(h.get("folio_backfill.points")) <= 96 * 2.8 + 1,
+              f"stops: a reading a few points under the last one neither ends the stage nor swells the points line ({h.get('folio_backfill.points')} for 96 runs at 2.8)")
         # a run the summary stage fetched SINCE the collector asks for the Folio, and that has none: not this stage's
         LV = [fight(f"SinceLive{i:07d}", "2026-12-05T10:00:00Z", "US", 31) for i in range(3)]      # played before, fetched since
         journal(LV, live=True)

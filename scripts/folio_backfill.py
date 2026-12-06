@@ -477,7 +477,9 @@ def run(fights: dict | None = None, now_s: float | None = None, switch: dict | N
     stop = "done"
     proved = False
     lost_row = parse_streak = n_back = 0
-    last_spent = QUOTA.spent
+    # The quota window is told by the time to its reset, which only falls until it rolls; the spend is not a
+    # sign of it (answers are read a little out of order, and a reading a few points under the last is nothing).
+    peak, reset_in0 = QUOTA.spent, QUOTA.reset_in
     gear_fh = fd.GEAR_FILE.open("a")
     try:
         mark_fh = markers_path.open("a")
@@ -547,13 +549,18 @@ def run(fights: dict | None = None, now_s: float | None = None, switch: dict | N
                         batch, rep, errmap, was_sent = fut.result()
                     except (Exception, SystemExit) as e:   # noqa: BLE001 -- ask() catches all it can; this is the rest
                         batch, rep, errmap, was_sent = sent_as.get(fut, []), None, {"_error": f"{type(e).__name__}: {str(e)[:120]}"}, True
-                    if QUOTA.spent > last_spent:           # the points line: readings only ever add; a window that
-                        stats["points"] += QUOTA.spent - last_spent   # rolls under the stage starts a new count
-                    elif QUOTA.spent < last_spent - 1.0 and not why:
-                        why = "window"                     # the quota window rolled: the new one is the next run's
-                        log(f"[folio backfill] the quota window rolled under the stage ({last_spent:,.0f} to "
-                            f"{QUOTA.spent:,.0f} points): nothing more is sent", flush=True)
-                    last_spent = QUOTA.spent
+                    if QUOTA.reset_in > reset_in0 + 300.0:
+                        # the window rolled: the new one is the next run's, and the count of points starts again
+                        if not why:
+                            why = "window"
+                            log(f"[folio backfill] the quota window rolled under the stage (its reset was "
+                                f"{reset_in0:,.0f}s away, now {QUOTA.reset_in:,.0f}s): nothing more is sent", flush=True)
+                        peak, reset_in0 = QUOTA.spent, QUOTA.reset_in
+                    elif QUOTA.spent > peak:               # the points line: what the readings rose by, counted once
+                        stats["points"] += QUOTA.spent - peak
+                        peak = QUOTA.spent
+                    else:
+                        reset_in0 = min(reset_in0, QUOTA.reset_in)
                     if not was_sent:
                         # the governor turned it away before it left: not asked, so not marked; nothing more is
                         # handed over, and what no worker has started is taken back
