@@ -395,7 +395,13 @@ Summary (2.8 together, 9.0 with the six-table bundle; `scripts/diag_folio_batch.
   no run is asked twice. The same goes for a run fetched while the Folio was paused, held
   back or tripped (below).
 * **The one exception: the backfill of 2026-12-06** (the owner, that day: "do the backfill.").
-  The runs of the reset the Folio went live in, fetched before it, are asked ONCE more, for
+  DONE: it ran in five hourly runs from 11:45 to 15:46 UTC that day. 4,277 runs were waiting;
+  4,267 got their Folio (21,335 player records), 10 reports were gone, none was given up, no
+  run was asked more than twice; 14,028 points, never above 38.7% of the hourly limit after a
+  fetch. The switch file was deleted when it finished, so the stage is not even imported and
+  the rule above holds again without exception. What follows is how it worked, kept because
+  the code is kept; a later backfill of anything needs the owner's word.
+  The runs of the reset the Folio went live in, fetched before it, were asked ONCE more, for
   the Folio alone (`scripts/folio_backfill.py`, called at the end of the hourly Fetch step and
   only while a committed `data/folio_backfill.json` is in force). In scope is a run journaled
   OK that started at or after its region's reset instant (the file's `since`, one instant per
