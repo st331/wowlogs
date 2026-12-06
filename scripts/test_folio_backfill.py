@@ -9,13 +9,15 @@ its requests bring nothing, or fail the hourly run.
   1. the switch: off unless the file says exactly which runs are in scope and until when
   2. selection: journaled OK, in scope by the region's own instant (the region read from the export), no Folio
      yet, not marked; highest key first
-  3. one run of the stage: what is sent and reserved, what is journaled (gear records with the Folio, the same
-     gear), what is left alone (players, summaries_done, the summary stage's tallies), the health lines
+  3. one run of the stage: what is sent and reserved, what is journaled (one record per player with the Folio
+     and nothing else), what is left alone (the journaled gear records, players, summaries_done, the summary
+     stage's tallies), the health lines
   4. never a third time: OK, FAILED and three TRYs; a parse error marks nothing
   5. the stops: the probe, two lost in a row, the reserve under the ceiling, the minutes, the cap, the stop
      signal, a paused or tripped Folio; a batch of reports that are gone is neither proof nor loss
-  6. a re-fetched record without gear never replaces one that has it
-  7. the builder reads the Folio off the journal the backfill wrote, and the gear with it
+  6. nothing is counted twice: the builder's trait union sees no new record with talents
+  7. the builder reads the Folio off the journal the backfill wrote, and the player's gear off the record that
+     was there before; the gear export keeps that record and puts the Folio onto it
   8. fetch_data.main() calls it after the summary stage, inside try/except; the committed switch names the
      reset instants the builder computes for the day it was ordered
 """
@@ -240,13 +242,16 @@ with tempfile.TemporaryDirectory() as tmp:
         new = after[len(before):]
         orig = {(g["report_code"], g["character"]): g for g in before}
         had = [g for g in new if (g["report_code"], g["character"]) in orig]
-        bare = [g for g in new if (g["report_code"], g["character"]) not in orig]
-        check(after[:len(before)] == before and len(new) == 15 and all(isinstance(g.get("folio"), dict) for g in new)
-              and len(had) == sum(1 for g in before if g["report_code"].startswith("GoodRun")) > 0
-              and all({k: v for k, v in g.items() if k != "folio"} == orig[(g["report_code"], g["character"])] for g in had),
-              f"stage: the gear journal is appended to, never rewritten; each of the {len(had)} journaled records comes again, the same gear, with the Folio added")
-        check(all(g["gear"] is None and g["talents"] is None for g in bare) and len(had) + len(bare) == 15,
-              f"stage: a player the report gives no gear for ({len(bare)} of 15) gets a record for the Folio alone, as in the summary stage")
+        ident = ("report_code", "fight_id", "character", "server", "class", "spec", "actor")
+        check(after[:len(before)] == before and len(new) == 15 and all(isinstance(g.get("folio"), dict) for g in new),
+              "stage: the gear journal is appended to, never rewritten: one new record per player, each with the Folio")
+        check(all(g["gear"] is None and g["talents"] is None and g["flask"] is None and list(g)[-1] == "folio"
+                  and set(g) == set(ident) | {"gear", "talents", "flask", "folio"} for g in new),
+              "stage: a new record carries the Folio and nothing else: no gear, no talents, the shape the summary stage writes for a player without gear")
+        check(len(had) == sum(1 for g in before if g["report_code"].startswith("GoodRun")) == 12
+              and all(all(g[k] == orig[(g["report_code"], g["character"])][k] for k in ident) for g in had)
+              and all(orig[(g["report_code"], g["character"])]["gear"] is not None for g in had),
+              f"stage: for each of the {len(had)} players with a journaled gear record, the new one names the same player, class, spec and actor")
         check(any(g["folio"].get("a") == {"1287772": 3} and g["folio"].get("t") == 1000 for g in new),
               "stage: the Folio on the record is what folio.parse makes of the answer")
         check(fd.SUMMARIES_DONE.read_text() == done_before and not fd.PLAYERS_FILE.exists() and not (fd.PROCESSED / "runs.jsonl").exists(),
@@ -380,27 +385,19 @@ with tempfile.TemporaryDirectory() as tmp:
         rec, h = go(GONE + Q)
         check(sent == [], "stops: a report that is gone is never asked again")
         state["gone"] = set()
-        # --- 6. a record without gear never replaces one that has it ---
-        NG = fight("NoGearNow0000001", "2026-12-04T10:00:00Z", "US", 21)
-        journal([NG])
-
-        def gearless_parse(f, node, hero, run_out=None):
-            rows, gear = real_parse(f, node, hero, run_out)
-            gear[0] = {**gear[0], "gear": None, "talents": None}
-            gear.append({**gear[1], "character": "Newcomer", "gear": None, "talents": None})
-            return rows, gear
-        fd.parse_node = gearless_parse
-        n0 = len(gear_lines())
-        try:
-            rec, h = go([NG])
-        finally:
-            fd.parse_node = real_parse
-        added = gear_lines()[n0:]
-        check(h.get("folio_backfill.kept_gear") == "1" and len(added) == 5 and "Cuteholy" not in [g["character"] for g in added]
-              and sorted(g["character"] for g in added if g["gear"] is None) == ["Astraxion", "Newcomer"],
-              "guard: a re-fetched record with no gear is not appended over a journaled one that has it; a player with no journaled gear gets one")
-        # --- 7. the builder reads it ---
+        # --- 6. nothing is counted twice ---
         import build_site_data as bsd
+        raw_lines = fd.GEAR_FILE.read_bytes().splitlines(keepends=True)
+        u_all, u_orig = bsd.TraitUnion(), bsd.TraitUnion()
+        for ln in raw_lines:
+            u_all.merge_line(ln)
+            if b'"gear": null, "talents": null' not in ln:
+                u_orig.merge_line(ln)
+        check(u_all.records == u_orig.records > 0 and u_all.parsed > u_orig.parsed
+              and {k: (dict(v["specid"]), sorted(v["entries"]), dict(v["tn"])) for k, v in u_all.specs.items()}
+              == {k: (dict(v["specid"]), sorted(v["entries"]), dict(v["tn"])) for k, v in u_orig.specs.items()},
+              f"count: the builder's trait union holds the same {u_all.records:,} records with talents with the backfill's lines as without them")
+        # --- 7. the builder reads it ---
         keep = (bsd.GEAR_JOURNAL, bsd.GEAR_EXPORT)
         bsd.GEAR_JOURNAL, bsd.GEAR_EXPORT = fd.GEAR_FILE, tp / "absent.gz"
         try:
@@ -410,11 +407,26 @@ with tempfile.TemporaryDirectory() as tmp:
                 gj = bsd.gear_journal_pass(None)
         finally:
             bsd.GEAR_JOURNAL, bsd.GEAR_EXPORT = keep
-        k0 = bsd._gear_key("GoodRun000000000", 8, new[0]["character"], new[0]["server"])
-        kold = bsd._gear_key("OldReset00000001", 8, new[0]["character"], new[0]["server"])
-        check(isinstance(gj.folio.get(k0), dict) and gj.folio[k0] == new[0]["folio"] and kold not in gj.folio,
-              "builder: the journal pass finds the backfilled Folio on the run's record, and none on a run outside the scope")
-        check(k0 in gj.meta or k0 in gj.stats, "builder: the run's gear is still read off the same journal")
+        g_had = had[0]
+        k0 = bsd._gear_key(g_had["report_code"], 8, g_had["character"], g_had["server"])
+        kold = bsd._gear_key("OldReset00000001", 8, g_had["character"], g_had["server"])
+        check(isinstance(gj.folio.get(k0), dict) and gj.folio[k0] == g_had["folio"] and kold not in gj.folio,
+              "builder: the journal pass finds the backfilled Folio for the player, and none on a run outside the scope")
+        check((gj.meta.get(k0) or {}).get("gear") == orig[(g_had["report_code"], g_had["character"])]["gear"] is not None,
+              "builder: the player's gear is still the journaled record's")
+        keep_e = (fd.GEAR_CSV,)
+        fd.GEAR_CSV = tp / "gear_export.jsonl.gz"
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                fd.export_gear()
+            import gzip
+            exp = [json.loads(x) for x in gzip.open(fd.GEAR_CSV, "rt")]
+        finally:
+            fd.GEAR_CSV = keep_e[0]
+        e0 = [r for r in exp if (r["report_code"], r["character"]) == (g_had["report_code"], g_had["character"])]
+        check(len(e0) == 1 and e0[0]["gear"] == orig[(g_had["report_code"], g_had["character"])]["gear"] and e0[0].get("folio") == g_had["folio"]
+              and len(exp) == len({(r["report_code"], r["fight_id"], r["character"], r["server"]) for r in exp}),
+              "export: one record per player; the backfilled player's is the geared one, with the Folio put onto it")
     finally:
         for k, v in saved.items():
             setattr(fd, k, v)

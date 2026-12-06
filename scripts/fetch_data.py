@@ -1740,8 +1740,10 @@ def export_gear() -> None:
 
     Written separately from mythic_runs.csv.gz because it is far bulkier and
     grows with every parse; keeping it out of the seed CSV leaves the cold-start
-    path small. Deduped on run+character with the last copy winning, matching
-    the player export, so a refetch supersedes what it replaces.
+    path small. Deduped on run+character: the last copy that has gear or
+    talents wins (the last copy of all when none has), so a refetch supersedes
+    what it replaces and a record that carries only the Omnium Folio never
+    takes a geared record's place; the Folio rides onto the kept copy.
     """
     if not GEAR_FILE.exists():
         return
@@ -1773,40 +1775,64 @@ def export_gear() -> None:
                 except json.JSONDecodeError:
                     bad += 1
                     continue
-                yield i, line, (r.get("report_code"), r.get("fight_id"),
-                                r.get("character"), r.get("server")), r.get("folio")
+                yield (i, line, (r.get("report_code"), r.get("fight_id"),
+                                 r.get("character"), r.get("server")), r.get("folio"),
+                       r.get("gear") is not None or r.get("talents") is not None)
         if bad and warn:      # pass 1 reports; pass 2 would just repeat it
             print(f"[journal] skipped {bad} corrupt line(s) in {path.name}",
                   flush=True)
 
-    # Last copy wins, as ever. One thing rides across copies (scripts/folio.py):
-    # the Omnium Folio. A run journaled again by a path that does not ask for
-    # it (the backfill, a regear in an hour that cannot afford it) writes a
-    # later copy without the key; the Folio of the last copy THAT HAS one is
-    # then put onto the copy that is kept, because it can never be asked
+    # WHICH COPY OF A RECORD IS KEPT: the last one that has gear or talents,
+    # and the last one of all when none has either. Until 2026-12-06 this
+    # read "the last copy", which was the same thing while every later copy
+    # was a full re-fetch. The Folio's backfill (scripts/folio_backfill.py)
+    # appends, after a player's record, one that carries the Folio and
+    # nothing else; "the last copy" would have exported that one and dropped
+    # the gear.
+    # ONE THING RIDES ACROSS COPIES (scripts/folio.py): the Omnium Folio. The
+    # Folio of the last copy THAT HAS one is put onto the copy that is kept,
+    # whichever side of it that copy lies, because it can never be asked
     # again. And a whole Folio is kept over a later one that is not (a cut
     # page, the table alone): the builder's journal pass has the same rule,
-    # so the export and the live journal give the builder the same Folio.
-    # Such keys are few (none while nothing re-journals a run), so the only
-    # lines parsed again in pass 2 are theirs.
-    winner, with_folio = {}, {}        # key -> line index; key -> (line index, its Folio is whole)
-    for i, line, key, fo in _keyed(GEAR_FILE):
-        winner[key] = i
+    # so the export and the live journal give the builder the same Folio and
+    # the same gear (test_folio.py holds the one against the other).
+    # Such records are few beside the journal, so the only lines parsed again
+    # in pass 2 are theirs, and the only Folios held in memory are those of a
+    # copy that is not the kept one.
+    winner: dict = {}                  # key -> index of the line to keep
+    bare: set = set()                  # keys whose kept line has neither gear nor talents
+    with_folio: dict = {}              # key -> (index of the line whose Folio is kept, that Folio is whole)
+    late: dict = {}                    # key -> that Folio, when its line was not the kept one as it was read
+    for i, line, key, fo, has in _keyed(GEAR_FILE):
+        if has or key not in winner or key in bare:
+            winner[key] = i
+            (bare.discard if has else bare.add)(key)
         if isinstance(fo, dict):
             w = folio.whole(fo)
             if w or not with_folio.get(key, (0, False))[1]:
                 with_folio[key] = (i, w)
+                if winner[key] != i:
+                    late[key] = fo
+                else:
+                    late.pop(key, None)
     if not winner:
         return
     keep = set(winner.values())
-    carry = {i: winner[k] for k, (i, _w) in with_folio.items() if i != winner[k]}   # source line -> the kept line
-    onto = set(carry.values())
-    del winner, with_folio
     held: dict = {}                    # kept line index -> the Folio to put onto it
+    carry: dict = {}                   # a source line that precedes its kept line -> that kept line
+    for k, (src, _w) in with_folio.items():
+        if src == winner[k]:
+            continue
+        if k in late:
+            held[winner[k]] = late[k]
+        else:
+            carry[src] = winner[k]
+    onto = set(carry.values()) | set(held)
+    del winner, with_folio, late, bare
     tmp = GEAR_CSV.with_name(GEAR_CSV.name + ".tmp")
     written = carried = 0
     with gzip.open(tmp, "wt", encoding="utf-8") as fh:
-        for i, line, _key, _fo in _keyed(GEAR_FILE, warn=False):
+        for i, line, _key, _fo, _has in _keyed(GEAR_FILE, warn=False):
             if i in carry:
                 try:
                     held[carry[i]] = json.loads(line).get("folio")
@@ -1824,7 +1850,7 @@ def export_gear() -> None:
                 fh.write(line if line.endswith("\n") else line + "\n")
                 written += 1
     if carried:
-        print(f"[export] the Omnium Folio of an earlier copy was carried onto {carried:,} kept gear rows",
+        print(f"[export] the Omnium Folio of another copy was carried onto {carried:,} kept gear rows",
               flush=True)
     os.replace(tmp, GEAR_CSV)
     mb = GEAR_CSV.stat().st_size / 1e6

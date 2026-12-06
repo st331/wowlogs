@@ -640,20 +640,38 @@ with tempfile.TemporaryDirectory() as tmp:
         check([r["gear"] for r in one("NullThenNone0001")] == ["second"] and "folio" not in one("NullThenNone0001")[0],
               "export: a null is not a Folio and is not carried")
         fd.GEAR_FILE.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in gear))     # the journal as it was
-        # (i2) one rule, two keepers: the export and the builder's journal pass give the builder the same Folio
+        # (i2) one rule, two keepers: the export and the builder's journal pass give the builder the same Folio AND the same gear
         import build_site_data as bsd
         WHOLE = {"v": 1, "a": {"1287772": 60}, "d": {"1286970": [70, 400000, 0]}, "t": 6000000}
         WHOLE2 = {"v": 1, "a": {"1287774": 55}, "d": {"1286716": [90, 500000, 0]}, "t": 7000000}
         TAB, CUT = {"v": 1, "t": 5}, dict(WHOLE2, x=1)
-        two = {"whole, then the table alone": ([WHOLE, TAB], WHOLE), "whole, then a cut page": ([WHOLE, CUT], WHOLE),
-               "whole, then no key": ([WHOLE, None], WHOLE), "the table alone, then whole": ([TAB, WHOLE], WHOLE),
-               "a cut page, then the table alone": ([CUT, TAB], TAB), "whole, whole, then no key": ([WHOLE, WHOLE2, None], WHOLE2),
-               "whole, a cut page, the table alone": ([WHOLE, CUT, TAB], WHOLE), "no key twice": ([None, None], None)}
+        G, B = True, False                      # a copy with gear, a copy with neither gear nor talents
+        # label -> (the copies in journal order as (Folio or None, geared), the Folio wanted, the copy wanted)
+        two = {"whole, then the table alone": ([(WHOLE, G), (TAB, G)], WHOLE, 1),
+               "whole, then a cut page": ([(WHOLE, G), (CUT, G)], WHOLE, 1),
+               "whole, then no key": ([(WHOLE, G), (None, G)], WHOLE, 1),
+               "the table alone, then whole": ([(TAB, G), (WHOLE, G)], WHOLE, 1),
+               "a cut page, then the table alone": ([(CUT, G), (TAB, G)], TAB, 1),
+               "whole, whole, then no key": ([(WHOLE, G), (WHOLE2, G), (None, G)], WHOLE2, 2),
+               "whole, a cut page, the table alone": ([(WHOLE, G), (CUT, G), (TAB, G)], WHOLE, 2),
+               "no key twice": ([(None, G), (None, G)], None, 1),
+               # what the Folio's backfill writes: a record with the Folio and nothing else, after the geared one
+               "a geared record, then the Folio alone": ([(None, G), (WHOLE, B)], WHOLE, 0),
+               "the Folio alone, then a geared record without it": ([(WHOLE, B), (None, G)], WHOLE, 1),
+               "geared with a whole Folio, then the table alone on a bare record": ([(WHOLE, G), (TAB, B)], WHOLE, 0),
+               "geared with the table alone, then a whole Folio on a bare record": ([(TAB, G), (WHOLE2, B)], WHOLE2, 0),
+               "two bare records with a Folio": ([(WHOLE, B), (WHOLE2, B)], WHOLE2, 1),
+               "geared, the Folio alone, geared again without": ([(None, G), (WHOLE, B), (None, G)], WHOLE, 2),
+               "geared, the Folio alone, then the table alone on a bare record": ([(None, G), (WHOLE, B), (TAB, B)], WHOLE, 0),
+               "geared, a bare record without a Folio": ([(None, G), (None, B)], None, 0),
+               "a bare record, then a bare record with the Folio": ([(None, B), (WHOLE, B)], WHOLE, 1)}
         jf = tp / "two_rules.jsonl"
+        gear_of = lambda n_, c_: [{"id": 1000 + 10 * n_ + c_, "ilvl": 344}]      # noqa: E731
         with jf.open("w") as fh:
-            for n_, (fos, _want) in enumerate(two.values()):
-                for c_, fo in enumerate(fos):
-                    rec = {**bare, "report_code": f"TwoRules{n_:08d}", "gear": f"copy{c_}"}
+            for n_, (copies, _want, _kept) in enumerate(two.values()):
+                for c_, (fo, geared) in enumerate(copies):
+                    rec = {**bare, "report_code": f"TwoRules{n_:08d}", "gear": gear_of(n_, c_) if geared else None, "talents": None,
+                           "actor": c_}
                     if fo is not None:
                         rec["folio"] = fo
                     fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -661,19 +679,24 @@ with tempfile.TemporaryDirectory() as tmp:
         fd.GEAR_FILE, fd.GEAR_CSV = jf, tp / "two_rules.jsonl.gz"
         try:
             fd.export_gear()
-            exp2 = {r["report_code"]: r for r in (json.loads(line) for line in _gz.open(fd.GEAR_CSV, "rt"))}
+            exp_rows = [json.loads(line) for line in _gz.open(fd.GEAR_CSV, "rt")]
+            exp2 = {r["report_code"]: r for r in exp_rows}
             bsd.GEAR_JOURNAL, bsd.GEAR_EXPORT = jf, tp / "absent.gz"
-            from_journal = dict(bsd.gear_journal_pass(None).folio)
+            gj_j = bsd.gear_journal_pass(None)
             bsd.GEAR_JOURNAL, bsd.GEAR_EXPORT = tp / "absent.jsonl", fd.GEAR_CSV
-            from_export = dict(bsd.gear_journal_pass(None).folio)
+            gj_e = bsd.gear_journal_pass(None)
         finally:
             fd.GEAR_FILE, fd.GEAR_CSV, bsd.GEAR_JOURNAL, bsd.GEAR_EXPORT = keep_paths
-        for n_, (label, (fos, want_fo)) in enumerate(two.items()):
+        check(len(exp_rows) == len(two), "export: one record per player, whatever the copies")
+        for n_, (label, (copies, want_fo, kept)) in enumerate(two.items()):
             code = f"TwoRules{n_:08d}"
             k_ = bsd._gear_key(code, bare["fight_id"], bare["character"], bare["server"])
-            check(exp2[code].get("folio") == want_fo and exp2[code]["gear"] == f"copy{len(fos) - 1}"
-                  and from_journal.get(k_) == want_fo and from_export.get(k_) == want_fo,
-                  f"export and builder, {label}: the last copy is kept, and both hand the builder the same Folio")
+            want_gear = gear_of(n_, kept) if copies[kept][1] else None
+            check(exp2[code].get("folio") == want_fo and exp2[code]["actor"] == kept and exp2[code]["gear"] == want_gear,
+                  f"export, {label}: copy {kept} is kept ({'geared' if want_gear else 'bare'}), with the Folio the rule names")
+            check(gj_j.folio.get(k_) == want_fo and gj_e.folio.get(k_) == want_fo
+                  and (gj_j.meta.get(k_) or {}).get("gear") == (gj_e.meta.get(k_) or {}).get("gear") == ([g for g in want_gear] if want_gear else None),
+                  f"export and builder, {label}: read from the journal or from the export, the builder gets the same Folio and the same gear")
         check(all(folio.whole(r) == bsd._folio_whole(r) for r in (WHOLE, WHOLE2, TAB, CUT, None, {}, {"a": {}}, {"a": {}, "d": {}}, {"a": [], "d": {}},
                                                                  {"a": {}, "d": {}, "x": 0}, {"a": {}, "d": {}, "x": 1}, "x", 3)),
               "export and builder: one definition of a whole Folio record")

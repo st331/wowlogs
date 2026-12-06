@@ -8,11 +8,17 @@ and it is bounded so that it stays one: a run is asked ONCE more, for this reset
 WHAT IT DOES. After the hourly summary stage, while data/folio_backfill.json is in force, it takes the runs of
 the current reset that are journaled OK and whose gear records carry no Folio, asks each again for its Summary
 table with the Folio's two sub-queries (scripts/folio.py; no execution bundle), reads the answer through the
-summary stage's own parse_node, and appends the run's gear records, now carrying "folio", to the gear journal.
+summary stage's own parse_node, and appends to the gear journal ONE RECORD PER PLAYER THAT CARRIES THE FOLIO
+AND NOTHING ELSE: the player's identity, class, spec and actor, "gear" and "talents" null, and "folio". That is
+the record the summary stage itself writes for a player whose report gives no gear, so every reader knows it:
+  * the builder's journal pass takes the Folio from the last record that has one and takes gear, talents and
+    stats only from records that carry them, so the player's journaled gear record stands as it is;
+  * the builder's trait union counts records that have talents, so nothing is counted a second time (a full
+    copy of the record would be: that is why the re-fetched gear and talents are not written again);
+  * the gear export keeps, per player, the last copy that has gear or talents and puts the Folio onto it
+    (fetch_data.export_gear).
 Nothing else is written: not the players journal (a plain re-fetch must not replace rows that carry the
-execution bundle), not runs.jsonl, not summaries_done. Every reader of the gear journal already resolves a
-second copy of a record: the last copy wins for gear and talents (the same data, fetched again), and the Folio
-is the last copy's that has one (folio.py). It is the path scripts/backfill.py took for the bundle in September.
+execution bundle), not runs.jsonl, not summaries_done.
 
 THE SWITCH (data/folio_backfill.json, committed so the workflow sees it; FOLIO_BACKFILL=off overrides):
   since     {"US": iso, "EU": iso, "*": iso}  a run is in scope when it started at or after its region's instant
@@ -37,7 +43,6 @@ WHAT KEEPS IT BEHIND THE HOURLY RUNS.
   * A run is marked in data/processed/folio_backfill_done.txt: OK once its Folio is journaled, FAILED when its
     report is gone, TRY each time it came back without its Folio. A run with OK, FAILED or three TRYs is never
     selected again. A parse error marks nothing: it is this code's fault, and twenty in a row stop the stage.
-  * A re-fetched record that has neither gear nor talents is not appended over a journaled one that has them.
   * fetch_data.main() calls run() inside try/except: whatever goes wrong here, the hourly run goes on.
 """
 from __future__ import annotations
@@ -197,15 +202,16 @@ def load_markers(path: pathlib.Path) -> set[str]:
     return out | {k for k, n in tries.items() if n >= TRIES}
 
 
-def scan_gear(path: pathlib.Path, keys: set[str]) -> tuple[set[str], set[tuple]]:
-    """One pass over the gear journal for the runs in `keys`: (runs that already have a Folio on any record,
-    the (code, fight, character, server) identities whose journaled record has gear or talents)."""
+def scan_gear(path: pathlib.Path, keys: set[str]) -> set[str]:
+    """One pass over the gear journal: the runs in `keys` that already have a Folio on any record. Only a line
+    that names a Folio is looked at, and only such a line of a run in `keys` is parsed."""
     have: set[str] = set()
-    geared: set[tuple] = set()
     if not path.exists() or not keys:
-        return have, geared
+        return have
     with path.open(encoding="utf-8", errors="replace") as fh:
         for line in fh:
+            if '"folio"' not in line:
+                continue
             m = HEAD.match(line)
             rec = None
             if m:
@@ -216,20 +222,16 @@ def scan_gear(path: pathlib.Path, keys: set[str]) -> tuple[set[str], set[tuple]]
                     key = f"{rec.get('report_code')}:{rec.get('fight_id')}"
                 except (ValueError, AttributeError):
                     continue
-            if key not in keys:
+            if key not in keys or key in have:
                 continue
             if rec is None:
                 try:
                     rec = json.loads(line)
                 except ValueError:
                     continue
-            if not isinstance(rec, dict):
-                continue
-            if isinstance(rec.get("folio"), dict):
+            if isinstance(rec, dict) and isinstance(rec.get("folio"), dict):
                 have.add(key)
-            if rec.get("gear") is not None or rec.get("talents") is not None:
-                geared.add((rec.get("report_code"), rec.get("fight_id"), rec.get("character"), rec.get("server")))
-    return have, geared
+    return have
 
 
 def select(fights: dict, ok_done: set[str], markers: set[str], since: dict, regions: dict | None = None) -> list[dict]:
@@ -261,7 +263,7 @@ def run(fights: dict | None = None, now_s: float | None = None, switch: dict | N
                "folio_backfill.runs": int(stats["runs"]), "folio_backfill.players": int(stats["players"]),
                "folio_backfill.tries": int(stats["tries"]), "folio_backfill.failed": int(stats["failed"]),
                "folio_backfill.transient": int(stats["transient"]), "folio_backfill.lost_batches": int(stats["lost"]),
-               "folio_backfill.kept_gear": int(stats["kept_gear"]), "folio_backfill.left": left,
+               "folio_backfill.left": left,
                "folio_backfill.stop": stop, "folio_backfill.points": f"{max(0.0, QUOTA.spent - spent0):.0f}",
                "folio_backfill.wall_s": f"{time.time() - t0:.1f}"}
         fd.write_outputs(**rec)
@@ -297,7 +299,7 @@ def run(fights: dict | None = None, now_s: float | None = None, switch: dict | N
     early = {k for k, f in fights.items() if k in ok_done and k not in marked
              and isinstance(f.get("start_time"), (int, float)) and f["start_time"] >= first}
     cands = select({k: fights[k] for k in early}, ok_done, marked, since, run_regions(fd.CSV_FILE, early))
-    have, geared = scan_gear(fd.GEAR_FILE, {f"{f['code']}:{f['fid']}" for f in cands})
+    have = scan_gear(fd.GEAR_FILE, {f"{f['code']}:{f['fid']}" for f in cands})
     cands = [f for f in cands if f"{f['code']}:{f['fid']}" not in have]
     todo = cands[:switch["max_runs"]] if switch["max_runs"] else cands
     log(f"[folio backfill] {len(cands):,} journaled runs of the reset have no Folio yet ({len(have):,} in scope already "
@@ -400,17 +402,14 @@ def run(fights: dict | None = None, now_s: float | None = None, switch: dict | N
                                 mark_fh.write(f"{key}\tTRY\n")      # asked, and the Folio did not come: three of these and it is given up
                                 stats["tries"] += 1
                                 continue
-                            wrote = 0
                             for g in with_folio:
-                                ident = (g.get("report_code"), g.get("fight_id"), g.get("character"), g.get("server"))
-                                if g.get("gear") is None and g.get("talents") is None and ident in geared:
-                                    stats["kept_gear"] += 1        # the journaled record has gear and this copy has none: it stays
-                                    continue
-                                gear_fh.write(json.dumps(g, ensure_ascii=False) + "\n")
-                                wrote += 1
+                                # the Folio and nothing else: the player's journaled gear record stands, and
+                                # no reader counts its gear or its talents a second time (see the docstring)
+                                gear_fh.write(json.dumps({**g, "gear": None, "talents": None, "flask": None},
+                                                         ensure_ascii=False) + "\n")
                             mark_fh.write(f"{key}\tOK\n")
                             stats["runs"] += 1
-                            stats["players"] += wrote
+                            stats["players"] += len(with_folio)
                             brought += int(any(isinstance(g["folio"].get("a"), dict) for g in with_folio))
                         gear_fh.flush()
                         mark_fh.flush()
