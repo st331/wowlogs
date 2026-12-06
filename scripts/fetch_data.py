@@ -1397,6 +1397,9 @@ def fetch_summaries(regions: set[str] | None, limit: int | None = None,
               f"{100 * dedupe_fights.dropped / raw_n:.0f}% of the spend saved)",
               flush=True)
     pending = order_pending([f for k, f in fights.items() if k not in done])
+    # every listed run of the window, one per distinct run: what the Folio's
+    # backfill selects from once this stage is over (scripts/folio_backfill.py)
+    fetch_summaries.fights = fights
     # the backlog as the workflow should see it (2026-09-09: the keystone
     # throttle keyed on ledger_only, which counts fetched runs too and never
     # falls -- 48k that morning against 316 actually pending)
@@ -1725,6 +1728,7 @@ def fetch_summaries(regions: set[str] | None, limit: int | None = None,
 
 fetch_summaries.hero = None
 fetch_summaries.systemic = None
+fetch_summaries.fights = None
 
 
 # --------------------------------------------------------------------------
@@ -2308,6 +2312,26 @@ def main() -> None:
                 # the budget or the wall clock says stop (scripts/backfill.py)
                 import backfill
                 backfill.run(regions, deadline_s=QUOTA.deadline)
+            if not STOP:
+                # The Omnium Folio for this reset's runs that were journaled
+                # before it was asked for (scripts/folio_backfill.py; owner,
+                # 2026-12-06: "do the backfill"). Behind the hour's new runs,
+                # inside its own minutes and its own reserve under the
+                # ceiling, and off unless data/folio_backfill.json is in
+                # force. It is an extra: whatever goes wrong in it -- an
+                # exception, a budget stop it did not catch itself, the
+                # client's exit on a refused token -- the summary stage is
+                # over and reported, and the run goes on to what follows.
+                try:
+                    # the module is not even imported while the switch file
+                    # is absent: the hourly run is then exactly what it was
+                    if (ROOT / "data" / "folio_backfill.json").exists():
+                        import folio_backfill
+                        folio_backfill.run()
+                except (Exception, SystemExit) as e:      # noqa: BLE001 -- on purpose, see above
+                    print(f"::warning::the Omnium Folio backfill failed and was skipped this "
+                          f"run ({type(e).__name__}: {e}); the hourly run is not affected",
+                          flush=True)
     except QuotaDeadline as e:
         # Not a failure: the budget is spent and waiting would cost more than
         # the next run does. Keep everything fetched so far and exit 0 so the
