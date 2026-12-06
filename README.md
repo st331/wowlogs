@@ -675,12 +675,16 @@ table.
 `node scripts/check_gear_page.js <site URL>` opens the Gear tab of every spec on the ladder
 under each role at 1920x1080 and holds what it prints against `builds.json.gz`, which it
 fetches and decodes itself: every slot tile's item, level, share and n; the two pooled tiles
-of the trinkets and of the rings and their "with #1"; in the fold-outs of the main hand, the
-chest, the trinkets and the rings, each level's head row and the variants listed under it; and
-that the lean reading prints no level and counts items; that no figure on a tile is cut and an
-open fold-out's column heads stay on the screen through a sort click. It does all of it twice,
-at the lens the page opens with and with everything kept, every key level and all completed
-runs, where slots have more than ten listed items (4,295 fold-out rows and 42 fold-outs past
-the cap on 2026-12-06). Exit status 3 when the file carries no item levels (the page must then
-print none). Run it after any change to the Gear pane or to `builds_sidecar`'s item columns.
-
+of the trinkets and of the rings, their share and their "with #1"; in the fold-outs of the
+main hand, the chest, the trinkets and the rings, each level's head row and the variants
+listed under it, the residual rows, and the sort of every column; the By-pair reading (each
+pair once, with the players wearing exactly those two items); in the lean reading, no level
+on a tile and the same four fold-outs as item tables; that no figure on a tile is cut and an
+open fold-out's column heads stay on the screen through a sort click; that a spec with ten
+gear-known parses or more has its doll. The pooled sockets are named in the check, not taken
+from the page. It does all of it twice, at the lens the page opens with and with everything
+kept, every key level and all completed runs, where slots have more than ten listed items
+(4,295 fold-out rows, 745 rows of item tables, 477 By-pair rows and 42 fold-outs past the cap
+on 2026-12-06). Exit status 3 when every check passed on a site whose file carries no item
+levels: the page must then print none and draw the item tables, which are held against the
+item counts. Run it after any change to the Gear pane or to `builds_sidecar`'s item columns.

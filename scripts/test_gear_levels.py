@@ -216,8 +216,12 @@ R = [(1, 2, 1, 2),      # 100@341 + 200@341
      (0, 0, 0, 0),      # nothing in either socket
      (1, 0, 4, 2),      # 100 with no level given + an entry with no id
      (9, 3, 1, 3)]      # a value the vocabulary cannot name + 200@344
-inp = {"slots": [12, 13], "map": list(range(len(R))), "it": [[r[0] for r in R], [r[2] for r in R]],
-       "il": [[r[1] for r in R], [r[3] for r in R]], "lv": [334, 341, 344], "idx": list(range(len(R))), "vocab": [Va, Vb]}
+# The rows are read THROUGH the row map, as the page reads a sparse file: the columns hold the rows in another order than
+# the payload has them, and one payload row in the window is not covered at all (it wears nothing, at no level).
+perm = [7, 2, 9, 0, 5, 3, 8, 1, 6, 4]            # payload row i is column row perm[i]
+col = lambda j: [R[perm.index(c)][j] for c in range(len(R))]      # noqa: E731
+inp = {"slots": [12, 13], "map": perm + [-1], "it": [col(0), col(2)],
+       "il": [col(1), col(3)], "lv": [334, 341, 344], "idx": list(range(len(R) + 1)), "vocab": [Va, Vb]}
 g = run(pool_js, inp)
 by = g["by"]
 cnt = {k: c for k, c in by["all"]}
@@ -232,9 +236,9 @@ check(all(e[3] == e[0].rsplit("|", 1)[0] for e in ent) and [e[2] for e in ent] =
 lvt = {(None if k is None else k): v for k, v in by["lvT"]}
 check(lvt == {341: 8, 344: 4, 334: 1, None: 1},
       f"pool by level: a level's rows are the rows wearing any piece at it in either socket, listed or not, each row once ({lvt})")
-check(by["rowKeys"][1] == ["100||2"] and by["rowKeys"][2] == ["100||2", "100||3"] and by["rowRaw"] == [False] * 6 + [True, True, True, True]
-      and by["n"] == len(R) and by["ok"] is True,
-      "pool by level: a row's keys are its variants, and a row with an unlisted or empty socket is marked as before")
+check(by["rowKeys"][1] == ["100||2"] and by["rowKeys"][2] == ["100||2", "100||3"] and by["rowRaw"] == [False] * 6 + [True, True, True, True, True]
+      and by["rowKeys"][10] == [] and by["n"] == len(R) + 1 and by["ok"] is True,
+      "pool by level: a row's keys are its variants, read through the row map; a row with an unlisted or empty socket, or one the file does not cover, is marked as before")
 plain = g["plain"]
 check(plain == g["plain2"] and plain["lvT"] is None and {k: c for k, c in plain["all"]} == {"100|": 5, "200|": 5, "400|": 2, "300|X": 1}
       and [e[0] for e in plain["ent"]] == ["100|", "200|"] and all(e[2] == "-" and e[3] is None for e in plain["ent"])
