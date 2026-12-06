@@ -2358,6 +2358,10 @@ def main() -> None:
                     print(f"::warning::the Omnium Folio backfill failed and was skipped this "
                           f"run ({type(e).__name__}: {e}); the hourly run is not affected",
                           flush=True)
+                    try:                                  # the health file says so too
+                        write_outputs(**{"folio_backfill.stop": "error"})
+                    except Exception:                     # noqa: BLE001
+                        pass
     except QuotaDeadline as e:
         # Not a failure: the budget is spent and waiting would cost more than
         # the next run does. Keep everything fetched so far and exit 0 so the

@@ -3,7 +3,10 @@
 
 Owner, 2026-12-06, asked whether the Folio had been backfilled and told it had not, because that means asking
 Warcraft Logs for a run a second time: "do the backfill." This is that exception to "no run is pulled twice",
-and it is bounded so that it stays one: a run is asked ONCE more, for this reset only, and never a third time.
+and it is bounded so that it stays one: a run is asked ONCE more, for this reset only. Every run that is sent
+gets a mark whatever comes back, so none is asked hour after hour: a run whose Folio events came back, or whose
+report is gone, is never asked again; a run whose request did not work for it (lost, refused, answered without
+the events) is asked ONE more time and then given up.
 
 WHAT IT DOES. After the hourly summary stage, while data/folio_backfill.json is in force, it takes the runs of
 the current reset that are journaled OK and whose gear records carry no Folio, asks each again for its Summary
@@ -26,8 +29,11 @@ THE SWITCH (data/folio_backfill.json, committed so the workflow sees it; FOLIO_B
                                               does not move when the next reset comes). Nine in ten listed runs
                                               carry no region, so a run's region is read from the export beside
                                               the journals (data/mythic_runs.csv.gz, the modal region of its
-                                              rows, as the builder does); a run whose region is still unknown is
-                                              held to the LATEST instant, so no run of an earlier reset is asked
+                                              rows, as the builder does: a tie goes to the region whose
+                                              instant is the earliest, and a run the export holds with no region
+                                              at all is judged by "*"); a run the export does not hold is judged
+                                              by its listing's region, else held to the LATEST instant, so no
+                                              run of an earlier reset is asked
   until     iso                               the switch is off after this instant
   minutes   wall clock the stage may take in one hourly run (default 5): the fresh runs wait that long to be built
   max_runs  the most runs one hourly run sends (default: no cap)
@@ -35,14 +41,28 @@ THE SWITCH (data/folio_backfill.json, committed so the workflow sees it; FOLIO_B
 
 WHAT KEEPS IT BEHIND THE HOURLY RUNS.
   * It runs after the summary stage, so the hour's new runs are fetched first, and inside its own minutes.
-  * It never reaches the ceiling: a batch is sent only while spent + in flight + its own reservation + the
-    reserve stays under it. The client therefore never sleeps for a reset here and never raises QuotaDeadline.
+    Its requests are its own (ask(), not the summary stage's worker): each is sent ONCE, always with the
+    Folio, never again plain and never again without limit. While the stage runs its own clock is the
+    governor's deadline (its minutes plus GRACE_S), so a request that meets HTTP 429, a refused admission or a
+    sleep for the window ends there and not at the run's 45-minute clock; the deadline is put back after.
+    When the minutes, the reserve or a stop signal end the submitting, what no worker has started is taken back.
+  * It never reaches the ceiling by itself: a batch is sent only while spent + everything it has out + its own
+    reservation + the reserve stays under it. A request the governor refuses all the same never left the
+    process: it is taken back and not marked.
   * It does not start when the Folio is paused, or when the summary stage stopped asking for it this hour.
   * The first batch goes out alone and must bring the Folio's events; two batches in a row that bring none
     (lost, or answered without them) end the stage for this hour.
-  * A run is marked in data/processed/folio_backfill_done.txt: OK once its Folio is journaled, FAILED when its
-    report is gone, TRY each time it came back without its Folio. A run with OK, FAILED or three TRYs is never
-    selected again. A parse error marks nothing: it is this code's fault, and twenty in a row stop the stage.
+  * EVERY run that is sent is marked in data/processed/folio_backfill_done.txt, whatever comes back: OK once
+    the Folio's events came back for it and its records are journaled; FAILED when its report is gone or
+    private (the error sits on the report itself); TRY for everything else: the batch was lost, the run's node
+    did not come, its answer could not be parsed, its events did not come (a record with the table alone is
+    journaled all the same), or its answer was dropped because the stage was stopping. A run with OK, FAILED
+    or two TRYs is never selected again (the summary stage's journal is 0.12% private reports, 1,182 of them
+    "You do not have permission to view this report."). Runs that carry a TRY go LAST and ONE to a request, so
+    the next hour's first batch is not the one that just failed, and a run whose request fails whole takes no
+    other run down with it a second time. Twenty parse errors in a row stop the stage for the hour.
+  * It does not start when the gear journal holds no line of at least half the runs it would ask: that is a
+    journal that was lost (a fresh start), and the marks with it, and asking then would ask runs a third time.
   * fetch_data.main() calls run() inside try/except: whatever goes wrong here, the hourly run goes on.
 """
 from __future__ import annotations
@@ -74,8 +94,10 @@ SWITCH_FILE = ROOT / "data" / "folio_backfill.json"
 MARKERS_NAME = "folio_backfill_done.txt"
 MINUTES = 5.0               # wall clock per hourly run when the switch names none
 MINUTES_MAX = 20.0
-RESERVE = 1500.0            # points kept clear of the hour's ceiling when the switch names none
-TRIES = 3                   # a run that came back without its Folio this many times is given up
+RESERVE = 1500.0            # points kept clear of the hour's ceiling when the switch names none, and the least it may name
+GRACE_S = 20.0              # the governor's deadline while the stage runs: its own clock plus this
+TRIES = 2                   # a run whose request did not work for it this many times is given up
+JOURNAL_SHARE = 0.5         # under this share of the waiting runs in the gear journal, the journal is not theirs
 LOST_STOP = 2               # batches in a row without any of the Folio's events end the stage for the hour
 PARSE_STREAK_ABORT = 20
 LOG_LINES = 8
@@ -132,7 +154,7 @@ def mode(now_s: float | None = None, path=None, env=None) -> dict | None:
     if isinstance(max_runs, bool) or not isinstance(max_runs, int) or max_runs < 1:
         max_runs = None
     return {"since": since, "until": doc.get("until"), "minutes": num("minutes", MINUTES, 0.1, MINUTES_MAX),
-            "max_runs": max_runs, "reserve": num("reserve", RESERVE, folio.RESERVE, 1e9), "note": doc.get("note")}
+            "max_runs": max_runs, "reserve": num("reserve", RESERVE, RESERVE, 1e9), "note": doc.get("note")}
 
 
 def in_scope(f: dict, since: dict, region: str | None = None) -> bool:
@@ -146,9 +168,12 @@ def in_scope(f: dict, since: dict, region: str | None = None) -> bool:
     return cut is not None and st >= cut
 
 
-def run_regions(csv_path: pathlib.Path, keys: set[str]) -> dict[str, str]:
-    """key -> the modal region of the run's rows in the export, for the runs in `keys`. {} when the export
-    cannot be read: every run is then judged by the region its listing carries, or as unknown."""
+def run_regions(csv_path: pathlib.Path, keys: set[str], since: dict | None = None) -> dict[str, str]:
+    """key -> the modal region of the run's rows in the export, for the runs in `keys`. A tie goes to the
+    region whose instant in `since` is the earliest (the builder's rule), then to the first by name. A run the
+    export holds with no region on any row gets "*": the builder calls it Unknown and cuts it at the instant
+    every other region has. {} when the export cannot be read: every run is then judged by the region its
+    listing carries, or as unknown."""
     if not keys:
         return {}
     try:
@@ -156,18 +181,20 @@ def run_regions(csv_path: pathlib.Path, keys: set[str]) -> dict[str, str]:
         df = pd.read_csv(csv_path, usecols=["report_code", "fight_id", "region"], dtype={"report_code": str, "region": str})
     except Exception:                                # noqa: BLE001 -- the export is a help, not a need
         return {}
-    df = df.dropna(subset=["region", "report_code", "fight_id"])
+    df = df.dropna(subset=["report_code", "fight_id"])
     try:
         k = df["report_code"] + ":" + df["fight_id"].astype("int64").astype(str)
     except (TypeError, ValueError):
         return {}
     df = df.assign(_k=k)
     df = df[df["_k"].isin(keys)]
-    out: dict[str, str] = {}
-    for key, g in df.groupby("_k", sort=False):
+    out: dict[str, str] = {k_: "*" for k_ in df["_k"].unique()}          # held by the export; a region below replaces it
+    since = since or {}
+    cut = lambda r: since.get(r, since.get("*", 0.0))                    # noqa: E731
+    for key, g in df.dropna(subset=["region"]).groupby("_k", sort=False):
         vc = g["region"].value_counts()
         if len(vc):
-            out[key] = sorted(vc[vc == vc.iloc[0]].index)[0]     # the modal region; a tie goes to the first by name
+            out[key] = sorted(vc[vc == vc.iloc[0]].index, key=lambda r: (cut(r), r))[0]
     return out
 
 
@@ -183,68 +210,108 @@ def load_ok_done(path: pathlib.Path) -> set[str]:
     return {k for k, v in last.items() if v == "OK"}
 
 
-def load_markers(path: pathlib.Path) -> set[str]:
-    """Run keys never to be selected again: OK, FAILED because the report is gone, or TRIES times TRY."""
+def read_markers(path: pathlib.Path) -> tuple[set[str], Counter]:
+    """(run keys never to be selected again, TRY marks per run key). Never again: OK, FAILED (only this module
+    writes that line, and only for a report that is gone: the status is taken at its word), or TRIES times TRY."""
     out: set[str] = set()
     tries: Counter = Counter()
     if path.exists():
-        with path.open() as fh:
+        with path.open(encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 parts = line.rstrip("\n").split("\t")
                 if len(parts) < 2 or ":" not in parts[0]:
                     continue
-                if parts[1] == "OK":
-                    out.add(parts[0])
-                elif parts[1] == "FAILED" and len(parts) >= 3 and PERMANENT_REPORT.search(parts[2] or ""):
+                if parts[1] in ("OK", "FAILED"):
                     out.add(parts[0])
                 elif parts[1] == "TRY":
                     tries[parts[0]] += 1
-    return out | {k for k, n in tries.items() if n >= TRIES}
+    return out | {k for k, n in tries.items() if n >= TRIES}, tries
 
 
-def scan_gear(path: pathlib.Path, keys: set[str]) -> set[str]:
-    """One pass over the gear journal: the runs in `keys` that already have a Folio on any record. Only a line
-    that names a Folio is looked at, and only such a line of a run in `keys` is parsed."""
+def load_markers(path: pathlib.Path) -> set[str]:
+    """Run keys never to be selected again."""
+    return read_markers(path)[0]
+
+
+def gone(msg: str) -> bool:
+    """A per-report error that says the report is gone or private. The summary stage's own rule is part of it:
+    the one such message its journal has ever held is "You do not have permission to view this report."."""
+    return bool(msg) and bool(PERMANENT_REPORT.search(msg) or fd.PERMANENT_ERROR.search(msg))
+
+
+def scan_gear(path: pathlib.Path, keys: set[str]) -> tuple[set[str], set[str]]:
+    """One pass over the gear journal: (the runs in `keys` that already have their Folio on a record, the runs
+    in `keys` the journal holds any line of). A run has its Folio when the EVENTS came back for it: a record
+    with the damage table alone (the events were lost) is not one, here or in what the stage marks OK. Only a
+    line that names a Folio is parsed, and only when it is a line of a run in `keys`; a line's run is read off
+    its head."""
     have: set[str] = set()
+    seen: set[str] = set()
     if not path.exists() or not keys:
-        return have
+        return have, seen
     with path.open(encoding="utf-8", errors="replace") as fh:
         for line in fh:
-            if '"folio"' not in line:
-                continue
             m = HEAD.match(line)
+            named = '"folio"' in line
             rec = None
             if m:
                 key = f"{m.group(1)}:{m.group(2)}"
+            elif not named:
+                continue
             else:                                   # a line some other writer shaped: read it the slow way
                 try:
                     rec = json.loads(line)
                     key = f"{rec.get('report_code')}:{rec.get('fight_id')}"
                 except (ValueError, AttributeError):
                     continue
-            if key not in keys or key in have:
+            if key not in keys:
+                continue
+            seen.add(key)
+            if not named or key in have:
                 continue
             if rec is None:
                 try:
                     rec = json.loads(line)
                 except ValueError:
                     continue
-            if isinstance(rec, dict) and isinstance(rec.get("folio"), dict):
+            if isinstance(rec, dict) and isinstance(rec.get("folio"), dict) and isinstance(rec["folio"].get("a"), dict):
                 have.add(key)
-    return have
+    return have, seen
 
 
-def select(fights: dict, ok_done: set[str], markers: set[str], since: dict, regions: dict | None = None) -> list[dict]:
+def ask(batch: list[dict]):
+    """The stage's own worker: ONE request that carries the Folio. The summary stage's worker sends a batch plain
+    once the Folio is failing and then re-sends it until it is answered, which is right for a run that has
+    never been fetched and wrong here: a plain answer is a second pull that brings nothing, and a request
+    re-sent without limit holds the hourly run's export. Returns (batch, reportData or None, alias errors,
+    sent). `sent` is False when the request never left the process or was turned away unserved (the governor
+    refused it, the stage's clock had run out, HTTP 429 to the end): such a batch is taken back, not marked."""
+    client = fd._worker_client()
+    try:
+        data = client.query(fd.batch_query(batch), est_cost=fd.batch_est_cost(batch), fail_after=folio.TRANSPORT_TRIES)
+    except QuotaDeadline:
+        return batch, None, {}, False
+    except (Exception, SystemExit) as e:             # noqa: BLE001 -- the one try failed, or the worker fell over
+        return batch, None, {"_error": f"{type(e).__name__}: {str(e)[:120]}"}, True
+    return batch, data.get("reportData") or {}, fd.alias_error_map(data.get("_errors")), True
+
+
+def select(fights: dict, ok_done: set[str], markers: set[str], since: dict, regions: dict | None = None,
+           tried=None) -> list[dict]:
     """The runs in scope that are journaled and not marked, highest key first, newest first within a level:
-    the page opens on the high keys of this reset. Copies, so the summary stage's own dicts are not marked."""
+    the page opens on the high keys of this reset. Runs in `tried` (asked once already, and the request did
+    not work for them) come after every run that has not been asked. Copies, so the summary stage's own dicts
+    are not marked."""
     out = []
     regions = regions or {}
+    tried = tried or ()
     for k, f in fights.items():
         if k in ok_done and k not in markers and in_scope(f, since, regions.get(k)):
             g = dict(f)
             g["_bundle"], g["_lean"], g["_folio"] = False, False, True
             out.append(g)
-    out.sort(key=lambda f: (-(f.get("key_level") or 0), -(f.get("start_time") or 0), f"{f['code']}:{f['fid']}"))
+    out.sort(key=lambda f: (f"{f['code']}:{f['fid']}" in tried, -(f.get("key_level") or 0), -(f.get("start_time") or 0),
+                            f"{f['code']}:{f['fid']}"))
     return out
 
 
@@ -257,19 +324,20 @@ def run(fights: dict | None = None, now_s: float | None = None, switch: dict | N
     def finish(stop: str, candidates: int = 0, selected: int = 0) -> dict:
         if switch is None:
             return {"folio_backfill.stop": stop}       # off: no line anywhere, the hourly run is as it always was
-        left = max(0, candidates - stats["runs"] - stats["failed"])
+        left = max(0, candidates - stats["runs"] - stats["failed"] - stats["given_up"])
         rec = {"folio_backfill.on": int(switch is not None), "folio_backfill.candidates": candidates,
                "folio_backfill.selected": selected, "folio_backfill.sent": int(stats["sent"]),
                "folio_backfill.runs": int(stats["runs"]), "folio_backfill.players": int(stats["players"]),
-               "folio_backfill.tries": int(stats["tries"]), "folio_backfill.failed": int(stats["failed"]),
-               "folio_backfill.transient": int(stats["transient"]), "folio_backfill.lost_batches": int(stats["lost"]),
+               "folio_backfill.tries": int(stats["tries"]), "folio_backfill.given_up": int(stats["given_up"]),
+               "folio_backfill.failed": int(stats["failed"]), "folio_backfill.lost_batches": int(stats["lost"]),
                "folio_backfill.left": left,
-               "folio_backfill.stop": stop, "folio_backfill.points": f"{max(0.0, QUOTA.spent - spent0):.0f}",
+               "folio_backfill.stop": stop, "folio_backfill.points": f"{stats['points']:.0f}",
                "folio_backfill.wall_s": f"{time.time() - t0:.1f}"}
         fd.write_outputs(**rec)
         log(f"[folio backfill] {stop}: {stats['runs']:,} runs got their Folio ({stats['players']:,} player records) "
-            f"of {stats['sent']:,} sent, {candidates:,} waiting at the start; {stats['tries']:,} came back without it, "
-            f"{stats['failed']:,} reports gone, {stats['lost']:,} batches lost; {left:,} left; "
+            f"of {stats['sent']:,} sent, {candidates:,} waiting at the start; for {stats['tries']:,} the request did not work "
+            f"({stats['given_up']:,} of them for the second time: given up), {stats['failed']:,} reports gone, "
+            f"{stats['lost']:,} batches without the events; {left:,} left; "
             f"{rec['folio_backfill.points']} points, {time.time() - t0:.0f}s", flush=True)
         return rec
 
@@ -290,16 +358,31 @@ def run(fights: dict | None = None, now_s: float | None = None, switch: dict | N
         wall = min(wall, QUOTA.deadline - 120.0)   # never into the run's own wall-clock deadline
     reserve = switch["reserve"]
 
+    out_est: dict = {}                             # future -> what is reserved for it, from the moment it is handed over
+
     def affordable(batch) -> bool:
-        return bool(QUOTA.observed) and QUOTA.spent + QUOTA.inflight + fd.batch_est_cost(batch) + reserve < QUOTA.ceiling
+        # every batch handed to the pool counts, whether a worker has reserved it with the governor yet or not
+        out = max(QUOTA.inflight, sum(out_est.values()))
+        return bool(QUOTA.observed) and QUOTA.spent + out + fd.batch_est_cost(batch) + reserve < QUOTA.ceiling
 
     markers_path = fd.PROCESSED / MARKERS_NAME
-    ok_done, marked, since = load_ok_done(fd.SUMMARIES_DONE), load_markers(markers_path), switch["since"]
+    (marked, tries), since = read_markers(markers_path), switch["since"]
+    ok_done = load_ok_done(fd.SUMMARIES_DONE)
     first = min(since.values())
     early = {k for k, f in fights.items() if k in ok_done and k not in marked
              and isinstance(f.get("start_time"), (int, float)) and f["start_time"] >= first}
-    cands = select({k: fights[k] for k in early}, ok_done, marked, since, run_regions(fd.CSV_FILE, early))
-    have = scan_gear(fd.GEAR_FILE, {f"{f['code']}:{f['fid']}" for f in cands})
+    cands = select({k: fights[k] for k in early}, ok_done, marked, since, run_regions(fd.CSV_FILE, early, since),
+                   {k for k, n in tries.items() if n})
+    n_scope = len(cands)
+    have, seen = scan_gear(fd.GEAR_FILE, {f"{f['code']}:{f['fid']}" for f in cands})
+    if n_scope and len(seen) < JOURNAL_SHARE * n_scope:
+        # The runs are journaled OK and the gear journal does not know them: it is not the journal they were
+        # written into (a fresh start restores the done-set from the committed checkpoint and nothing else).
+        # The marks went with it, so which runs were already asked cannot be known: ask none.
+        log(f"::warning::the Omnium Folio backfill did not start: the gear journal holds {len(seen):,} of the {n_scope:,} "
+            f"runs it would ask, so it is not the journal they were written into and the marks of what was already asked "
+            f"are gone with it. Delete data/folio_backfill.json", flush=True)
+        return finish("journal", n_scope, 0)
     cands = [f for f in cands if f"{f['code']}:{f['fid']}" not in have]
     todo = cands[:switch["max_runs"]] if switch["max_runs"] else cands
     log(f"[folio backfill] {len(cands):,} journaled runs of the reset have no Folio yet ({len(have):,} in scope already "
@@ -307,7 +390,11 @@ def run(fights: dict | None = None, now_s: float | None = None, switch: dict | N
         f"the ceiling ({QUOTA.spent:,.0f} of {QUOTA.ceiling:,.0f} spent); selection in {time.time() - t0:.1f}s", flush=True)
     if not todo:
         return finish("done", len(cands), 0)
-    batches = [todo[i:i + fd.SUMMARY_BATCH] for i in range(0, len(todo), fd.SUMMARY_BATCH)]
+    # the runs not asked yet, eight to a request; then the runs asked once already, ONE to a request, so that a
+    # run whose request fails whole takes no other run down with it a second time
+    fresh = [f for f in todo if not tries.get(f"{f['code']}:{f['fid']}")]
+    again = [f for f in todo if tries.get(f"{f['code']}:{f['fid']}")]
+    batches = [fresh[i:i + fd.SUMMARY_BATCH] for i in range(0, len(fresh), fd.SUMMARY_BATCH)] + [[f] for f in again]
     if not affordable(batches[0]):
         return finish("budget", len(cands), len(todo))
     if time.time() >= wall:
@@ -317,14 +404,16 @@ def run(fights: dict | None = None, now_s: float | None = None, switch: dict | N
     for pth in (fd.GEAR_FILE, markers_path):
         fd._repair_tail(pth)
     hero = getattr(fd.fetch_summaries, "hero", None) or fd.HeroResolver()
-    # parse_node and _fetch_batch keep the summary stage's Folio tallies; this stage's requests are not that
-    # stage's, and its report has been written: put the tallies back as they were when this stage is over
+    # parse_node keeps the summary stage's Folio tallies; this stage's answers are not that stage's, and its
+    # report has been written: put the tallies back as they were when this stage is over
     tally0, run0 = Counter(fd.FOLIO_TALLY), dict(fd.FOLIO_RUN)
-    fd.FOLIO_RUN["hot"] = 0
+    deadline0 = QUOTA.deadline
+    QUOTA.deadline = wall + GRACE_S if deadline0 is None else min(deadline0, wall + GRACE_S)
     it = iter(batches)
     stop = "done"
     proved = False
     lost_row = parse_streak = n_back = 0
+    last_spent = QUOTA.spent
     gear_fh = fd.GEAR_FILE.open("a")
     mark_fh = markers_path.open("a")
     try:
@@ -345,23 +434,62 @@ def run(fights: dict | None = None, now_s: float | None = None, switch: dict | N
                     if not affordable(b):
                         return "budget"
                     stats["sent"] += len(b)
-                    fut = pool.submit(fd._fetch_batch, b)
+                    fut = pool.submit(ask, b)
                     sent_as[fut] = b
+                    out_est[fut] = fd.batch_est_cost(b)
                     futures.add(fut)
                 return None
 
+            def take_back() -> None:
+                """What no worker has started is not sent."""
+                for o in list(futures):
+                    if o.cancel():
+                        futures.discard(o)
+                        out_est.pop(o, None)
+                        stats["sent"] -= len(sent_as.get(o, ()))
+
+            def mark(key: str, status: str, msg: str = "") -> None:
+                """One line per run per request, whatever came back."""
+                if status == "TRY":
+                    stats["tries"] += 1
+                    tries[key] += 1
+                    stats["given_up"] += int(tries[key] >= TRIES)
+                elif status == "FAILED":
+                    stats["failed"] += 1
+                msg = " ".join(str(msg).split())[:100]
+                mark_fh.write(f"{key}\t{status}" + (f"\t{msg}" if msg else "") + "\n")
+
             why = fill()
+            if why:
+                take_back()
             try:
                 while futures:
                     fut = next(as_completed(futures))
                     futures.remove(fut)
-                    batch, rep, errmap, _spent = fut.result()
+                    out_est.pop(fut, None)
+                    try:
+                        batch, rep, errmap, was_sent = fut.result()
+                    except (Exception, SystemExit) as e:   # noqa: BLE001 -- ask() catches all it can; this is the rest
+                        batch, rep, errmap, was_sent = sent_as.get(fut, []), None, {"_error": f"{type(e).__name__}: {str(e)[:120]}"}, True
+                    if QUOTA.spent > last_spent:           # the points line: readings only ever add; a window that
+                        stats["points"] += QUOTA.spent - last_spent   # rolls under the stage starts a new count
+                    last_spent = QUOTA.spent
+                    if not was_sent:
+                        # the governor turned it away before it left: not asked, so not marked; nothing more is
+                        # handed over, and what no worker has started is taken back
+                        stats["sent"] -= len(batch)
+                        why = why or ("wall" if time.time() >= wall else "budget")
+                        take_back()
+                        continue
                     n_back += 1
                     brought = 0                    # runs of this batch whose answer carried the Folio's events
                     judged = 0                     # runs of this batch whose answer can say anything about the Folio
-                    stripped = not any(f.get("_folio") for f in batch)   # a worker took the marks off: the Folio is failing
-                    if rep is None or stripped:
-                        stats["transient"] += len(batch)
+                    if rep is None:
+                        if errmap.get("_error") and stats["logged"] < LOG_LINES:
+                            stats["logged"] += 1
+                            log(f"[folio backfill] a request was lost: {errmap['_error']}", flush=True)
+                        for f in batch:                # sent, and no answer
+                            mark(f"{f['code']}:{f['fid']}", "TRY", "lost")
                     else:
                         msgs = {errmap.get(f"a{i}", "") for i in range(len(batch))}
                         uniform = len(batch) > 1 and len(msgs) == 1 and next(iter(msgs))   # the request's fault, not the reports'
@@ -376,11 +504,10 @@ def run(fights: dict | None = None, now_s: float | None = None, switch: dict | N
                                 on_report = f"a{i}" in getattr(errmap, "top", ())
                                 # gone only when the error sits on the report itself AND names it as gone; a whole
                                 # batch of such reports is still eight reports that are gone
-                                if msg and on_report and PERMANENT_REPORT.search(msg):
-                                    mark_fh.write(f"{key}\tFAILED\t{msg[:100]}\n")
-                                    stats["failed"] += 1       # the report is gone: that says nothing about the Folio
+                                if on_report and gone(msg):
+                                    mark(key, "FAILED", msg)   # the report is gone: that says nothing about the Folio
                                 else:
-                                    stats["transient"] += 1
+                                    mark(key, "TRY", msg or "no answer for the run")
                                     judged += 1
                                 continue
                             judged += 1
@@ -388,61 +515,69 @@ def run(fights: dict | None = None, now_s: float | None = None, switch: dict | N
                                 _rows, gear_rows = fd.parse_node(f, node, hero, {})
                             except (ValueError, KeyError, TypeError, AttributeError) as e:
                                 stats["parse_failed"] += 1
-                                stats["transient"] += 1
+                                mark(key, "TRY", f"parse: {type(e).__name__}")
                                 parse_streak += 1
                                 if stats["logged"] < LOG_LINES:
                                     stats["logged"] += 1
                                     log(f"[folio backfill] parse failed {key}: {type(e).__name__}: {str(e)[:120]}", flush=True)
                                 if parse_streak >= PARSE_STREAK_ABORT:
+                                    for g in batch[i + 1:]:      # answered and not read: asked all the same
+                                        mark(f"{g['code']}:{g['fid']}", "TRY", "not read: the stage was stopping")
                                     raise ParseStreak(f"{parse_streak} parse failures in a row ({type(e).__name__}: {str(e)[:80]})")
                                 continue
                             parse_streak = 0
                             with_folio = [g for g in gear_rows if isinstance(g.get("folio"), dict)]
-                            if not with_folio:
-                                mark_fh.write(f"{key}\tTRY\n")      # asked, and the Folio did not come: three of these and it is given up
-                                stats["tries"] += 1
-                                continue
                             for g in with_folio:
                                 # the Folio and nothing else: the player's journaled gear record stands, and
                                 # no reader counts its gear or its talents a second time (see the docstring)
                                 gear_fh.write(json.dumps({**g, "gear": None, "talents": None, "flask": None},
                                                          ensure_ascii=False) + "\n")
-                            mark_fh.write(f"{key}\tOK\n")
-                            stats["runs"] += 1
-                            stats["players"] += len(with_folio)
-                            brought += int(any(isinstance(g["folio"].get("a"), dict) for g in with_folio))
-                        gear_fh.flush()
-                        mark_fh.flush()
+                            if any(isinstance(g["folio"].get("a"), dict) for g in with_folio):
+                                mark(key, "OK")                # the events came back: this is the run's Folio, whole or cut
+                                stats["runs"] += 1
+                                stats["players"] += len(with_folio)
+                                brought += 1
+                            else:                              # the events did not come (the table alone, or nothing)
+                                mark(key, "TRY", errmap.get(f"a{i}", "") or "answered without the Folio's events")
+                    gear_fh.flush()
+                    mark_fh.flush()
                     # What this batch says about the request. It is proved by a run whose events came back. A lost
                     # batch, or one answered with none of them, counts towards the stop. A batch of nothing but
                     # reports that are gone says nothing either way.
                     if brought:
                         proved, lost_row = True, 0
-                    elif rep is None or stripped or judged:
+                    elif rep is None or judged:
                         lost_row += 1
                         stats["lost"] += 1
-                        if not proved or lost_row >= LOST_STOP or stripped:
+                        if not proved or lost_row >= LOST_STOP:
                             why = "probe" if not proved else "lost"
-                            for o in list(futures):          # what no worker has started is taken back, not sent
-                                if o.cancel():
-                                    futures.discard(o)
-                                    stats["sent"] -= len(sent_as.get(o, ()))
                     if why is None:
                         why = fill()
+                    if why:
+                        take_back()
                     if n_back % 25 == 0:
                         log(f"[folio backfill] {stats['runs']:,} runs done | {stats['runs'] / max(time.time() - t0, 1):.1f} runs/s | "
                             f"{QUOTA.spent:,.0f} of {QUOTA.ceiling:,.0f} points", flush=True)
-            except QuotaDeadline as e:                       # the reserve should make this unreachable
-                why = "budget"
-                log(f"[folio backfill] budget: {e}", flush=True)
-                pool.shutdown(wait=False, cancel_futures=True)
             except ParseStreak as e:
                 why = "parse"
-                log(f"[folio backfill] ABORT: {e}; nothing is marked, the next run tries again", flush=True)
-                pool.shutdown(wait=False, cancel_futures=True)
+                log(f"[folio backfill] ABORT: {e}", flush=True)
+                take_back()
+                for o in list(futures):                      # out already: its answer is waited for and not read
+                    try:
+                        b_, _rep, _errs, was_sent = o.result()
+                    except (Exception, SystemExit):          # noqa: BLE001
+                        b_, was_sent = sent_as.get(o, []), True
+                    if was_sent:
+                        for f in b_:
+                            mark(f"{f['code']}:{f['fid']}", "TRY", "not read: the stage was stopping")
+                    else:
+                        stats["sent"] -= len(b_)
+                futures.clear()
+                mark_fh.flush()
             if why:
                 stop = why
     finally:
+        QUOTA.deadline = deadline0
         gear_fh.close()
         mark_fh.close()
         fd.FOLIO_TALLY.clear()
