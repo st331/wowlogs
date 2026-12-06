@@ -177,7 +177,7 @@ SLOW = [0.0]
 COST = [0.0]       # points a served run adds to the account's spend (the client reads it off every response)
 reqs = []          # the codes of each faked request, in the order the requests were started
 state = {"lose": set(), "nofolio": set(), "gone": set(), "uniform": False, "tableonly": set(), "raise": set(),
-         "gone_msg": "This report does not exist.", "nonode": set(), "busy": set(), "refuse": set()}
+         "gone_msg": "This report does not exist.", "nonode": set(), "busy": set(), "refuse": set(), "roll": None}
 
 
 def fake_fetch(batch):
@@ -214,6 +214,8 @@ def fake_fetch(batch):
             rep[f"a{i}"] = {"table": table, folio.EVENTS: {"data": ROWS, "nextPageTimestamp": None}, folio.TABLE: TABLE}
     if SLOW[0]:
         time.sleep(SLOW[0])
+    if state["roll"] is not None and any(f["code"] == state["roll"] for f in batch):
+        fd.QUOTA.spent = 0.0                         # the quota window rolled: the account's reading starts again
     fd.QUOTA.spent += COST[0] * len(batch)
     calls.append((t0, time.monotonic()))
     if any(f["code"] in state["raise"] for f in batch):
@@ -515,6 +517,27 @@ with tempfile.TemporaryDirectory() as tmp:
         COST[0] = 0.0
         rec, h = go(Q, observed=False)
         check(sent == [] and h.get("folio_backfill.stop") == "budget", "stops: without a quota reading nothing is sent")
+        # what is out counts against the reserve from the moment it is handed over, whether a worker has reserved it yet or not
+        Q2 = queue(64)
+        SLOW[0] = 0.05
+        rec, h = go(Q2, spent=12600 - 1500 - 3 * 48.8 + 1)      # room for two requests out, by what is reserved for them; not for a third
+        SLOW[0] = 0.0
+        most = max(sum(1 for o in calls if o[0] < c_[1] and c_[0] < o[1]) for c_ in calls)
+        check(h.get("folio_backfill.stop") == "budget" and most <= 2 and h.get("folio_backfill.runs") == "24" and len(sent) == 24,
+              f"stops: no more requests are out at once than fit under the reserve with their reservations ({most} at once, {len(sent)} runs sent)")
+        check(max(sum(1 for o in calls if o[0] < c_[1] and c_[0] < o[1]) for c_ in calls) <= fd.SUMMARY_WORKERS,
+              "stops: never more requests out than there are workers")
+        # the quota window rolls under the stage: the points line adds what the readings added, it does not subtract two windows
+        Q3 = queue(64)
+        COST[0], state["roll"] = 2.8, Q3[32]["code"]
+        keep_workers, fd.SUMMARY_WORKERS = fd.SUMMARY_WORKERS, 1        # one request at a time, so every reading is read
+        try:
+            rec, h = go(Q3)
+        finally:
+            fd.SUMMARY_WORKERS = keep_workers
+        COST[0], state["roll"] = 0.0, None
+        check(h.get("folio_backfill.runs") == "64" and abs(float(h.get("folio_backfill.points")) - 7 * 22.4) < 1,
+              f"stops: when the window rolls mid-stage the points line is what the readings added on either side of it ({h.get('folio_backfill.points')} for 64 runs at 2.8; the one request across the roll cannot be read)")
         rec, h = go(Q, switch={"max_runs": 20})
         left_q -= 20
         check(len(sent) == 20 and h.get("folio_backfill.stop") == "done" and h.get("folio_backfill.selected") == "20" and h.get("folio_backfill.left") == str(left_q),

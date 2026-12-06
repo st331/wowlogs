@@ -422,8 +422,10 @@ def run(fights: dict | None = None, now_s: float | None = None, switch: dict | N
             sent_as: dict = {}                     # future -> its batch, so one that never started can be taken back
 
             def fill() -> str | None:
-                """Submit while there is room; the reason nothing more is submitted, or None."""
-                while len(futures) < (fd.SUMMARY_WORKERS * 2 if proved else 1):
+                """Submit while there is room; the reason nothing more is submitted, or None. No more is handed
+                over than the workers can take at once, so nothing waits in the pool: a worker that comes free
+                would pick a waiting batch up before the stage could take it back, after a stop too."""
+                while len(futures) < (fd.SUMMARY_WORKERS if proved else 1):
                     if fd.STOP:
                         return "signal"
                     if time.time() >= wall:
