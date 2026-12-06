@@ -645,7 +645,7 @@ with tempfile.TemporaryDirectory() as tmp:
         WHOLE = {"v": 1, "a": {"1287772": 60}, "d": {"1286970": [70, 400000, 0]}, "t": 6000000}
         WHOLE2 = {"v": 1, "a": {"1287774": 55}, "d": {"1286716": [90, 500000, 0]}, "t": 7000000}
         TAB, CUT = {"v": 1, "t": 5}, dict(WHOLE2, x=1)
-        G, B = True, False                      # a copy with gear, a copy with neither gear nor talents
+        G, B, T = True, False, "talents"        # a copy with gear, a copy with neither gear nor talents, a copy with talents and no gear
         # label -> (the copies in journal order as (Folio or None, geared), the Folio wanted, the copy wanted)
         two = {"whole, then the table alone": ([(WHOLE, G), (TAB, G)], WHOLE, 1),
                "whole, then a cut page": ([(WHOLE, G), (CUT, G)], WHOLE, 1),
@@ -664,14 +664,21 @@ with tempfile.TemporaryDirectory() as tmp:
                "geared, the Folio alone, geared again without": ([(None, G), (WHOLE, B), (None, G)], WHOLE, 2),
                "geared, the Folio alone, then the table alone on a bare record": ([(None, G), (WHOLE, B), (TAB, B)], WHOLE, 0),
                "geared, a bare record without a Folio": ([(None, G), (None, B)], None, 0),
-               "a bare record, then a bare record with the Folio": ([(None, B), (WHOLE, B)], WHOLE, 1)}
+               "a bare record, then a bare record with the Folio": ([(None, B), (WHOLE, B)], WHOLE, 1),
+               # a Folio set aside from a line that is not kept must not outlive a later Folio on a line that is
+               "geared, the Folio alone, geared with a whole Folio, geared without": ([(None, G), (WHOLE, B), (WHOLE2, G), (None, G)], WHOLE2, 3),
+               "the Folio alone, geared with the table alone, the Folio alone again": ([(WHOLE, B), (TAB, G), (WHOLE2, B)], WHOLE2, 1),
+               "geared with a cut page, the Folio alone, geared with the table alone": ([(CUT, G), (WHOLE, B), (TAB, G)], WHOLE, 2),
+               # talents without gear are a record's content too: the Folio alone never takes its place
+               "talents without gear, then the Folio alone": ([(None, T), (WHOLE, B)], WHOLE, 0),
+               "the Folio alone, talents without gear, the Folio alone again": ([(TAB, B), (None, T), (WHOLE, B)], WHOLE, 1)}
         jf = tp / "two_rules.jsonl"
         gear_of = lambda n_, c_: [{"id": 1000 + 10 * n_ + c_, "ilvl": 344}]      # noqa: E731
         with jf.open("w") as fh:
             for n_, (copies, _want, _kept) in enumerate(two.values()):
                 for c_, (fo, geared) in enumerate(copies):
-                    rec = {**bare, "report_code": f"TwoRules{n_:08d}", "gear": gear_of(n_, c_) if geared else None, "talents": None,
-                           "actor": c_}
+                    rec = {**bare, "report_code": f"TwoRules{n_:08d}", "gear": gear_of(n_, c_) if geared is True else None,
+                           "talents": [[n_, c_, 1]] if geared == T else None, "actor": c_}
                     if fo is not None:
                         rec["folio"] = fo
                     fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -691,9 +698,10 @@ with tempfile.TemporaryDirectory() as tmp:
         for n_, (label, (copies, want_fo, kept)) in enumerate(two.items()):
             code = f"TwoRules{n_:08d}"
             k_ = bsd._gear_key(code, bare["fight_id"], bare["character"], bare["server"])
-            want_gear = gear_of(n_, kept) if copies[kept][1] else None
-            check(exp2[code].get("folio") == want_fo and exp2[code]["actor"] == kept and exp2[code]["gear"] == want_gear,
-                  f"export, {label}: copy {kept} is kept ({'geared' if want_gear else 'bare'}), with the Folio the rule names")
+            want_gear = gear_of(n_, kept) if copies[kept][1] is True else None
+            check(exp2[code].get("folio") == want_fo and exp2[code]["actor"] == kept and exp2[code]["gear"] == want_gear
+                  and exp2[code]["talents"] == ([[n_, kept, 1]] if copies[kept][1] == T else None),
+                  f"export, {label}: copy {kept} is kept ({'geared' if want_gear else 'talents alone' if copies[kept][1] == T else 'bare'}), with the Folio the rule names")
             check(gj_j.folio.get(k_) == want_fo and gj_e.folio.get(k_) == want_fo
                   and (gj_j.meta.get(k_) or {}).get("gear") == (gj_e.meta.get(k_) or {}).get("gear") == ([g for g in want_gear] if want_gear else None),
                   f"export and builder, {label}: read from the journal or from the export, the builder gets the same Folio and the same gear")
