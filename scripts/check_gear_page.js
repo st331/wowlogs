@@ -330,6 +330,7 @@ const readFoldAny = () => {
         if (exp.length > 1) {
           sortsChecked++;
           for (const col of ['item', 'n']) {
+            if (!fo.th.some(h => h.c === col)) continue;                    // reported above as a column without a sort
             await page.locator('#cs-fold table.cs-fold th[data-c="' + col + '"]').click(); await page.waitForTimeout(150);
             const f2 = await page.evaluate(readFold), flat2 = f2.rows.filter(r => !/more listed|other \/ none/.test(r.name));
             const keys = col === 'n' ? flat2.map(r => +r.n.replace(/[^\d]/g, '')) : flat2.map(r => r.name);
@@ -339,6 +340,7 @@ const readFoldAny = () => {
               fail(where, fid + ': sorted on ' + col + ' the table is not one list in that order');
           }
           const y0 = fo.scrollY;
+          if (!fo.th.some(h => h.c === 'share')) { await tl.click(); await page.waitForTimeout(120); continue; }
           await page.locator('#cs-fold table.cs-fold th[data-c="share"]').click(); await page.waitForTimeout(150);
           fo = await page.evaluate(readFold);
           if (fo.scrollY !== y0 || fo.headTop < fo.barBottom - 1 || fo.headBottom > fo.vh) fail(where, fid + ': a sort click moved the page or left the column heads off the screen (scroll ' + y0 + ' to ' + fo.scrollY + ', heads at ' + Math.round(fo.headTop) + ')');
