@@ -478,7 +478,9 @@ separate weapons/trinkets/armor etc. cluster 344s with other 344s, 341s with 341
   slot, the higher level first, and the head row carries the share of gear-known players
   wearing any piece of the slot at that level and its n (a level only unlisted pieces are
   worn at has its head and no row under it). A click on Item, Share or n sorts the rows as one
-  list, each row with its level; a click on Level brings the clusters back. Which items are
+  list, each row with its level; a click on Level brings the clusters back. Past the height
+  the item table could reach, the table scrolls inside its panel under its own column heads,
+  so the doll keeps its size. Which items are
   listed, the floor of three wearers, "N more listed" and "other / none" are decided on the
   item, so a level never pushes an item off the list. The two pooled tiles of the trinkets
   and of the rings are the two most-worn (item, level) entries over both sockets among the
@@ -662,7 +664,10 @@ under each role at 1920x1080 and holds what it prints against `builds.json.gz`, 
 fetches and decodes itself: every slot tile's item, level, share and n; the two pooled tiles
 of the trinkets and of the rings and their "with #1"; in the fold-outs of the main hand, the
 chest, the trinkets and the rings, each level's head row and the variants listed under it; and
-that the lean reading prints no level and counts items. Exit status 3 when the file carries no
-item levels (the page must then print none). Run it after any change to the Gear pane or to
-`builds_sidecar`'s item columns.
+that the lean reading prints no level and counts items; that no figure on a tile is cut and an
+open fold-out's column heads stay on the screen through a sort click. It does all of it twice,
+at the lens the page opens with and with everything kept, every key level and all completed
+runs, where slots have more than ten listed items (4,295 fold-out rows and 42 fold-outs past
+the cap on 2026-12-06). Exit status 3 when the file carries no item levels (the page must then
+print none). Run it after any change to the Gear pane or to `builds_sidecar`'s item columns.
 

@@ -683,6 +683,15 @@ a.whico{display:inline-flex; color:inherit; text-decoration:none;
 .dcol.r .gtile .gbar{left:auto; right:1px; border-radius:0 0 3px 0}
 .glv{font-size:.7rem; font-weight:600; color:var(--ink2); font-variant-numeric:tabular-nums;
   border:1px solid var(--line2); border-radius:3px; padding:0 .3rem; line-height:1.35}
+/* by level the meta line carries one piece more. What does not fit goes to a
+   second line: an n or a "with #1" cut to an ellipsis is a share without its n */
+.gtile .gmeta.lvm{flex-wrap:wrap; row-gap:0}
+.gtile .gmeta.lvm i{flex:none; overflow:visible; text-overflow:clip}
+/* by level a fold-out has a row per (item, level) and a head per level: past
+   the height the item table could reach it scrolls INSIDE its panel, under
+   its own column heads, so the doll keeps its size and the heads stay in view */
+.fold-w.bylv{max-height:27rem; overflow-y:auto}
+.fold-w.bylv thead th{position:sticky; top:0; z-index:1; background:var(--surface1)}
 .cs-fold tr.flv{background-image:none}
 .cs-fold tr.flv td{padding-top:.5rem; border-top:1px solid var(--line2); color:var(--ink2);
   font-size:.76rem}
@@ -695,6 +704,7 @@ a.whico{display:inline-flex; color:inherit; text-decoration:none;
 .gemb{color:var(--ink3)}
 /* the per-slot fold-out — the center inspect panel; caret points at the owner */
 #cs-fold{position:relative; min-height:100%; background:var(--surface1);
+  scroll-margin-top:calc(var(--barh) + 8px);
   border:1px solid var(--accent-line); border-radius:var(--r2);
   padding:.5rem .65rem .55rem; box-shadow:var(--gg-shadow)}
 #cs-fold .caret{position:absolute; width:0; height:0; border:6.5px solid transparent}
@@ -5764,7 +5774,7 @@ function csFoldTable(list,pinned,baseTxt,lvG){
       lvG?'<td class="flvl na">–</td>':"",first?"fres":"");
     first=false;
   }
-  return '<div class="fold-w"><table class="cs-fold'+(lvG?" bylv":"")+'" data-sid="'+sid+'">'
+  return '<div class="fold-w'+(lvG?" bylv":"")+'"><table class="cs-fold'+(lvG?" bylv":"")+'" data-sid="'+sid+'">'
     +sortHead(cols,st)+'<tbody>'+rows+'</tbody></table></div>';
 }
 // the FIELD annotation is computed only when the mode is on — it is a walk of
@@ -6195,7 +6205,7 @@ function csGearPaneHTML(ctx,d){
       +'<div class="gtxt">'
       +(o.slab?'<div class="gslab">'+o.slab+'</div>':'')
       +'<div class="gn">'+o.name+'</div>'
-      +'<div class="gmeta">'+o.meta+'</div>'+(o.foot||'')
+      +'<div class="gmeta'+(o.lvm?' lvm':'')+'">'+o.meta+'</div>'+(o.foot||'')
       +'</div><i class="gbar" style="width:'
       +Math.min(100,o.share).toFixed(1)+'%"></i></div>';
   };
@@ -6225,7 +6235,7 @@ function csGearPaneHTML(ctx,d){
     const e=split?(w.v>0?(Vs[w.v-1]||null):null):(p.winner>0?(Vs[p.winner-1]||null):null);
     const winN=split?w.n:p.winN;
     const share=100*winN/total;
-    return cell({fid:"s"+si, cls:(slot===15?" mh":""),
+    return cell({fid:"s"+si, cls:(slot===15?" mh":""), lvm:split,
       title:CS_SLOT_LABEL[slot]+(embOf(e)?" — "+escA(embOf(e)):""),
       ph:CS_SLOT_ABBR[slot]||"?", e, share,
       name:(e?itemNameHTML(e):'<span class="na">no listed item</span>'),
@@ -6274,7 +6284,7 @@ function csGearPaneHTML(ctx,d){
           :" together (n="+fmtInt(c12)+") — open the tile and pick By pair for every combination"))
         +'">with #1 '+pct.toFixed(0)+'%</i>';
     }
-    return cell({fid:p,
+    return cell({fid:p, lvm:split,
       title:lab+"s — "+CS_POOL_RANK[rank]+" across both "+lab.toLowerCase()
         +" slots"+(embOf(e)?" — "+escA(embOf(e)):"")
         +" · click to unfold: each "+lab.toLowerCase()+", or the pairs worn together",
@@ -7913,9 +7923,12 @@ function wireScreen(host,ctx,d){
         c.style.left=clamp(6, or.left+or.width/2-fr.left-6.5, fr.width-19)+"px";
       }
     }
+    // into view when it OPENS (or another tile's opens), never on a re-render
+    // of the one already open: a sort click must not move the page
     const r=fold.getBoundingClientRect();
-    if(r.bottom>innerHeight) fold.scrollIntoView({block:"nearest"});
+    if(wireScreen.foldShown!==screenFold&&r.bottom>innerHeight) fold.scrollIntoView({block:"nearest"});
   }
+  wireScreen.foldShown=fold?screenFold:null;
   whRefresh();   // wowhead tooltips attach to freshly rendered item links
   csSyncHash();  // the URL always names the place being looked at
 }

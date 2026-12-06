@@ -23,8 +23,12 @@
 //     them, set off from the last cluster;
 //   * the sort: a click on Share gives one list with no head row, in the order of the share; a click on Level
 //     brings the clusters back, a second one turns them round;
-//   * in the lean reading (where the spec has it) no level is printed and a tile's count is the item's.
-// and, once: the page raised no error or warning. Needs Playwright with Chromium; not part of the test loop.
+//   * in the lean reading (where the spec has it) no level is printed and a tile's count is the item's;
+//   * the layout: no figure on a tile's meta line is cut to an ellipsis; an open fold-out's column heads are
+//     on the screen below the top bar, and a sort click does not move the page.
+// All of it twice: at the lens the page opens with, and with everything kept, every key level and all completed
+// runs, where slots have more than ten listed items and the cap and the "more listed" row are really met.
+// And, once: the page raised no error or warning. Needs Playwright with Chromium; not part of the test loop.
 // Exit status 0 = every check passed, 3 = the site's builds.json.gz carries no item levels (the page must then
 // print none, and that is checked). CHROMIUM_ARGS replaces the browser's launch arguments.
 const { chromium } = require('playwright');
@@ -49,6 +53,7 @@ async function getGz(page, name) {
 }
 
 const readTiles = () => [...document.querySelectorAll('#cs-doll .gtile')].map(t => ({
+  cut: [...t.querySelectorAll('.gmeta > *')].filter(x => x.scrollWidth > x.clientWidth + 1 || x.getBoundingClientRect().right > t.getBoundingClientRect().right + 1 || x.getBoundingClientRect().left < t.getBoundingClientRect().left - 1).map(x => x.textContent),
   fold: t.dataset.fold, name: (t.querySelector('.gn') || {}).textContent || '', lv: (t.querySelector('.glv') || {}).textContent || null,
   share: ((t.querySelector('.gmeta b') || {}).textContent || '').trim(),
   n: (((t.querySelector('.gmeta i') || {}).textContent || '').match(/n=([\d,]+)/) || [])[1] || null,
@@ -61,7 +66,9 @@ const readFold = () => {
     head: tr.classList.contains('flv'), res: tr.classList.contains('fres'), lv: tr.classList.contains('flv') ? tr.dataset.lv : null,
     name: ((tr.querySelector('.fnm') || {}).textContent || '').trim(), cells: tr.children.length,
     level: ((tr.children[2] || {}).textContent || '').trim(), share: ((tr.children[3] || {}).textContent || '').trim(), n: ((tr.children[4] || {}).textContent || '').trim() })) : [];
-  return { th, rows, sid: t ? t.dataset.sid : null };
+  const hr = t ? t.querySelector('thead tr').getBoundingClientRect() : null, bar = document.querySelector('#lensbar');
+  return { th, rows, sid: t ? t.dataset.sid : null, headTop: hr ? hr.top : null, headBottom: hr ? hr.bottom : null,
+    barBottom: bar ? bar.getBoundingClientRect().bottom : 0, vh: innerHeight, scrollY: window.scrollY };
 };
 
 (async () => {
@@ -101,7 +108,17 @@ const readFold = () => {
   const nameOf = e => (e && e.n != null) ? e.n : 'unnamed item';
   const pct0 = (n, t) => (100 * n / t).toFixed(0) + '%', pct1 = (n, t) => (100 * n / t).toFixed(1) + '%';
   const lvKey = x => x == null ? null : x;
-  let specs = 0, tilesChecked = 0, foldRows = 0, leanSeen = 0, capTies = 0, sortsChecked = 0, emptyHeads = 0, sameItem = 0; const samples = [];
+  let specs = 0, tilesChecked = 0, foldRows = 0, leanSeen = 0, capTies = 0, sortsChecked = 0, emptyHeads = 0, sameItem = 0, moreRows = 0; const samples = [];
+  const LENSES = [['the lens the page opens with', null], ['everything kept, every key level, all completed', async () => {
+    await page.evaluate(() => { if (state.screen) exitScreen(); });
+    await page.locator('#presetA .chip', { hasText: 'Everything kept' }).first().click();
+    await page.locator('button[data-t="0"]').first().click();
+    await page.evaluate(() => { for (const [id, edge] of [['klo', 'min'], ['khi', 'max']]) { const e = document.getElementById(id); e.value = e[edge]; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); } });
+    await page.waitForTimeout(600);
+  }]];
+  for (const [lensName, widen] of LENSES) {
+  if (widen) await widen();
+  const at0 = { specs, tilesChecked, foldRows, moreRows };
   for (const role of ['DPS', 'Healer', 'Tank']) {
     if (!(await enter(role))) { console.log(role + ': no spec on the ladder'); continue; }
     const nchips = await page.locator('#cs-ladder .cschip').count();
@@ -110,7 +127,7 @@ const readFold = () => {
       if (await page.locator('#cs-gearmode button[data-gm="share"]').count()) { await page.locator('#cs-gearmode button[data-gm="share"]').click(); await page.waitForTimeout(150); }
       if (!(await page.locator('#cs-doll').count())) continue;           // a spec too thin for the doll
       const st = await page.evaluate(() => { const ctx = frameCtx(), d = screenData(ctx); return { idx: d.gearIdx, sk: ctx.cls + '|' + ctx.spec, pool: CS_POOL_SLOTS, levels: !!(BUILDSC && BUILDSC.il) }; });
-      const where = st.sk + ' (' + role + ')';
+      const where = st.sk + ' (' + role + (widen ? ', wide lens' : '') + ')';
       const V = (F.specs[st.sk] || {}).items || [];
       const total = st.idx.length || 1;
       specs++;
@@ -165,6 +182,7 @@ const readFold = () => {
       // ---- tiles
       for (const t of tiles) {
         tilesChecked++;
+        if (t.cut.length) fail(where, 'tile ' + t.fold + ' ' + t.name + ': cut on its meta line: ' + JSON.stringify(t.cut));
         if (t.fold[0] === 's') {
           const si = +t.fold.slice(1), m = slotModel(si);
           if (m.tie) { capTies++; continue; }
@@ -200,6 +218,7 @@ const readFold = () => {
         if (!lvTh) { fail(where, fid + ': the fold-out has no Level column'); await tl.click(); await page.waitForTimeout(120); continue; }
         if (!(lvTh.sorted && lvTh.desc)) fail(where, fid + ': the fold-out does not open sorted on Level, descending');
         if (fo.sid !== 'cs:foldlv') fail(where, fid + ': the table by level registers its sort as ' + fo.sid);
+        if (fo.headTop < fo.barBottom - 1 || fo.headBottom > fo.vh) fail(where, fid + ': the open fold-out\'s column heads are not on the screen below the top bar (top ' + Math.round(fo.headTop) + ', bar ' + Math.round(fo.barBottom) + ', screen ' + fo.vh + ')');
         // expected, from the file
         let exp, lvT, more = 0, moreN = 0, other = 0, tie = false;
         if (kind === 'slot') {
@@ -226,7 +245,7 @@ const readFold = () => {
             continue; }
           if (/more listed|other \/ none/.test(r.name)) {
             if (!resSeen && !r.res) fail(where, fid + ': the first residual row is not set off from the last cluster');
-            resSeen++; cur = undefined;
+            resSeen++; cur = undefined; if (/more listed/.test(r.name)) moreRows++;
             const isMore = /more listed/.test(r.name), wn = isMore ? moreN : other;
             if (r.share !== pct1(wn, total) || r.n !== 'n=' + fmt(wn) || (isMore && !r.name.startsWith(fmt(more) + ' more listed'))) fail(where, fid + ': residual ' + JSON.stringify([r.name, r.share, r.n]) + ', the file ' + (isMore ? more + ' more, ' : '') + pct1(wn, total) + ' n=' + wn);
             continue; }
@@ -247,8 +266,10 @@ const readFold = () => {
         // ---- the sort: Share gives one list, Level the clusters again, a second click turns them round
         if (exp.length > 1) {
           sortsChecked++;
+          const y0 = fo.scrollY;
           await page.locator('#cs-fold table.cs-fold th[data-c="share"]').click(); await page.waitForTimeout(150);
           fo = await page.evaluate(readFold);
+          if (fo.scrollY !== y0 || fo.headTop < fo.barBottom - 1 || fo.headBottom > fo.vh) fail(where, fid + ': a sort click moved the page or left the column heads off the screen (scroll ' + y0 + ' to ' + fo.scrollY + ', heads at ' + Math.round(fo.headTop) + ')');
           const flat = fo.rows.filter(r => !/more listed|other \/ none/.test(r.name));
           const ns = flat.map(r => +r.n.replace(/[^\d]/g, ''));
           if (fo.rows.some(r => r.head) || flat.length !== exp.length || ns.some((n, q) => q && n > ns[q - 1]) || !(fo.th.find(h => h.c === 'share') || {}).sorted)
@@ -284,10 +305,13 @@ const readFold = () => {
     }
     console.log(role + ': ' + nchips + ' specs on the ladder');
   }
+  console.log(lensName + ': ' + (specs - at0.specs) + ' specs, ' + fmt(tilesChecked - at0.tilesChecked) + ' tiles, ' + fmt(foldRows - at0.foldRows) + ' fold-out rows, ' + (moreRows - at0.moreRows) + ' fold-outs with a "more listed" row');
+  }
   for (const s of samples) console.log('  ' + s);
   for (const e of errs) fail('page', e);
   console.log(specs + ' specs, ' + fmt(tilesChecked) + ' tiles and ' + fmt(foldRows) + ' fold-out rows read against the file; the sort checked on ' + sortsChecked + ' fold-outs, the lean reading on ' + leanSeen + ' specs');
-  console.log('seen on the way: ' + emptyHeads + ' levels with a head and no listed row, ' + sameItem + ' pooled pairs of one item at two levels, ' + capTies + ' checks left out for a tie at the ten-item cap');
+  console.log('seen on the way: ' + emptyHeads + ' levels with a head and no listed row, ' + sameItem + ' pooled pairs of one item at two levels, ' + moreRows + ' fold-outs past the ten-item cap, ' + capTies + ' checks left out for a tie at the cap');
+  if (il && !moreRows) fail('coverage', 'no fold-out with more than ten listed items was met at either lens: the cap and the "more listed" row were not held against the file');
   console.log(failures ? failures + ' FAILED' : 'every check passed');
   await browser.close();
   process.exit(failures ? 1 : (il ? 0 : 3));
