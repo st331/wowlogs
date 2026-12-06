@@ -283,6 +283,10 @@ two at a patch it is ahead of the regions still waiting):
 * The Character screen's **Folio** tab: which Omnium Folio rune the players
   around the chosen percentile run on each node, with shares and counts (see
   The Omnium Folio).
+* The Character screen's **Gear** tab counts an item **per item level**: the
+  344 version of a weapon, trinket or armour piece is one entry and its 341
+  version another, and a slot's fold-out lists them clustered by level (see
+  Gear by item level).
 
 ## Data dictionary (`data/mythic_runs.csv.gz`)
 
@@ -390,29 +394,43 @@ Summary (2.8 together, 9.0 with the six-table bundle; `scripts/diag_folio_batch.
 * **Forward only.** A run fetched before 2026-12-05 14:46 UTC has no record and never will:
   no run is asked twice. The same goes for a run fetched while the Folio was paused, held
   back or tripped (below).
-* **What a log cannot show.** Overload and Residual Energy, the two amplifiers that only
-  enlarge another rune's numbers. The page's Amplifier row is Echoes against "Overload,
-  Residual Energy or none", and that residual holds the row when it leads (the rune table's
-  `rest_leads`): it is a choice of its own, and Echoes was on one player of forty in the first
-  keys measured. Lingering and Empowerment are no choice and have no row. And a rune that
-  never fired in a key: "none seen" is not "not taken", so a defensive rune's share is a floor.
-* **The sidecar.** `build_site_data.folio_sidecar` writes `folio.json.gz`, row-aligned with
-  the payload like the stats and builds sidecars: a flags byte, one byte per node (an index
-  into the node's runes, 0 = none of them seen) and the Folio's damage in basis points of the
-  player's own damage. A row is known only when its events came back whole (a page cut at
-  10,000 rows is not) and its record was made by a form of the request that asked for every
-  rune of the table (a rune added later carries `since`). The header carries the payload's
-  own `built` stamp: the page fetches the document lazily, and refuses one of another build
-  even when the row count agrees. A failure in it costs the sidecar, never the build.
-* **The page.** A fourth tab on the Character screen, "Folio", when the sidecar is there. One
-  row per node: the most-run rune, its share of the Folio-known parses in the lens window and
-  its n, the others behind the expander, the residual last. A node none of whose runes anyone
-  in the window shows is headed by its residual, never by a rune at n=0. No floor: a share
-  prints at any n. The section head carries the median of the Folio's share of the players'
-  own damage, over Folio-known rows only, and not for a healer (against a healer's own small
-  damage it reads several times a damage dealer's, and the Folio's heals are not in it).
-  While the sidecar is still on its way a restored Folio tab draws Gear and keeps the place;
-  the request gives up after 30 seconds.
+* **The one exception: the backfill of 2026-12-06** (the owner, that day: "do the backfill.").
+  The runs of the reset the Folio went live in, fetched before it, are asked ONCE more, for
+  the Folio alone (`scripts/folio_backfill.py`, called at the end of the hourly Fetch step and
+  only while a committed `data/folio_backfill.json` is in force). In scope is a run journaled
+  OK that started at or after its region's reset instant (the file's `since`, one instant per
+  region; the region is read from the export as the builder reads it, a run the export does
+  not hold is judged by its listing or held to the latest instant), whose gear records carry
+  no Folio events and which is not marked in `data/processed/folio_backfill_done.txt`. Each
+  is asked for the Summary and the Folio (about 2.8 points, no bundle) and gets, per player,
+  ONE more gear journal line that carries the identity and the Folio and neither gear nor
+  talents, so nothing that counts gear records counts a player twice; the builder and the
+  gear export put that Folio onto the player's geared record.
+  **Every run that is sent is marked, whatever comes back:** `OK` when the Folio's events came
+  back for it, `FAILED` when its report is gone or private, `TRY` for everything else (the
+  request was lost or refused, the run's answer did not come or could not be parsed, the
+  events did not come, the stage was stopping). `OK` and `FAILED` are final; a run with a
+  `TRY` is asked ONE more time, after every run not asked yet and alone in its request, and
+  after a second `TRY` it is given up. So the backfill sends a run twice at most, and the
+  second time only when the first request did not work for it.
+  It runs after the hour's own runs, on what the hour left under the ceiling less the file's
+  `reserve` (1,500 at least), for at most the file's `minutes`, and stops by itself: the first
+  batch goes out alone and must bring the events, two batches in a row without them end the
+  hour's pass, and it does not start when the gear journal holds no line of at least half the
+  runs it would ask (a journal lost to a fresh start: the marks are gone with it). Its
+  requests are its own (`folio_backfill.ask`, not the summary stage's worker): each is sent
+  once, always with the Folio, never again plain. While it runs, its own clock (the minutes
+  plus 20 s) is the governor's deadline, so a server that fails, answers 429 or is at the
+  ceiling ends the stage there and not at the run's 45-minute clock; what no worker has
+  started is taken back at any stop, and a request the governor turned away is not marked. A
+  failure inside it is a workflow warning, `fetch.folio_backfill.stop=error`, and costs the
+  hourly run nothing. Health lines: `fetch.folio_backfill.*`
+  (`candidates`, `selected`, `sent`, `runs` and `players` that got their Folio, `tries`,
+  `given_up`, `failed`, `lost_batches`, `left` still to ask, `stop` the reason the hour's
+  pass ended, `points`, `wall_s`). Deleting the file, its `until` passing or
+  `FOLIO_BACKFILL=off` ends it; the marks stay. Do NOT dispatch `fresh_start` while the file
+  is there, and do NOT name such a file `data/backfill.json`: that is the bundle backfill's
+  switch (Cadence and quota) and changes how every run is fetched.
 * **What keeps it from costing the sweep anything** (all in `fetch_data.fetch_summaries`):
   a batch is marked for the Folio only when every run still unanswered fits under the hour's
   ceiling with it, each priced at what the governor reserves for a bundled run with the Folio
@@ -440,6 +458,37 @@ Summary (2.8 together, 9.0 with the six-table bundle; `scripts/diag_folio_batch.
   (a player showing two runes of one node), `unmapped_ids` (an id the rune table does not
   name), one line of counts per node, `nodes_unseen` (a node none of whose runes any known
   row shows), `size_gz`.
+
+## Gear by item level
+
+The owner, 2026-12-06: "for the items like weapons, break out 334 vs 341 vs 344 versions into
+separate weapons/trinkets/armor etc. cluster 344s with other 344s, 341s with 341s, etc."
+
+* **The file.** `builds.json.gz` carries, beside each row's item per slot (`cols.it`, an index
+  into the spec's vocabulary of that slot), the item's level (`cols.il`, one byte per row per
+  slot, an index into the document's list `lv`; 0 = no level logged). The vocabulary stays
+  keyed by item and embellishment: a slot has a few hundred items and over a thousand
+  (item, level) pairs (`scripts/diag_gear_ilvl.py`), which a vocabulary column cannot hold.
+  Health lines `builds.item_levels`, `_known`, `_items`, `_unnamed`.
+* **The page, Share reading.** An entry is an item AT a level. A slot's tile is the most-worn
+  one among the items the slot's fold-out lists (the count, then the higher level, then the
+  vocabulary's order) with its level beside the name. A slot's fold-out lists the same ten
+  most-worn items as before, each as the levels it is worn at. It has a **Level** column and
+  opens sorted on it: the rows are then clustered under one head row per level worn in the
+  slot, the higher level first, and the head row carries the share of gear-known players
+  wearing any piece of the slot at that level and its n (a level only unlisted pieces are
+  worn at has its head and no row under it). A click on Item, Share or n sorts the rows as one
+  list, each row with its level; a click on Level brings the clusters back. Which items are
+  listed, the floor of three wearers, "N more listed" and "other / none" are decided on the
+  item, so a level never pushes an item off the list. The two pooled tiles of the trinkets
+  and of the rings are the two most-worn (item, level) entries over both sockets among the
+  listed items; the second may be the first's item at another level, and "with #1" (the
+  players wearing both, each at the level shown) is then left out.
+* **What stays on the item.** The Upgrade lean reading (it is by slot) and the By-pair
+  reading of the pooled sockets count items and print no level. A slot's median level is
+  still not printed (the owner, 2026-08-30: "I don't care about the ilevels for the slots").
+* **A file without the level columns** (an older build), or with level columns the decoder
+  cannot trust (a level listed twice, a row pointing past the list), draws the tab as it was.
 
 ## Cadence and quota
 
@@ -553,6 +602,13 @@ sidecar row for row, and the page's decoder, window slice, row model and scope l
 `site/index.html` and executed under node), `test_folio_build.py` (the real `build()` twice
 in a temporary copy on the export: the sidecar beside the payload it belongs to, row-aligned,
 taken by the page's decoder; and a sidecar that raises costing itself, never the build),
+`test_folio_backfill.py` (the Folio's one backfill: the switch, the scope by region and reset,
+a mark for every run that is sent and two requests at most, the stops, the Folio-only journal
+line, and that the trait union, the builder and the gear export read the journal after it as
+before, with the Folio), `test_gear_levels.py`
+(the Gear tab's count per item level: the decoder's level columns, the variant counts, the
+tile's pick, the level clusters and the pooled sockets, cut out of `site/index.html` and
+executed under node),
 `test_build_baselines.py` (cells, tiers, shards, the round trip), `test_backfill.py` (the
 backfill switch and mode), `test_cadence.py` (the cadence file, the cap every client
 resolves, the Chain step's decision, the cron and the watchdog threshold pinned to the file),
@@ -600,4 +656,13 @@ and n, which rune heads a node's row, the expander, the sort of each column, the
 on the icon alone, the icons. Exit status 3 when the site has no sidecar (the page must then
 show no Folio tab). Run it after any change to the Folio pane, `folio_sidecar` or the rune
 table.
+
+`node scripts/check_gear_page.js <site URL>` opens the Gear tab of every spec on the ladder
+under each role at 1920x1080 and holds what it prints against `builds.json.gz`, which it
+fetches and decodes itself: every slot tile's item, level, share and n; the two pooled tiles
+of the trinkets and of the rings and their "with #1"; in the fold-outs of the main hand, the
+chest, the trinkets and the rings, each level's head row and the variants listed under it; and
+that the lean reading prints no level and counts items. Exit status 3 when the file carries no
+item levels (the page must then print none). Run it after any change to the Gear pane or to
+`builds_sidecar`'s item columns.
 

@@ -681,6 +681,15 @@ a.whico{display:inline-flex; color:inherit; text-decoration:none;
 .gtile .gbar{position:absolute; left:1px; bottom:1px; height:3px; max-width:calc(100% - 2px);
   background:rgba(234,227,208,.20); border-radius:0 0 0 3px; pointer-events:none}
 .dcol.r .gtile .gbar{left:auto; right:1px; border-radius:0 0 3px 0}
+.glv{font-size:.7rem; font-weight:600; color:var(--ink2); font-variant-numeric:tabular-nums;
+  border:1px solid var(--line2); border-radius:3px; padding:0 .3rem; line-height:1.35}
+.cs-fold tr.flv{background-image:none}
+.cs-fold tr.flv td{padding-top:.5rem; border-top:1px solid var(--line2); color:var(--ink2);
+  font-size:.76rem}
+.cs-fold tr.flv td.flvl{font-weight:650; color:var(--ink); letter-spacing:.04em}
+.cs-fold td.flvl{font-variant-numeric:tabular-nums; color:var(--ink2)}
+.cs-fold tr.fres td{padding-top:.5rem; border-top:1px solid var(--line2)}
+.cs-fold tr.flv td.fsh b{font-weight:600; color:var(--ink2)}
 .gtag{font-size:.66rem; font-weight:600; text-transform:uppercase; letter-spacing:.1em;
   border:1px solid var(--line2); border-radius:var(--r1); padding:0 .3rem; color:var(--ink3)}
 .gemb{color:var(--ink3)}
@@ -4786,7 +4795,27 @@ function decodeBuildsSidecar(j){
       for(const s of c.en){const a=col(s); if(!a) return null; en.push(a);}
     }
     const bld=col(c.bld); if(!bld) return null;
-    return {map, fl, it, en, bld, slots:j.slots, eslots:j.eslots,
+    // cols.il + lv (2026-12-06): the item level of the item in each slot of each
+    // row, parallel to cols.it, as a 1-based index into lv. An EXTRA: absent,
+    // short or malformed, the page reads items without their levels, as it
+    // always did. It never costs the document.
+    let il=null, lv=null;
+    try{
+      // lv as the builder writes it: whole, positive, strictly increasing (so
+      // no level is listed twice); and no row may point past it
+      if(Array.isArray(c.il)&&c.il.length===j.slots.length&&Array.isArray(j.lv)
+         &&j.lv.length>0&&j.lv.length<256
+         &&j.lv.every((x,q)=>Number.isInteger(x)&&x>0&&(q===0||x>j.lv[q-1]))){
+        il=[];
+        const top=j.lv.length;
+        for(const x of c.il){ const a=(typeof x==="string")?col(x):null;
+          let ok=!!a;
+          if(ok) for(let q=0;q<M;q++) if(a[q]>top){ ok=false; break }
+          if(!ok){ il=null; break } il.push(a) }
+        if(il) lv=j.lv;
+      }
+    }catch(e){ il=null; lv=null }
+    return {map, fl, it, en, bld, il, lv, slots:j.slots, eslots:j.eslots,
       specs:(j.specs&&typeof j.specs==="object")?j.specs:{},
       caps:(j.caps&&typeof j.caps==="object")?j.caps:null,        // what the rung withheld
       window:(j.window&&typeof j.window==="object")?j.window:null}; // coverage window + cuts
@@ -4961,6 +4990,54 @@ const bldItV=(si,i)=>{const r=BUILDSC.map[i]; return r<0?0:BUILDSC.it[si][r]};
 const bldEnV=(j,i)=>{const r=BUILDSC.map[i]; if(r<0) return 0;
   const b=BUILDSC.en[j>>1][r]; return j%2?b>>4:b&15};
 const bldV=i=>{const r=BUILDSC.map[i]; return r<0?0:BUILDSC.bld[r]};
+// the level index of the item in slot si of row i (0 = no item, or no level
+// given), and the level an index names
+const bldIlV=(si,i)=>{const r=BUILDSC.map[i]; return (r<0||!BUILDSC.il)?0:BUILDSC.il[si][r]};
+const bldLvOf=l=>(l>0&&BUILDSC.lv&&BUILDSC.lv[l-1])||null;
+/* ---- (ITEM, LEVEL) VARIANTS. Owner, 2026-12-06: "for the items like weapons,
+   break out 334 vs 341 vs 344 versions into separate weapons/trinkets/armor
+   etc. cluster 344s with other 344s, 341s with 341s, etc." A variant is a
+   listed item at one item level; its key is v*256+l (v the item's vocabulary
+   value, l the level's index). Value 0 keeps its one key, 0. The three
+   functions below are pure (test_gear_levels.py runs them under node). ---- */
+function csVarCounts(idx,itV,ilV){
+  const m=new Map();
+  for(const i of idx){ const v=itV(i), k=v>0?v*256+ilV(i):0; m.set(k,(m.get(k)||0)+1) }
+  return m;
+}
+// the items a slot's fold-out lists, most worn first: those the vocabulary
+// names with CS_ENTRY_MIN wearers or more. The fold-out shows the first ten.
+function csSlotEntries(cnt,V){
+  const out=[];
+  for(const [v,c] of cnt){ if(v===0||c<CS_ENTRY_MIN||!V[v-1]) continue; out.push({v,c}) }
+  return out.sort((a,b)=>b.c-a.c);
+}
+// the most-worn variant of a slot among listed items; with `only` (a set of
+// item values), among those items' variants. A TOTAL order, so the tile never
+// flickers on a tie: the count, then the higher level, then the lower key.
+function csVarWinner(cnt,V,lvOf,only){
+  let wk=0, wn=-1, wl=-1;
+  for(const [k,c] of cnt){
+    if(k<=0||!V[(k>>8)-1]) continue;
+    if(only&&!only.has(k>>8)) continue;
+    const l=lvOf(k&255)||0;
+    if(c>wn||(c===wn&&(l>wl||(l===wl&&k<wk)))){ wk=k; wn=c; wl=l }
+  }
+  return {k:wk, v:wk>>8, n:Math.max(0,wn), lv:wk?lvOf(wk&255):null};
+}
+// rows of a fold-out clustered by level: the higher level first (dir<0, the
+// default) or the lower (dir>0), rows whose level was not given last either
+// way; inside a cluster the order the rows came in. `levels` (an iterable)
+// adds a cluster for every level it names, with no rows when none is listed
+// there: a level worn only by pieces that are not listed still has its head.
+function csLevelGroups(rows,levels,dir){
+  const g=new Map();
+  if(levels) for(const l of levels) g.set(l==null?null:l,[]);
+  for(const r of rows){ const l=r.lv==null?null:r.lv; if(!g.has(l)) g.set(l,[]); g.get(l).push(r) }
+  const d=dir>0?1:-1;
+  return [...g.entries()].sort((a,b)=>((a[0]==null)-(b[0]==null))||(d*(a[0]-b[0])))
+    .map(([lv,rows])=>({lv,rows}));
+}
 
 // name rendering (owner, 2026-08-30): names are PLAIN TEXT — the wowhead
 // tooltip and the wowhead link live on the item's ICON only ("show the
@@ -5513,22 +5590,40 @@ function csFieldIup(e,sis,selfKey){
    display helper that hides unresolved "#<bonusid>", and keying on it would
    club distinct crafted variants that the per-slot fold-out shows separately.
    Entries with no id never merge; they fall to "other / none". */
-function csPoolModel(d,idA,idB){
+function csPoolModel(d,idA,idB,byLevel){
   const slots=BUILDSC.slots, sa=slots.indexOf(idA), sb=slots.indexOf(idB);
   const Va=(sa<0?null:(d.vocab.items||[])[sa])||[];
   const Vb=(sb<0?null:(d.vocab.items||[])[sb])||[];
-  const kf=e=>(e&&e.id!=null)?e.id+"|"+(e.emb==null?"":e.emb):null;
+  // byLevel (2026-12-06): the same pooling over (item, level) variants. The
+  // key gains the level's index; ik is the item's own key, lvT the rows wearing
+  // at least one piece at a level (listed or not), icnt the rows per item.
+  const ikf=e=>(e&&e.id!=null)?e.id+"|"+(e.emb==null?"":e.emb):null;
+  const kf=(e,l)=>{ const k=ikf(e); return k===null?null:(byLevel?k+"|"+l:k) };
   const cnt=new Map(), rep=new Map(), rowKeys=[], rowRaw=[];
+  const icnt=new Map(), lvT=new Map(), lvOfKey=new Map(), ikOfKey=new Map();
   const slot=k=>rep.get(k)||(rep.set(k,{eA:null,eB:null,cA:0,cB:0}),rep.get(k));
   for(const i of d.gearIdx){
     const va=sa<0?0:bldItV(sa,i), vb=sb<0?0:bldItV(sb,i);
     const ea=va>0?(Va[va-1]||null):null, eb=vb>0?(Vb[vb-1]||null):null;
-    const ka=kf(ea), kb=kf(eb);
+    const la=(byLevel&&sa>=0)?bldIlV(sa,i):0, lb=(byLevel&&sb>=0)?bldIlV(sb,i):0;
+    const ka=kf(ea,la), kb=kf(eb,lb);
     // set semantics: the SAME item in both sockets is one wearer, not two
     const ks=ka?(kb&&kb!==ka?[ka,kb]:[ka]):(kb?[kb]:[]);
     for(const k of ks) cnt.set(k,(cnt.get(k)||0)+1);
     if(ka){ const o=slot(ka); if(!o.eA) o.eA=ea; o.cA++ }
     if(kb){ const o=slot(kb); if(!o.eB) o.eB=eb; o.cB++ }
+    if(byLevel){
+      const ia=ikf(ea), ib=ikf(eb);
+      for(const k of (ia?(ib&&ib!==ia?[ia,ib]:[ia]):(ib?[ib]:[]))) icnt.set(k,(icnt.get(k)||0)+1);
+      if(ka){ lvOfKey.set(ka,bldLvOf(la)); ikOfKey.set(ka,ia) }
+      if(kb){ lvOfKey.set(kb,bldLvOf(lb)); ikOfKey.set(kb,ib) }
+      // a level's rows: any piece at that level in either socket; a listed piece
+      // whose level was not given counts under null
+      const A=va>0||la>0, B=vb>0||lb>0;
+      const xa=A?bldLvOf(la):undefined, xb=B?bldLvOf(lb):undefined;
+      if(xa!==undefined) lvT.set(xa,(lvT.get(xa)||0)+1);
+      if(xb!==undefined&&xb!==xa) lvT.set(xb,(lvT.get(xb)||0)+1);
+    }
     rowKeys.push(ks); rowRaw.push(ka===null||kb===null);
   }
   // representative vocab entry (name/icon/ilvl/cr/emb): the column that
@@ -5540,15 +5635,20 @@ function csPoolModel(d,idA,idB){
   const ent=[], all=[];
   for(const [k,c] of cnt){
     const x={k,c,e:entOf(k)};
+    if(byLevel){ x.lv=lvOfKey.get(k); x.ik=ikOfKey.get(k) }
     all.push(x);                                   // every key, for the By-pair reading (floor 1)
-    if(c<CS_ENTRY_MIN) continue;                   // same floor as the per-slot fold
+    // same floor as the per-slot fold; by level it is the ITEM's wearers that
+    // must clear it, so an item listed before the split is listed after it
+    if((byLevel?(icnt.get(x.ik)||0):c)<CS_ENTRY_MIN) continue;
     ent.push(x);
   }
   // a TOTAL order, so the #1 / #2 tiles never flicker between renders on a tie
   const by=(a,b)=>b.c-a.c
+    ||((b.lv||0)-(a.lv||0))
     ||(((b.e&&b.e.ilvl)||0)-((a.e&&a.e.ilvl)||0))
     ||(a.k<b.k?-1:a.k>b.k?1:0);
   ent.sort(by); all.sort(by);
+  if(byLevel) return {ent, all, rowKeys, rowRaw, lvT, n:d.gearIdx.length, ok:sa>=0&&sb>=0};
   return {ent, all, rowKeys, rowRaw, n:d.gearIdx.length, ok:sa>=0&&sb>=0};
 }
 // one fold-out row, shared byte-for-byte by the per-slot and pooled panels:
@@ -5559,18 +5659,20 @@ function csPoolModel(d,idA,idB){
 // above), never of the Share cell — a cell-scoped bar divides the same
 // percentages by a 92px denominator and collapses the bottom half of every
 // distribution into indistinguishable hairlines.
-// No item level: an ilvl printed beside a slot restates the loot table
-// sixteen times and answers no question the owner has (pref #13). It returns
-// only as the BASELINE a percentage is measured against, inside the surface
-// that states the percentage — the LEAN % title below.
-function csFoldTR(e,nameHTML,s,c,ph,extra,sub){
+// No item level AS A SLOT STATISTIC: an ilvl printed beside a slot restates
+// the loot table sixteen times and answers no question the owner has (pref
+// #13). It returns as the BASELINE a percentage is measured against, inside
+// the surface that states the percentage — the LEAN % title below — and,
+// since 2026-12-06, as the IDENTITY of an entry: the same item at 341 and at
+// 344 are two rows, clustered under their level (csFoldTable's lvG).
+function csFoldTR(e,nameHTML,s,c,ph,extra,sub,lvCell,cls){
   const w=Math.min(100,Math.max(0,s)).toFixed(1);
-  return '<tr style="--fw:'+w+'%"><td class="fi">'+csIcoHTML(e,ph,true)+'</td>'
+  return '<tr'+(cls?' class="'+cls+'"':'')+' style="--fw:'+w+'%"><td class="fi">'+csIcoHTML(e,ph,true)+'</td>'
     +'<td class="txt fn"><div class="fnm">'+nameHTML+'</div>'
     +(((e&&(e.cr||embOf(e)))||sub)?'<div class="fsub">'
       +((e&&e.cr)?'<span class="gtag">crafted</span>':'')
       +(embOf(e)?' <span class="gemb">'+esc(embOf(e))+'</span>':'')+(sub||'')+'</div>':'')
-    +'</td>'
+    +'</td>'+(lvCell||'')
     +'<td class="fsh"><b>'+s.toFixed(1)+'%</b></td>'
     +'<td>n='+fmtInt(c)+'</td>'+(extra||"")+'</tr>';
 }
@@ -5585,8 +5687,11 @@ function csFoldTR(e,nameHTML,s,c,ph,extra,sub){
    tooltip, one moves with the filters and one cannot. Naming this one
    "Season lean %" is the whole fix: Share and n beside it are live, so a
    column that never moves has to be readable as such without a hover. */
-function csFoldCols(){
-  const c=[[null,"","fi"],["item","Item","txt"],["share","Share"],["n","n"]];
+function csFoldCols(byLevel){
+  // by level (2026-12-06) the table has a Level column and opens sorted on it:
+  // that order IS the clustering. Any other column sorts the rows as one list.
+  const c=byLevel?[[null,"","fi"],["item","Item","txt"],["level","Level"],["share","Share"],["n","n"]]
+    :[[null,"","fi"],["item","Item","txt"],["share","Share"],["n","n"]];
   if(gearMode==="lean")
     c.push(["lean","Fixed lean %","",
         "fixed across the resets this build covers: "+CS_LEAN_TITLE],
@@ -5602,14 +5707,18 @@ const csFoldVal=(r,k)=>r.pin?null
   :k==="item"?((r.e&&r.e.n!=null)?r.e.n:null)
   :k==="share"?r.s
   :k==="n"?r.c
+  :k==="level"?(r.lv==null?null:r.lv)
   :k==="lean"?((r.e&&r.e.iup!=null)?r.e.iup:null)
   :k==="field"?r.field
   :null;
-function csFoldTable(list,pinned,baseTxt){
-  const cols=csFoldCols();
+function csFoldTable(list,pinned,baseTxt,lvG){
+  const cols=csFoldCols(!!lvG);
   // ONE registry id shared by the per-slot and the pooled panel — only one is
-  // ever open, so the chosen column survives walking the doll with the arrows
-  const st=sortState("cs:fold","share",cols);
+  // ever open, so the chosen column survives walking the doll with the arrows.
+  // The table by level keeps its own: its default is another column, and a
+  // sort chosen in the lean reading must not undo the clustering here.
+  const sid=lvG?"cs:foldlv":"cs:fold";
+  const st=sortState(sid,lvG?"level":"share",cols);
   const lean=gearMode==="lean";
   const extra=r=>{
     if(!lean) return "";
@@ -5626,13 +5735,36 @@ function csFoldTable(list,pinned,baseTxt){
       +'>'+(r.field==null?"–":Math.round(r.field)+"%")+'</td>';
     return x;
   };
+  const lvTD=r=>lvG?'<td class="flvl'+(r.lv==null?' na':'')+'">'+(r.lv==null?"–":r.lv)+'</td>':"";
   let rows="";
+  if(lvG&&st.col==="level"){
+    // CLUSTERED BY LEVEL (2026-12-06): one head row per level worn in the slot,
+    // the higher level first (the lower, sorted ascending), carrying the share
+    // of the gear-known who wear ANY piece at that level here (lvG.tot, listed
+    // or not: a level only unlisted pieces are worn at has its head and no row
+    // under it); under it that level's listed rows, the most worn first.
+    const byShare=[...list].sort((a,b)=>b.c-a.c
+      ||String((a.e&&a.e.n)||"").localeCompare(String((b.e&&b.e.n)||"")));
+    for(const g of csLevelGroups(byShare,lvG.tot.keys(),st.dir)){
+      const t=lvG.tot.get(g.lv)||0;
+      rows+='<tr class="flv" data-lv="'+(g.lv==null?"":g.lv)+'"><td></td><td></td><td class="flvl">'
+        +(g.lv==null?"–":g.lv)+'</td><td class="fsh"><b>'+(100*t/(lvG.n||1)).toFixed(1)
+        +'%</b></td><td>n='+fmtInt(t)+'</td></tr>';
+      for(const r of g.rows) rows+=csFoldTR(r.e,r.nm,r.s,r.c,r.ph,extra(r),r.sub,lvTD(r));
+    }
+  }else
   for(const r of sortRows(list,st,csFoldVal))
-    rows+=csFoldTR(r.e,r.nm,r.s,r.c,r.ph,extra(r),r.sub);
-  for(const r of pinned)
+    rows+=csFoldTR(r.e,r.nm,r.s,r.c,r.ph,extra(r),r.sub,lvTD(r));
+  // the residual rows speak for the whole table, not for the last cluster:
+  // the first of them carries the rule a cluster's head carries
+  let first=!!lvG;
+  for(const r of pinned){
     rows+=csFoldTR(null,r.nm,r.s,r.c,r.ph,
-      lean?'<td class="na">–</td><td class="na">–</td>':"");
-  return '<div class="fold-w"><table class="cs-fold" data-sid="cs:fold">'
+      lean?'<td class="na">–</td><td class="na">–</td>':"",null,
+      lvG?'<td class="flvl na">–</td>':"",first?"fres":"");
+    first=false;
+  }
+  return '<div class="fold-w"><table class="cs-fold'+(lvG?" bylv":"")+'" data-sid="'+sid+'">'
     +sortHead(cols,st)+'<tbody>'+rows+'</tbody></table></div>';
 }
 // the FIELD annotation is computed only when the mode is on — it is a walk of
@@ -5641,10 +5773,11 @@ const csFoldField=(e,sis,sk)=>gearMode==="lean"
   ?csFieldIup(e,sis,sk):{field:null,fieldN:0};
 // fold-out dispatcher on the cell's fold id: "s<si>" = one physical column,
 // "ring"/"trk" = the pooled distribution behind a pair of tiles
-function csFoldHTML(d,fid,M,P){
-  if(fid.charAt(0)==="s") return csSlotFoldHTML(d,+fid.slice(1));
+function csFoldHTML(d,fid,M,P,split,MV){
+  if(fid.charAt(0)==="s") return csSlotFoldHTML(d,+fid.slice(1),split);
   const pr=CS_POOL_SLOTS[fid];
-  return csPoolFoldHTML(d,fid,M||csPoolModel(d,pr[0],pr[1]),P);
+  return csPoolFoldHTML(d,fid,M||csPoolModel(d,pr[0],pr[1]),P,
+    split?(MV||csPoolModel(d,pr[0],pr[1],true)):null);
 }
 /* the item level a slot's lean is measured against, straight from the sidecar
    (specs[sk].ibase, parallel to BUILDS_SLOTS). A pooled pair prints both when
@@ -5773,7 +5906,7 @@ function csPairBodyHTML(p,M,P){
   return '<div class="fold-w"><table class="cs-fold pair" data-sid="cs:pair">'
     +sortHead(cols,st)+'<tbody>'+rows+'</tbody></table></div>';
 }
-function csPoolFoldHTML(d,p,M,P){
+function csPoolFoldHTML(d,p,M,P,MV){
   const total=M.n||1, lab=CS_POOL_LABEL[p], lc=lab.toLowerCase();
   // the shared head: the panel's header text and its By trinket | By pair
   // control on one line. The control is emitted ONLY here — a per-slot fold
@@ -5816,8 +5949,14 @@ function csPoolFoldHTML(d,p,M,P){
   }
   const slots=BUILDSC.slots, pr=CS_POOL_SLOTS[p];
   const sis=[slots.indexOf(pr[0]),slots.indexOf(pr[1])];
-  const list=shown.map(x=>Object.assign({e:x.e, nm:itemNameHTML(x.e),
-    s:100*x.c/total, c:x.c, ph:csFoldPh(x.e)}, csFoldField(x.e,sis,d.sk)));
+  // by level (MV): the SAME ten items, each as its variants. Which items are
+  // listed, the "more listed" row and "other / none" are decided on items, as
+  // above, so nothing that was listed before the split is lost to it.
+  const list=MV
+    ? MV.all.filter(x=>L.has(x.ik)).map(x=>({e:x.e, lv:x.lv, nm:itemNameHTML(x.e),
+        s:100*x.c/total, c:x.c, ph:csFoldPh(x.e)}))
+    : shown.map(x=>Object.assign({e:x.e, nm:itemNameHTML(x.e),
+        s:100*x.c/total, c:x.c, ph:csFoldPh(x.e)}, csFoldField(x.e,sis,d.sk)));
   const pinned=[];
   if(tailRows>0) pinned.push({pin:true, ph:"+",
     nm:'<span class="na">'+fmtInt(tailSeen.size)+' more listed '+lc
@@ -5826,22 +5965,19 @@ function csPoolFoldHTML(d,p,M,P){
   if(other>0) pinned.push({pin:true, nm:'<span class="na">other / none</span>',
     s:100*other/total, c:other, ph:"–"});
   return head
-    +csFoldTable(list,pinned,csIbaseTxt(d,sis))+'</div>';
+    +csFoldTable(list,pinned,csIbaseTxt(d,sis),MV?{tot:MV.lvT,n:total}:null)+'</div>';
 }
-function csSlotFoldHTML(d,si){
+function csSlotFoldHTML(d,si,split){
   const slot=BUILDSC.slots[si];
   const cnt=new Map();
   for(const i of d.gearIdx){ const v=bldItV(si,i); cnt.set(v,(cnt.get(v)||0)+1); }
   const total=d.gearIdx.length||1;
   const V=(d.vocab.items||[])[si]||[];
-  let other=cnt.get(0)||0;
-  const entries=[];
-  for(const [v,c] of cnt){
-    if(v===0) continue;
-    if(c<CS_ENTRY_MIN||!V[v-1]){ other+=c; continue }   // SPECMETA_ENTRY_MIN echo
-    entries.push({v,c});
-  }
-  entries.sort((a,b)=>b.c-a.c);
+  // SPECMETA_ENTRY_MIN echo: what the vocabulary does not name, or names with
+  // too few wearers, is "other"
+  const entries=csSlotEntries(cnt,V);
+  let other=d.gearIdx.length;
+  for(const x of entries) other-=x.c;
   // ranks 11+ are REAL, NAMED items. Folding them into "other / none" (as this
   // panel used to) overstated the genuinely-unlisted share by up to 16 points
   // on the 20-entry weapon/trinket columns — they get their own summary row.
@@ -5849,7 +5985,29 @@ function csSlotFoldHTML(d,si){
   // it is what makes the summary row's own count mean anything.
   const tail=entries.slice(10);
   let tailN=0; for(const e of tail) tailN+=e.c;
-  const list=entries.slice(0,10).map(({v,c})=>{
+  let list, lvG=null;
+  if(split){
+    // by level: the SAME ten items, each as its variants; the floor, the cap,
+    // "more listed" and "other / none" stay decided on items
+    const top=new Set(entries.slice(0,10).map(x=>x.v));
+    const tot=new Map();
+    list=[];
+    for(const [k,c] of csVarCounts(d.gearIdx,i=>bldItV(si,i),i=>bldIlV(si,i))){
+      if(k<=0||!top.has(k>>8)) continue;
+      const e=V[(k>>8)-1];
+      list.push({e, lv:bldLvOf(k&255), nm:itemNameHTML(e), s:100*c/total, c, ph:csFoldPh(e)});
+    }
+    list.sort((a,b)=>b.c-a.c||((b.lv||0)-(a.lv||0)));
+    // a level's rows: every piece at that level in this slot, listed or not;
+    // a listed piece whose level was not given counts under null
+    for(const i of d.gearIdx){
+      const l=bldIlV(si,i);
+      if(l<=0&&bldItV(si,i)<=0) continue;
+      const x=bldLvOf(l);
+      tot.set(x,(tot.get(x)||0)+1);
+    }
+    lvG={tot, n:total};
+  }else list=entries.slice(0,10).map(({v,c})=>{
     const e=V[v-1];
     return Object.assign({e, nm:itemNameHTML(e), s:100*c/total, c,
       ph:csFoldPh(e)}, csFoldField(e,[si],d.sk));
@@ -5862,7 +6020,7 @@ function csSlotFoldHTML(d,si){
     nm:'<span class="na">other / none</span>'});
   return '<div id="cs-fold"><span class="caret"></span>'
     +'<div class="fh">'+CS_SLOT_LABEL[slot]+'</div>'
-    +csFoldTable(list,pinned,csIbaseTxt(d,[si]))+'</div>';
+    +csFoldTable(list,pinned,csIbaseTxt(d,[si]),lvG)+'</div>';
 }
 /* ---- upgrade lean, the ranking's row model (2.6). ONE ROW PER DISTINCT FOLD
    ID, in doll order — not one per socket. CS_DOLL yields 16 tiles but only 14
@@ -6041,37 +6199,79 @@ function csGearPaneHTML(ctx,d){
       +'</div><i class="gbar" style="width:'
       +Math.min(100,o.share).toFixed(1)+'%"></i></div>';
   };
+  /* SHARE reads (item, level) variants when the sidecar ships levels (owner,
+     2026-12-06): a tile is the slot's most-worn item AT ONE LEVEL and says
+     which. The lean reading stays on items: its rates are per item, and its
+     own subject is how far a slot is carried above its usual level. */
+  const split=!lean&&!!BUILDSC.il;
+  const VPOOLS={};
+  const vpoolOf=p=>VPOOLS[p]||(VPOOLS[p]=csPoolModel(d,CS_POOL_SLOTS[p][0],
+    CS_POOL_SLOTS[p][1],true));
+  const lvTag=lv=>lv==null?'':'<span class="glv">'+lv+'</span>';
   const tile=si=>{
     const slot=slots[si];
     const p=per[si];
-    const e=p.winner>0?((d.vocab.items[si]||[])[p.winner-1]||null):null;
-    const share=100*p.winN/total;
+    const Vs=d.vocab.items[si]||[];
+    // by level the tile is elected among the variants its own fold-out lists
+    // (the ten most-worn items above the floor), so the two never disagree;
+    // among every listed item only when the fold-out would list none
+    let w=null;
+    if(split){
+      const ic=new Map();
+      for(const i of d.gearIdx){ const v=bldItV(si,i); ic.set(v,(ic.get(v)||0)+1) }
+      const top=new Set(csSlotEntries(ic,Vs).slice(0,10).map(x=>x.v));
+      w=csVarWinner(csVarCounts(d.gearIdx,i=>bldItV(si,i),i=>bldIlV(si,i)),Vs,bldLvOf,top.size?top:null);
+    }
+    const e=split?(w.v>0?(Vs[w.v-1]||null):null):(p.winner>0?(Vs[p.winner-1]||null):null);
+    const winN=split?w.n:p.winN;
+    const share=100*winN/total;
     return cell({fid:"s"+si, cls:(slot===15?" mh":""),
       title:CS_SLOT_LABEL[slot]+(embOf(e)?" — "+escA(embOf(e)):""),
       ph:CS_SLOT_ABBR[slot]||"?", e, share,
       name:(e?itemNameHTML(e):'<span class="na">no listed item</span>'),
       // the unlisted share stays VISIBLE — it is real information, it just
       // never gets to masquerade as the consensus pick
-      meta:'<b>'+share.toFixed(0)+'%</b><i>n='+fmtInt(p.winN)+'</i>'
+      meta:'<b>'+share.toFixed(0)+'%</b><i>n='+fmtInt(winN)+'</i>'
+        +((split&&e)?lvTag(w.lv):'')
         +((e&&e.cr)?'<span class="gtag">crafted</span>':'')
         +(p.otherN>0?'<i>other '+(100*p.otherN/total).toFixed(0)+'%</i>':''),
       foot:(slot===15&&ohNone)?'<div class="gfoot">off hand: none — two-handed '
         +(100*per[ohSi].otherN/total).toFixed(0)+'%</div>':''});
   };
+  // by level, the two pooled tiles are elected among the variants the pooled
+  // fold-out lists (the ten most-worn items), as a slot's tile is
+  const VRANK={};
+  const vrankOf=p=>{
+    if(VRANK[p]) return VRANK[p];
+    const top=new Set(poolOf(p).ent.slice(0,10).map(x=>x.k));
+    const l=vpoolOf(p).all.filter(x=>top.has(x.ik));
+    return VRANK[p]=l.length?l:vpoolOf(p).ent;
+  };
   const poolTile=(p,rank)=>{
-    const M=poolOf(p), x=M.ent[rank-1]||null, lab=CS_POOL_LABEL[p];
+    const M=split?vpoolOf(p):poolOf(p), R=split?vrankOf(p):M.ent, x=R[rank-1]||null, lab=CS_POOL_LABEL[p];
     const e=x?x.e:null, c=x?x.c:0, share=100*c/(M.n||1);
     // the owner's literal question, answered at rest: the rank-2 tile says
     // how many wear the #1 AND the #2 together, against the SAME denominator
     // as the tile's own share. No floor — 0% is the informative case (the top
     // two are alternatives, not a pair). Inert text; the tile keeps its height.
     let with1="";
-    if(rank===2&&e&&M.ent[0]){
-      const q=pairOf(p).P.get(csPairKey(M.ent[0].k,x.k)), c12=q?q.c:0;
+    // by level the two tiles can be ONE item at two levels, which nobody wears
+    // together: the line is then left out, never printed as a 0% that could
+    // not have been anything else
+    if(rank===2&&e&&R[0]&&!(split&&R[0].ik===x.ik)){
+      // by level the two tiles are variants, and "both" is counted off the
+      // rows: the players wearing this one AND the first one, each at the
+      // level its tile shows. By pair counts items at any level, so the
+      // pointer to it is the item reading's alone.
+      let c12=0;
+      if(split){ const k1=R[0].k, k2=x.k;
+        for(const ks of M.rowKeys) if(ks.indexOf(k1)>=0&&ks.indexOf(k2)>=0) c12++; }
+      else{ const q=pairOf(p).P.get(csPairKey(R[0].k,x.k)); c12=q?q.c:0; }
       const pct=100*c12/(M.n||1);
       with1='<i title="'+escA(pct.toFixed(0)+"% of the "+fmtInt(M.n)
         +" gear-known wear both the most used and the 2nd most used "+lab.toLowerCase()
-        +" together (n="+fmtInt(c12)+") — open the tile and pick By pair for every combination")
+        +(split?", each at the level shown (n="+fmtInt(c12)+")"
+          :" together (n="+fmtInt(c12)+") — open the tile and pick By pair for every combination"))
         +'">with #1 '+pct.toFixed(0)+'%</i>';
     }
     return cell({fid:p,
@@ -6084,6 +6284,7 @@ function csGearPaneHTML(ctx,d){
         +(rank===2?"second ":"")+lab.toLowerCase()+" above the n≥"
         +CS_ENTRY_MIN+" floor")+'</span>'),
       meta:(e?('<b>'+share.toFixed(0)+'%</b><i>n='+fmtInt(c)+'</i>'
+        +(split?lvTag(x.lv):'')
         +(e.cr?'<span class="gtag">crafted</span>':'')+with1):'<b>—</b>')});
   };
   const draw=cs=>cs.map(c=>c.p?poolTile(c.p,c.rank):tile(c.si)).join("");
@@ -6091,7 +6292,7 @@ function csGearPaneHTML(ctx,d){
   // only a fold id this render actually emitted can open — subsumes the
   // suppressed-Off-Hand case and any spec whose vocab lacks a column
   const fold=(screenFold!=null&&foldIds.has(screenFold))
-    ?csFoldHTML(d,screenFold,POOLS[screenFold],PAIRS[screenFold]):"";
+    ?csFoldHTML(d,screenFold,POOLS[screenFold],PAIRS[screenFold],split,VPOOLS[screenFold]):"";
   // the ranking lands in .dcenter, a cell that is EMPTY at rest, so the pane's
   // bounding box does not grow. Clicking a tile swaps the ranking for the
   // fold-out and closing restores it: alternates, never neighbours.
