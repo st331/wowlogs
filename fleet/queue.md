@@ -28,6 +28,16 @@ crux of any future attempt.
 
 ## In flight
 
+- **THE FOLIO BACKFILL IS RUNNING (owner, 2026-12-06: "do the backfill."; user_prefs #50,
+  checklist AR).** Switched on 11:10 UTC, uncapped from the run of 12:44 UTC. Each hourly run:
+  read `fetch.folio_backfill.*` in the published `build_health.txt` (`runs`, `tries`,
+  `given_up`, `failed`, `left`, `stop`). `stop` should be `budget`, `wall` or `done`; `probe`
+  or `lost` with a warning means its requests brought no events that hour (it tries again by
+  itself); `error` or `journal` needs a look at the job log. When `left=0`: delete
+  `data/folio_backfill.json`, commit, and record the totals in checklist 328. It ends by
+  itself on 2026-12-08 15:00 UTC. Do NOT dispatch `fresh_start` while the file exists. Do NOT
+  start another backfill of anything without the owner's word.
+
 - **Slope sort fixed (2026-09-04), found while answering "what is the difference between
   sort: metric/slope?".** The slope was always least-squares over the RAW metric, even
   when the chart drew a normalised line, so on a retention view it ranked by absolute

@@ -1024,3 +1024,36 @@
     - NOT ASKED OF THE OWNER, AND OPEN: whether the pooled second tile should be a different
       item when the two most-worn entries are one item at two levels; whether the lean reading
       should also split by level.
+
+50. **THE FOLIO'S ONE BACKFILL (owner, 2026-12-06: asked "is the folio feature active and has it
+    been backfilled?", told it had not been because that means pulling runs a second time, the
+    owner answered "do the backfill.").** The single exception to "no run is ever pulled from
+    Warcraft Logs twice".
+
+    MY READING, not the owner's words. "The backfill" is what I had put to the owner: this
+    reset's runs that were fetched before the collector asked for the Omnium Folio (2026-12-05
+    14:46 UTC), asked once more, for the Folio alone. Not earlier resets, not the execution
+    bundle, not gear.
+
+    What I decided, and why (fleet/checklist.md, section AR):
+    - THE EXCEPTION IS BOUNDED IN THE SWITCH FILE ITSELF, `data/folio_backfill.json`: `since`
+      (the reset's instant per region), `before` (the moment the collector began asking),
+      `until` (the next US reset, 2026-12-08 15:00 UTC). Without all three the stage is off.
+    - A RUN THE LIVE COLLECTOR FETCHED WITHOUT ITS FOLIO IS NOT PART OF IT (held for the hour's
+      budget, lost, tripped). The standing rule holds for those: never asked again.
+    - "ONCE MORE" MEANS: one request that worked. Every run that is sent is marked. A run whose
+      request did not work for it (lost, refused, answered without the events) is asked ONE
+      more time, alone, and then given up. So the backfill sends a run twice at most, and the
+      second time only when the first brought nothing. This is my reading of "once more"; the
+      owner was not asked about the second try.
+    - IT NEVER COSTS THE HOURLY RUN. After the hour's own runs; its own requests (one try,
+      always with the Folio); its own clock, which is the governor's deadline while it runs;
+      a reserve of 5,500 points under the ceiling of 12,600 so an hourly run that shares the
+      quota window still has its hour. The cap of 70% is not touched.
+    - WHAT IT COSTS THE OWNER: the hourly runs publish up to six minutes later while it runs
+      (about five runs on 2026-12-06), and about 4 points a run, about 17,000 points in all.
+    - WHAT IT CANNOT KNOW, written down and accepted: an hour whose cache save is lost is an
+      hour whose runs are asked again.
+    - NEVER AGAIN WITHOUT THE OWNER'S WORD. The switch file is deleted when it is done. A later
+      backfill of anything is a new question for the owner.
+
