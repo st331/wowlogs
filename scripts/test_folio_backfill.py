@@ -177,10 +177,16 @@ SLOW = [0.0]
 COST = [0.0]       # points a served run adds to the account's spend (the client reads it off every response)
 reqs = []          # the codes of each faked request, in the order the requests were started
 state = {"lose": set(), "nofolio": set(), "gone": set(), "uniform": False, "tableonly": set(), "raise": set(),
-         "gone_msg": "This report does not exist.", "nonode": set(), "busy": set(), "refuse": set(), "roll": None}
+         "gone_msg": "This report does not exist.", "nonode": set(), "busy": set(), "refuse": set(), "roll": None, "breaks": set()}
 
 
-def fake_fetch(batch):
+class _Breaks(dict):
+    """An answer the loop itself cannot read: asking it for a run's node raises."""
+    def get(self, k, d=None):
+        raise RuntimeError("the answer broke the loop")
+
+
+def fake_fetch(batch, not_after=None):
     """In place of folio_backfill.ask: (batch, reportData or None, alias errors, sent)."""
     t0 = time.monotonic()
     if any(f["code"] in state["refuse"] for f in batch):
@@ -222,6 +228,8 @@ def fake_fetch(batch):
         raise RuntimeError("the worker fell over")
     if any(f["code"] in state["lose"] for f in batch):
         return batch, None, {}, True
+    if any(f["code"] in state["breaks"] for f in batch):
+        return batch, _Breaks(rep), errs, True
     return batch, rep, errs, True
 
 
@@ -243,14 +251,19 @@ with tempfile.TemporaryDirectory() as tmp:
     os.environ.pop("FOLIO_BACKFILL", None)
     MARK = fd.PROCESSED / fb.MARKERS_NAME
 
-    def journal(fs):
-        """Journal runs as the summary stage did before the Folio existed: OK, gear records without it."""
-        with fd.GEAR_FILE.open("a") as gh, fd.SUMMARIES_DONE.open("a") as dh:
+    def journal(fs, live=False):
+        """Journal runs as the summary stage did before the Folio existed: OK, gear records without it. They go
+        to the HEAD of the gear journal, where such runs are: before the first record that carries a Folio.
+        live=True journals them as the summary stage does a run it fetched since, without its Folio (held back
+        for the hour's budget, lost): at the end, after records that carry one."""
+        new = []
+        with fd.SUMMARIES_DONE.open("a") as dh:
             for f in fs:
                 _rows, gear = fd.parse_node(dict(f), {"table": table}, fd.fetch_summaries.hero, {})
-                for g in gear:
-                    gh.write(json.dumps(g, ensure_ascii=False) + "\n")
+                new += [json.dumps(g, ensure_ascii=False) + "\n" for g in gear]
                 dh.write(f"{f['code']}:{f['fid']}\tOK\n")
+        old = fd.GEAR_FILE.read_text() if fd.GEAR_FILE.exists() else ""
+        fd.GEAR_FILE.write_text(old + "".join(new) if live else "".join(new) + old)
 
     def go(fs, spent=3700.0, switch=None, observed=True, **over):
         fd.QUOTA.limit, fd.QUOTA.fraction, fd.QUOTA.spent, fd.QUOTA.inflight, fd.QUOTA.observed, fd.QUOTA.deadline = 18000.0, 0.7, float(spent), 0.0, observed, None
@@ -355,15 +368,15 @@ with tempfile.TemporaryDirectory() as tmp:
         real_parse = fd.parse_node
 
         def bad_parse(f, node, hero, run_out=None):
-            raise KeyError("boom")
+            raise IndexError("boom")                 # not one of the classes the summary stage's own guard names
         fd.parse_node = bad_parse
         try:
             rec, h = go([PF])
         finally:
             fd.parse_node = real_parse
         check(marks_of("ParseFail0000001") == ["TRY"] and h.get("folio_backfill.runs") == "0" and h.get("folio_backfill.left") == "1"
-              and any(x[0] == "ParseFail0000001:8" and x[2:] == ["parse: KeyError"] for x in marks()),
-              "again: an answer that cannot be parsed is a TRY too, so a run that never parses is not asked every hour")
+              and any(x[0] == "ParseFail0000001:8" and x[2:] == ["parse: IndexError"] for x in marks()),
+              "again: an answer that cannot be parsed, whatever it raises, is a TRY too, so a run that never parses is not asked every hour")
         rec, h = go([PF])
         check(h.get("folio_backfill.runs") == "1" and marks_of("ParseFail0000001") == ["TRY", "OK"],
               "again: and is journaled on its second request once the parser works")
@@ -493,7 +506,7 @@ with tempfile.TemporaryDirectory() as tmp:
         SLOW[0] = 0.0
         n_sent = int(h.get("folio_backfill.sent"))
         check(h.get("folio_backfill.stop") == "lost" and h.get("folio_backfill.runs") == "8" and len(sent) == n_sent
-              and 24 <= n_sent <= 8 * (2 * fd.SUMMARY_WORKERS + 3) and h.get("folio_backfill.left") == str(NQ - 8),
+              and n_sent == 8 * (1 + fb.WORKERS) and h.get("folio_backfill.left") == str(NQ - 8),
               f"stops: two batches in a row without the events end the stage; what no worker had started is taken back, not sent ({n_sent} runs sent of {NQ})")
         check(calls[0][1] <= calls[1][0], "stops: nothing is in flight beside the probe")
         got_mark = {x[0].split(":")[0] for x in marks() if x[0].startswith(Q[0]["code"][:4])}
@@ -523,21 +536,69 @@ with tempfile.TemporaryDirectory() as tmp:
         rec, h = go(Q2, spent=12600 - 1500 - 3 * 48.8 + 1)      # room for two requests out, by what is reserved for them; not for a third
         SLOW[0] = 0.0
         most = max(sum(1 for o in calls if o[0] < c_[1] and c_[0] < o[1]) for c_ in calls)
-        check(h.get("folio_backfill.stop") == "budget" and most <= 2 and h.get("folio_backfill.runs") == "24" and len(sent) == 24,
+        # (the second of the two may be taken back before a worker has started it: 16 or 24 runs, never more than two out)
+        check(h.get("folio_backfill.stop") == "budget" and most <= 2 and h.get("folio_backfill.runs") in ("16", "24")
+              and str(len(sent)) == h.get("folio_backfill.runs") == h.get("folio_backfill.sent"),
               f"stops: no more requests are out at once than fit under the reserve with their reservations ({most} at once, {len(sent)} runs sent)")
-        check(max(sum(1 for o in calls if o[0] < c_[1] and c_[0] < o[1]) for c_ in calls) <= fd.SUMMARY_WORKERS,
-              "stops: never more requests out than there are workers")
+        check(max(sum(1 for o in calls if o[0] < c_[1] and c_[0] < o[1]) for c_ in calls) <= fb.WORKERS < fd.SUMMARY_WORKERS,
+              "stops: never more requests out than the stage has workers, and it has fewer than the summary stage")
         # the quota window rolls under the stage: the points line adds what the readings added, it does not subtract two windows
         Q3 = queue(64)
         COST[0], state["roll"] = 2.8, Q3[32]["code"]
-        keep_workers, fd.SUMMARY_WORKERS = fd.SUMMARY_WORKERS, 1        # one request at a time, so every reading is read
+        keep_workers, fb.WORKERS = fb.WORKERS, 1        # one request at a time, so every reading is read
         try:
             rec, h = go(Q3)
         finally:
-            fd.SUMMARY_WORKERS = keep_workers
+            fb.WORKERS = keep_workers
         COST[0], state["roll"] = 0.0, None
-        check(h.get("folio_backfill.runs") == "64" and abs(float(h.get("folio_backfill.points")) - 7 * 22.4) < 1,
-              f"stops: when the window rolls mid-stage the points line is what the readings added on either side of it ({h.get('folio_backfill.points')} for 64 runs at 2.8; the one request across the roll cannot be read)")
+        check(h.get("folio_backfill.stop") == "window" and h.get("folio_backfill.runs") == "40" and h.get("folio_backfill.sent") == "40"
+              and h.get("folio_backfill.left") == "24" and abs(float(h.get("folio_backfill.points")) - 4 * 22.4) < 1
+              and not any(marks_of(f["code"]) for f in Q3[40:]),
+              f"stops: when the quota window rolls under the stage nothing more is sent (the new window is the next run's), and the points line is what the readings added, not two windows subtracted ({h.get('folio_backfill.points')})")
+        # a run the summary stage fetched SINCE the collector asks for the Folio, and that has none: not this stage's
+        LV = [fight(f"SinceLive{i:07d}", "2026-12-05T18:00:00Z", "US", 31) for i in range(3)]
+        journal(LV, live=True)
+        OLDQ = queue(8)
+        rec, h = go(LV + OLDQ)
+        check({s_[0] for s_ in sent} == {f["code"] for f in OLDQ} and h.get("folio_backfill.after_live") == "3" and h.get("folio_backfill.candidates") == "8"
+              and not any(marks_of(f["code"]) for f in LV),
+              "stops: a run fetched since the collector asks for the Folio is left alone, whatever became of its Folio: no run is asked twice")
+        # second tries only: one run that cannot be answered does not end the pass; two in a row do
+        R3 = queue(3)
+        with MARK.open("a") as mh:
+            for f in R3:
+                mh.write(f"{f['code']}:{f['fid']}\tTRY\tlost\n")
+        state["lose"] = {R3[0]["code"]}
+        rec, h = go(R3)
+        check(reqs == [[R3[0]["code"]], [R3[1]["code"]], [R3[2]["code"]]] and marks_of(R3[0]["code"]) == ["TRY", "TRY"]
+              and marks_of(R3[1]["code"]) == ["TRY", "OK"] and marks_of(R3[2]["code"]) == ["TRY", "OK"] and h.get("folio_backfill.stop") == "done"
+              and h.get("folio_backfill.given_up") == "1",
+              "stops: among second tries, one run that fails again is given up and the next is asked")
+        R3 = queue(3)
+        with MARK.open("a") as mh:
+            for f in R3:
+                mh.write(f"{f['code']}:{f['fid']}\tTRY\tlost\n")
+        state["lose"] = {R3[0]["code"], R3[1]["code"]}
+        rec, h = go(R3)
+        state["lose"] = set()
+        check(reqs == [[R3[0]["code"]], [R3[1]["code"]]] and h.get("folio_backfill.stop") == "probe" and not marks_of(R3[2]["code"])[1:],
+              "stops: two second tries in a row that fail end the pass, so a dead server does not cost every run its last try")
+        # the loop itself fails on an answer: what was being read and what is out are marked, the stage ends, the deadline is put back
+        BQ = queue(40)
+        state["breaks"] = {BQ[8]["code"]}
+        SLOW[0] = 0.03
+        logged = []
+        fd.QUOTA.limit, fd.QUOTA.fraction, fd.QUOTA.spent, fd.QUOTA.inflight, fd.QUOTA.observed, fd.QUOTA.deadline = 18000.0, 0.7, 3700.0, 0.0, True, None
+        sent.clear(); calls.clear(); reqs.clear(); fd._OUTPUTS.clear()
+        rec = fb.run({f"{f['code']}:{f['fid']}": f for f in BQ}, NOW_S, dict(SW), log=lambda *a, **k: logged.append(a[0]))
+        SLOW[0] = 0.0
+        state["breaks"] = set()
+        out_ = {s_[0] for s_ in sent}
+        check(rec["folio_backfill.stop"] == "error" and {f["code"] for f in BQ if marks_of(f["code"])} == out_ and len(out_) == 40
+              and all(marks_of(f["code"]) == ["TRY"] for f in BQ[8:16]) and all(marks_of(f["code"]) in (["TRY"], ["OK"]) for f in BQ)
+              and fd.QUOTA.deadline is None
+              and any(x.startswith("::warning::the Omnium Folio backfill stopped on RuntimeError") for x in logged),
+              f"stops: an answer the loop cannot read ends the stage with a warning; every run that was out is marked ({len(out_)} of 40)")
         rec, h = go(Q, switch={"max_runs": 20})
         left_q -= 20
         check(len(sent) == 20 and h.get("folio_backfill.stop") == "done" and h.get("folio_backfill.selected") == "20" and h.get("folio_backfill.left") == str(left_q),
@@ -754,6 +815,8 @@ with tempfile.TemporaryDirectory() as tmp:
             got = fb.ask([dict(Q[0], _folio=True, _bundle=False, _lean=False)])
             fd.QUOTA.deadline = None
             check(got[1] is None and got[3] is False and posts == [], "worker: past the governor's deadline nothing leaves the process, and the batch comes back as not sent")
+            got = fb.ask([dict(Q[0], _folio=True, _bundle=False, _lean=False)], time.time() - 0.01)
+            check(got[1] is None and got[3] is False and posts == [], "worker: past the stage's own clock nothing leaves the process either")
         finally:
             W.time.sleep = real_sleep
             fb.ask = fake_fetch

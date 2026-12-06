@@ -401,7 +401,10 @@ Summary (2.8 together, 9.0 with the six-table bundle; `scripts/diag_folio_batch.
   OK that started at or after its region's reset instant (the file's `since`, one instant per
   region; the region is read from the export as the builder reads it, a run the export does
   not hold is judged by its listing or held to the latest instant), whose gear records carry
-  no Folio events and which is not marked in `data/processed/folio_backfill_done.txt`. Each
+  no Folio events, which is not marked in `data/processed/folio_backfill_done.txt`, and which
+  was fetched BEFORE the collector asked for the Folio: a run fetched since, whatever became
+  of its Folio, is left alone (it is told apart in the gear journal, where it has a record
+  with gear or talents after the journal's first record that carries a Folio). Each
   is asked for the Summary and the Folio (about 2.8 points, no bundle) and gets, per player,
   ONE more gear journal line that carries the identity and the Folio and neither gear nor
   talents, so nothing that counts gear records counts a player twice; the builder and the
@@ -415,17 +418,21 @@ Summary (2.8 together, 9.0 with the six-table bundle; `scripts/diag_folio_batch.
   second time only when the first request did not work for it.
   It runs after the hour's own runs, on what the hour left under the ceiling less the file's
   `reserve` (1,500 at least), for at most the file's `minutes`, and stops by itself: the first
-  batch goes out alone and must bring the events, two batches in a row without them end the
-  hour's pass, and it does not start when the gear journal holds no line of at least half the
-  runs it would ask (a journal lost to a fresh start: the marks are gone with it). Its
-  requests are its own (`folio_backfill.ask`, not the summary stage's worker): each is sent
-  once, always with the Folio, never again plain. While it runs, its own clock (the minutes
-  plus 20 s) is the governor's deadline, so a server that fails, answers 429 or is at the
-  ceiling ends the stage there and not at the run's 45-minute clock; what no worker has
-  started is taken back at any stop, and a request the governor turned away is not marked. A
-  failure inside it is a workflow warning, `fetch.folio_backfill.stop=error`, and costs the
-  hourly run nothing. Health lines: `fetch.folio_backfill.*`
-  (`candidates`, `selected`, `sent`, `runs` and `players` that got their Folio, `tries`,
+  batch goes out alone and must bring the events, after any batch without them it goes one
+  request at a time, two in a row without them end the hour's pass, and it does not start
+  when the gear journal holds no line of at least half the runs it would ask (a journal lost
+  to a fresh start: the marks are gone with it). **The reserve is what an hourly run needs**
+  (5,500 in the file of 2026-12-06): a run started by hand, by the watchdog or a few seconds
+  early is charged to the same quota window, and must find room for its own hour. When a
+  reading shows the window has rolled under the stage, the stage ends (`stop=window`): the
+  new window is the next run's. Its requests are its own (`folio_backfill.ask`, not the
+  summary stage's worker): each is sent once, always with the Folio, never again plain; six
+  are out at once and none waits in the pool. While it runs, its own clock (the minutes plus
+  20 s) is the governor's deadline, so a server that fails, answers 429 or is at the ceiling
+  ends the stage there and not at the run's 45-minute clock; a request the governor turned
+  away is not marked. A failure inside it is a workflow warning,
+  `fetch.folio_backfill.stop=error`, and costs the hourly run nothing. Health lines: `fetch.folio_backfill.*`
+  (`candidates`, `selected`, `after_live` left alone, `sent`, `runs` and `players` that got their Folio, `tries`,
   `given_up`, `failed`, `lost_batches`, `left` still to ask, `stop` the reason the hour's
   pass ended, `points`, `wall_s`). Deleting the file, its `until` passing or
   `FOLIO_BACKFILL=off` ends it; the marks stay. Do NOT dispatch `fresh_start` while the file
