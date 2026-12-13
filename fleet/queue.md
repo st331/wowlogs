@@ -28,6 +28,11 @@ crux of any future attempt.
 
 ## In flight
 
+- **IN WORK (owner's answers of 2026-12-13, user_prefs #51):** Pulse and Compare standardised
+  for key mix; the Upgrade lean reading split by item level; the second pooled tile a
+  different item from the first. Three resets stay. Still to be answered in plain words:
+  whether a stopped Folio collection should open the "Refresh stalled" issue.
+
 - **The Folio backfill is DONE (2026-12-06, checklist 329).** The switch file is deleted; the
   code stays and is inert without it. Do NOT start another backfill of anything without the
   owner's word (user_prefs #50).

@@ -1057,3 +1057,24 @@
     - NEVER AGAIN WITHOUT THE OWNER'S WORD. The switch file is deleted when it is done. A later
       backfill of anything is a new question for the owner.
 
+51. **THE OWNER'S ANSWERS OF 2026-12-13 to six questions I had left open.** Verbatim, each after
+    the question as I had put it:
+    - "Should the second trinket or ring tile always be a different item from the first?" :
+      "I don't care, whatever you think works better". MINE TO DECIDE: yes, a different item
+      (see #49 and checklist).
+    - "Should Upgrade lean also split by level?" : "yes".
+    - "Should a tripped Folio also alert through the watchdog?" : "I don't know what this
+      means". NOT AN ANSWER. The question was mine and was put in my words, not the owner's.
+      Put again in plain words in the report of that day; nothing is changed until answered.
+    - "Three resets or four?" : "three". The page keeps three resets (#46). Closed.
+    - "Do you want any of the 19 removed live figures back?" : "I have no idea what this
+      means". NOT AN ANSWER, and again my wording. It referred to numbers that sat inside the
+      explanatory text removed on 2026-11-26 (#45), such as the counts in the Coverage and
+      Retention paragraphs above the Overview. The owner asked for that text to go and has not
+      missed a number since. Closed as: nothing comes back unless the owner names a number
+      they miss.
+    - "Should Pulse be standardised for key mix?" : "sure".
+    LESSON, mine: two of six questions were unreadable to the person they were for. A question
+    to the owner names the thing on the page and what would change for them, never a label
+    from these notes.
+
