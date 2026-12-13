@@ -28,8 +28,8 @@ crux of any future attempt.
 
 ## In flight
 
-- **SHIPPED 2026-12-13 (owner's answers of that day, user_prefs #51 to #53; checklist AS, AT,
-  AU):** a comparison of two periods holds the key mix equal (Pulse, and Compare: Time by my
+- **SHIPPED 2026-12-13, live 13:49 UTC (19:19 IST) (owner's answers of that day, user_prefs
+  #51 to #53; checklist AS to AW):** a comparison of two periods holds the key mix equal (Pulse, and Compare: Time by my
   reading); the Upgrade lean reading by item level, its figure counted from the levels; the
   second pooled tile another item than the first. Three resets stay. ASKED AGAIN IN PLAIN
   WORDS in the report of that day, and nothing changed until answered: whether a stopped
