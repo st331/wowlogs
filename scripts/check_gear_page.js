@@ -13,9 +13,11 @@
 //   * every slot tile: the item, its level, its count and its share are the slot's most-worn (item, level)
 //     among the items the slot's fold-out lists (the count, then the higher level, then the lower vocabulary
 //     value);
-//   * the two pooled trinket tiles and the two pooled ring tiles: the two most-worn variants over both sockets
-//     among the items the pooled fold-out lists (the same piece in both sockets once); "with #1" is the rows
-//     wearing both, and is not printed when the two tiles are one item at two levels;
+//   * the two pooled trinket tiles and the two pooled ring tiles: the most-worn variant over both sockets
+//     among the items the pooled fold-out lists (the same piece in both sockets once), then the most-worn
+//     variant of ANOTHER item (another item id: never the first tile's item at another level or under another
+//     embellishment); "with #1" is the rows wearing both, each at the level its tile shows; with one listed
+//     item the second tile names none; and, read off the two icons, the two tiles are never one item;
 //   * the fold-outs of the main hand, the chest, the trinkets and the rings, as they open (sorted on Level):
 //     one head row per level worn in the slot, the higher level first, carrying the rows that wear any piece
 //     at that level; under it exactly the variants of the ten most-worn items at that level, the most worn
@@ -23,9 +25,19 @@
 //     them, set off from the last cluster;
 //   * the sort: a click on Share gives one list with no head row, in the order of the share; a click on Level
 //     brings the clusters back, a second one turns them round;
-//   * in the lean reading (where the spec has it) no level is printed, a tile's count is the item's, and the
-//     fold-outs of the main hand, the chest, the trinkets and the rings are the item table: no Level column, no
-//     level head, the ten most-worn items with their counts;
+//   * the lean reading (owner, 2026-12-13: asked "Should Upgrade lean also split by level?", "yes"), which every
+//     spec with a doll has when the file ships levels and a baseline for one of its slots: the tiles are Share's
+//     tiles (the item, its level, its count, its share, "with #1"; name, meta line and icon at the same place
+//     in the tile, to a hundredth of a pixel) with a tint; every row of the ranking is the
+//     players of the window wearing a piece above the slot's baseline (the file's ibase; for the rings and for
+//     the trinkets one line, the higher of the two sockets', and a player counted once) of those wearing a piece
+//     of known level there, the share, the baseline in the hover, the top piece the tile's; a tile's tint is its
+//     row's share over the largest; the same four fold-outs are Share's tables by level, row for row, with every
+//     level above the baseline marked and the baseline marked, on the head rows, and on every row once the table
+//     is sorted into one list (a wash on a level above, a dot before the baseline, never a rule); five cells a
+//     row, so no per-item lean column; a row without a baseline prints a dash and its wearers alone, last;
+//   * on a file without levels the lean reading (where the spec has it) is the item reading: no level printed, a
+//     tile's count the item's, the four fold-outs the item table with its two fixed columns;
 //   * the By-pair reading of the trinkets and of the rings counts items: each pair is listed once, with the
 //     players wearing exactly those two;
 //   * the layout: no figure on a tile's meta line is cut to an ellipsis; an open fold-out's column heads are
@@ -62,10 +74,14 @@ async function getGz(page, name) {
 
 const readTiles = () => [...document.querySelectorAll('#cs-doll .gtile')].map(t => ({
   cut: [...t.querySelectorAll('.gmeta > *')].filter(x => x.scrollWidth > x.clientWidth + 1 || x.getBoundingClientRect().right > t.getBoundingClientRect().right + 1 || x.getBoundingClientRect().left < t.getBoundingClientRect().left - 1).map(x => x.textContent),
-  fold: t.dataset.fold, name: (t.querySelector('.gn') || {}).textContent || '', lv: (t.querySelector('.glv') || {}).textContent || null,
+  fold: t.dataset.fold, id: (((t.querySelector('a.whico') || { getAttribute: () => '' }).getAttribute('href') || '').match(/item=(\d+)/) || [])[1] || null,
+  lean: t.classList.contains('lean'), leanx: t.classList.contains('leanx'), tint: t.style.getPropertyValue('--t'),
+  name: (t.querySelector('.gn') || {}).textContent || '', lv: (t.querySelector('.glv') || {}).textContent || null,
   share: ((t.querySelector('.gmeta b') || {}).textContent || '').trim(),
   n: (((t.querySelector('.gmeta i') || {}).textContent || '').match(/n=([\d,]+)/) || [])[1] || null,
-  with1: ((t.textContent.match(/with #1 (\d+)%/) || [])[1]) || null, slab: (t.querySelector('.gslab') || {}).textContent || '' }));
+  with1: ((t.textContent.match(/with #1 (\d+)%/) || [])[1]) || null, slab: (t.querySelector('.gslab') || {}).textContent || '',
+  pos: ['.gn', '.gmeta', 'a.whico'].map(s => { const e = t.querySelector(s); if (!e) return '-'; const a = e.getBoundingClientRect(), b = t.getBoundingClientRect();
+    return [a.left - b.left, a.top - b.top, a.width].map(x => x.toFixed(2)).join(','); }).join(' | ') }));
 // a fold-out row by level: icon | item | level | share | n
 const readFold = () => {
   const t = document.querySelector('#cs-fold table.cs-fold');
@@ -79,6 +95,20 @@ const readFold = () => {
     barBottom: bar ? bar.getBoundingClientRect().bottom : 0, vh: innerHeight, scrollY: window.scrollY };
 };
 
+const readRanking = () => { const t = document.querySelector('table.cs-lean'); if (!t) return null;
+  return { th: [...t.querySelectorAll('thead th')].map(h => h.dataset.c || null),
+    rows: [...t.querySelectorAll('tbody tr')].map(tr => ({ slot: tr.children[0].textContent.trim(), title: tr.children[0].title || '', top: ((tr.querySelector('.lnm') || {}).textContent || '').trim(),
+      lean: tr.children[2].textContent.trim(), n: tr.children[3].textContent.trim() })),
+    head: (document.querySelector('.sec[data-cssec="geargrid"] .s') || {}).textContent || '' }; };
+const readMarks = () => [...document.querySelectorAll('#cs-fold table.cs-fold tbody tr')].map(tr => { const c = tr.querySelector('td.flvl');
+  return { head: tr.classList.contains('flv'), res: /more listed|other \/ none/.test(tr.textContent), lv: c ? c.textContent.trim() : null,
+    mark: !c ? '' : (c.classList.contains('up') ? 'up' : '') + (c.classList.contains('base') ? 'base' : ''), title: c ? c.title : '',
+    paint: !!c && getComputedStyle(c).backgroundImage !== 'none',
+    rule: !!c && (getComputedStyle(c).boxShadow !== 'none' || getComputedStyle(c).borderBottomWidth !== '0px' || getComputedStyle(c).textDecorationLine !== 'none'),
+    dot: !!c && (b => b.content !== 'none' && b.backgroundColor !== 'rgba(0, 0, 0, 0)' && b.display !== 'none' && b.visibility === 'visible' && b.opacity !== '0'
+      && parseFloat(b.width) > 0 && parseFloat(b.height) > 0)(getComputedStyle(c, '::before')) }; });
+const SLOT_LABEL = { 0: 'Head', 1: 'Neck', 2: 'Shoulder', 4: 'Chest', 5: 'Waist', 6: 'Legs', 7: 'Feet', 8: 'Wrist', 9: 'Hands', 14: 'Back', 15: 'Main hand', 16: 'Off hand' };
+const POOL_LABEL = { ring: 'Rings', trk: 'Trinkets' };
 const readFoldAny = () => {
   const t = document.querySelector('#cs-fold table.cs-fold');
   if (!t) return null;
@@ -127,7 +157,7 @@ const readFoldAny = () => {
   const nameOf = e => (e && e.n != null) ? e.n : 'unnamed item';
   const pct0 = (n, t) => (100 * n / t).toFixed(0) + '%', pct1 = (n, t) => (100 * n / t).toFixed(1) + '%';
   const lvKey = x => x == null ? null : x;
-  let specs = 0, tilesChecked = 0, foldRows = 0, leanSeen = 0, capTies = 0, sortsChecked = 0, emptyHeads = 0, sameItem = 0, moreRows = 0, itemRows = 0, pairRows = 0; const samples = [];
+  let leanSorts = 0, leanRows = 0, leanMarks = 0, leanFolds = 0, leanFlat = 0, noBase = 0, twoBase = 0, tilePos = 0; let specs = 0, tilesChecked = 0, foldRows = 0, leanSeen = 0, capTies = 0, sortsChecked = 0, emptyHeads = 0, skipped = 0, noSecond = 0, moreRows = 0, itemRows = 0, pairRows = 0; const samples = [];
   const LENSES = [['the lens the page opens with', null], ['everything kept, every key level, all completed', async () => {
     await page.evaluate(() => { if (state.screen) exitScreen(); });
     await page.locator('#presetA .chip', { hasText: 'Everything kept' }).first().click();
@@ -204,7 +234,10 @@ const readFoldAny = () => {
         const pairs = new Map();
         for (const i of st.idx) { const va = itV(sa, i), vb = itV(sb, i), ea = va > 0 ? Va[va - 1] : null, eb = vb > 0 ? Vb[vb - 1] : null;
           if (ea && eb && ea.id != null && eb.id != null) { const k = [String(ea.id), String(eb.id)].sort().join('+'); pairs.set(k, (pairs.get(k) || 0) + 1); } }
-        return { cnt, icnt, lvT, rows, items, top, listed, ranked, other, tailRows, tailItems: tailSeen.size, pairs };
+        // the two tiles: the first entry, then the first after it that is another item id
+        const idOf = x => (x && x.e && x.e.id != null) ? String(x.e.id) : null;
+        const two = l => { const a = l[0] || null; return [a, a ? (l.find(y => y !== a && idOf(y) !== idOf(a)) || null) : null]; };
+        return { cnt, icnt, lvT, rows, items, top, listed, ranked, tiles: two(ranked), itemTiles: two(items), other, tailRows, tailItems: tailSeen.size, pairs };
       };
       // ---- the item table: what a fold-out reads when nothing is split by level (the lean reading; a file without levels)
       const itemFold = async (fid, kind, mode) => {
@@ -216,6 +249,7 @@ const readFoldAny = () => {
         const fo = await page.evaluate(readFoldAny);
         if (!fo) { fail(where, mode + ', ' + fid + ': no fold-out'); return; }
         if (fo.th.includes('level') || fo.heads || fo.sid !== 'cs:fold') fail(where, mode + ', ' + fid + ': the item table has a Level column, a level head or the other table\'s sort (' + fo.sid + ')');
+        if ((mode === 'lean reading') !== (fo.th.includes('lean') && fo.th.includes('field'))) fail(where, mode + ', ' + fid + ': the item table\'s two fixed lean columns are ' + (mode === 'lean reading' ? 'missing' : 'printed outside the lean reading') + ' (' + JSON.stringify(fo.th) + ')');
         let want, tie;
         if (kind === 'slot') { const m = slotModel(+fid.slice(1)); tie = m.tie; want = m.items.slice(0, 10).map(([v, n]) => nameOf(m.Vs[v - 1]) + '|n=' + fmt(n)); }
         else { const m = poolModel(st.pool[fid][0], st.pool[fid][1]); tie = m.items.length > 10 && m.items[10].n === m.items[9].n; want = m.items.slice(0, 10).map(x => nameOf(x.e) + '|n=' + fmt(x.n)); }
@@ -234,11 +268,24 @@ const readFoldAny = () => {
             if (!all.length || (all[1] && all[1][1] === all[0][1])) continue;      // none listed, or a tie the page breaks its own way
             if (t.name !== nameOf(m.Vs[all[0][0] - 1]) || t.n !== fmt(all[0][1]) || t.share !== pct0(all[0][1], total)) fail(where, 'no levels, slot ' + F.slots[+t.fold.slice(1)] + ': tile ' + JSON.stringify([t.name, t.share, t.n]) + ', the item counts ' + JSON.stringify([nameOf(m.Vs[all[0][0] - 1]), all[0][1]]));
           } else if (st.pool[t.fold]) {
-            const m = poolModel(st.pool[t.fold][0], st.pool[t.fold][1]), x = m.items[/2nd/.test(t.slab) ? 1 : 0];
+            const m = poolModel(st.pool[t.fold][0], st.pool[t.fold][1]), x = m.itemTiles[/2nd/.test(t.slab) ? 1 : 0];
             if (x && (t.name !== nameOf(x.e) || t.n !== fmt(x.n) || t.share !== pct0(x.n, total))) fail(where, 'no levels, ' + t.slab + ': tile ' + JSON.stringify([t.name, t.share, t.n]) + ', the item counts ' + JSON.stringify([nameOf(x.e), x.n]));
+            if (x && /2nd/.test(t.slab) && m.itemTiles[0]) { const both = m.rows.filter(r => r.is.includes(m.itemTiles[0].k) && r.is.includes(x.k)).length;
+              if (t.with1 !== (100 * both / total).toFixed(0)) fail(where, 'no levels, ' + t.slab + ': with #1 ' + t.with1 + '%, the item counts ' + (100 * both / total).toFixed(0) + '% (n=' + both + ')'); }
           }
         }
         for (const [fid, kind] of [['s' + F.slots.indexOf(15), 'slot'], ['s' + F.slots.indexOf(4), 'slot'], ['trk', 'pool'], ['ring', 'pool']]) await itemFold(fid, kind, 'no levels');
+        // ---- without levels the lean reading keeps to items
+        if (await page.locator('#cs-gearmode button[data-gm="lean"]').count()) {
+          await page.locator('#cs-gearmode button[data-gm="lean"]').click(); await page.waitForTimeout(250);
+          const lt = await page.evaluate(readTiles), rk = await page.evaluate(readRanking); leanSeen++;
+          if (lt.some(t => t.lv)) fail(where, 'no levels: the lean reading prints a level on a tile');
+          if (!rk || JSON.stringify(rk.th) !== JSON.stringify(['slot', 'item', 'lean', 'n', 'cov'])) fail(where, 'no levels: the lean ranking is not the item reading\'s (' + JSON.stringify(rk && rk.th) + ')');
+          for (const t of lt.filter(t => t.fold[0] === 's')) { const si = +t.fold.slice(1), m = slotModel(si); const best = Math.max(0, ...[...m.icnt.entries()].filter(([v]) => m.Vs[v - 1]).map(x => x[1]));
+            if (t.n !== fmt(best)) fail(where, 'no levels, lean reading, slot ' + F.slots[si] + ': tile n=' + t.n + ', the item count is ' + best); }
+          for (const [fid, kind] of [['s' + F.slots.indexOf(15), 'slot'], ['s' + F.slots.indexOf(4), 'slot'], ['trk', 'pool'], ['ring', 'pool']]) await itemFold(fid, kind, 'lean reading');
+          await page.locator('#cs-gearmode button[data-gm="share"]').click(); await page.waitForTimeout(150);
+        }
         continue;
       }
       // ---- tiles
@@ -256,19 +303,23 @@ const readFoldAny = () => {
         } else {
           const pr = st.pool[t.fold]; if (!pr) continue;
           const m = poolModel(pr[0], pr[1]);
-          const rank = /2nd/.test(t.slab) ? 2 : 1, x = m.ranked[rank - 1];
-          if (!x) { if (t.lv) fail(where, t.slab + ': nothing ranked and the tile prints a level'); continue; }
+          const rank = /2nd/.test(t.slab) ? 2 : 1, x = m.tiles[rank - 1];
+          if (!x) { if (rank === 2 && m.tiles[0]) noSecond++;
+            if (t.lv || t.n !== null || t.id) fail(where, t.slab + ': no ' + (rank === 2 ? 'other ' : '') + 'item is ranked and the tile reads ' + JSON.stringify([t.name, t.lv, t.n])); continue; }
           if (t.name !== nameOf(x.e) || t.n !== fmt(x.n) || (t.lv || null) !== (x.lv == null ? null : String(x.lv)) || t.share !== pct0(x.n, total))
             fail(where, t.slab + ': tile ' + JSON.stringify([t.name, t.lv, t.share, t.n]) + ', the file ' + JSON.stringify([nameOf(x.e), x.lv, pct0(x.n, total), x.n]));
           if (rank === 2) {
-            if (m.ranked[0].ik === x.ik) { sameItem++; if (t.with1 !== null) fail(where, t.slab + ': one item at two levels on the two tiles, and "with #1 ' + t.with1 + '%" is printed'); }
-            else { const both = m.rows.filter(r => r.ks.includes(m.ranked[0].k) && r.ks.includes(x.k)).length;
-              if (t.with1 !== (100 * both / total).toFixed(0)) fail(where, t.slab + ': with #1 ' + t.with1 + '%, the file ' + (100 * both / total).toFixed(0) + '% (n=' + both + ')'); }
+            if (m.ranked[1] !== x) skipped++;                 // the runner-up was the first tile's item again
+            const first = tiles.find(q => q.fold === t.fold && !/2nd/.test(q.slab));
+            if (!t.id || !first || first.id === t.id) fail(where, t.slab + ': the two tiles are one item (' + t.name + ', item ' + t.id + ')');
+            const both = m.rows.filter(r => r.ks.includes(m.tiles[0].k) && r.ks.includes(x.k)).length;
+            if (t.with1 !== (100 * both / total).toFixed(0)) fail(where, t.slab + ': with #1 ' + t.with1 + '%, the file ' + (100 * both / total).toFixed(0) + '% (n=' + both + ')');
           }
         }
       }
       // ---- fold-outs: main hand, chest, and the two pools
       const folds = [['s' + F.slots.indexOf(15), 'slot'], ['s' + F.slots.indexOf(4), 'slot'], ['trk', 'pool'], ['ring', 'pool']];
+      const shareFold = {};
       for (const [fid, kind] of folds) {
         const tl = page.locator('#cs-doll .gtile[data-fold="' + fid + '"]').first();
         if (!(await tl.count())) continue;
@@ -294,6 +345,7 @@ const readFoldAny = () => {
         }
         if (tie) { capTies++; await tl.click(); await page.waitForTimeout(120); continue; }
         const rows = fo.rows;
+        shareFold[fid] = rows.map(r => [r.head, r.res, r.lv, r.name, r.level, r.share, r.n]);
         const heads = rows.filter(r => r.head).map(r => r.lv === '' ? null : +r.lv);
         const wantHeads = [...lvT.keys()].sort((a, b) => ((a == null) - (b == null)) || (b - a));
         if (JSON.stringify(heads) !== JSON.stringify(wantHeads)) fail(where, fid + ': the level heads are ' + JSON.stringify(heads) + ', the levels worn are ' + JSON.stringify(wantHeads));
@@ -381,15 +433,77 @@ const readFoldAny = () => {
         }
         await tl.click(); await page.waitForTimeout(120);                  // close it again
       }
-      // ---- the lean reading keeps to items
-      if (await page.locator('#cs-gearmode button[data-gm="lean"]').count()) {
+      // ---- the lean reading: Share's tiles with a tint, the ranking counted from the levels, the fold-outs by level with their marks
+      const ib = (F.specs[st.sk] || {}).ibase || null;
+      const baseOf = sis => { let b = null; if (Array.isArray(ib)) for (const si of sis) { const x = si >= 0 ? ib[si] : null; if (typeof x === 'number' && isFinite(x) && (b === null || x > b)) b = x; } return b; };
+      const hasLean = await page.locator('#cs-gearmode button[data-gm="lean"]').count();
+      if (!!hasLean !== (baseOf(F.slots.map((_, si) => si)) != null)) fail(where, 'the file ' + (hasLean ? 'has no baseline for this spec and the page offers' : 'has levels and a baseline for this spec and the page does not offer') + ' the lean reading');
+      if (hasLean) {
         await page.locator('#cs-gearmode button[data-gm="lean"]').click(); await page.waitForTimeout(250);
-        const lt = await page.evaluate(readTiles); leanSeen++;
-        if (lt.some(t => t.lv)) fail(where, 'the lean reading prints a level on a tile');
-        for (const t of lt.filter(t => t.fold[0] === 's')) { const si = +t.fold.slice(1), m = slotModel(si); const best = Math.max(0, ...[...m.icnt.entries()].filter(([v]) => m.Vs[v - 1]).map(x => x[1]));
-          if (t.n !== fmt(best)) fail(where, 'lean reading, slot ' + F.slots[si] + ': tile n=' + t.n + ', the item count is ' + best); }
-        for (const [fid, kind] of [['s' + F.slots.indexOf(15), 'slot'], ['s' + F.slots.indexOf(4), 'slot'], ['trk', 'pool'], ['ring', 'pool']]) await itemFold(fid, kind, 'lean reading');
+        const lt = await page.evaluate(readTiles), rk = await page.evaluate(readRanking); leanSeen++;
+        // the tiles are Share's
+        if (lt.length !== tiles.length) fail(where, 'lean reading: ' + lt.length + ' tiles, Share has ' + tiles.length);
+        else lt.forEach((t, q) => { const s = tiles[q]; if (t.cut.length) fail(where, 'lean reading, tile ' + t.fold + ': cut on its meta line: ' + JSON.stringify(t.cut));
+          if (JSON.stringify([t.fold, t.name, t.lv, t.share, t.n, t.with1, t.slab]) !== JSON.stringify([s.fold, s.name, s.lv, s.share, s.n, s.with1, s.slab])) fail(where, 'lean reading, tile ' + t.fold + ': ' + JSON.stringify([t.name, t.lv, t.share, t.n, t.with1]) + ', Share shows ' + JSON.stringify([s.name, s.lv, s.share, s.n, s.with1]));
+          if (t.pos !== s.pos) fail(where, 'lean reading, tile ' + t.fold + ': its name, meta line and icon sit at ' + t.pos + ' in the tile, in Share at ' + s.pos + ' (nothing in a tile moves between the two readings)'); tilePos++; });
+        // the ranking, recounted from the file: one row per cell
+        if (!rk || JSON.stringify(rk.th) !== JSON.stringify(['slot', 'item', 'lean', 'n'])) fail(where, 'lean reading: the ranking\'s columns are ' + JSON.stringify(rk && rk.th));
+        if (rk && /lean covers/.test(rk.head)) fail(where, 'lean reading by level: the head states a coverage (' + rk.head + ')');
+        const cells = new Map(); for (const t of lt) if (!cells.has(t.fold)) cells.set(t.fold, t);
+        const want = new Map();
+        const sisOf = fid => fid[0] === 's' ? [+fid.slice(1)] : st.pool[fid].map(x => F.slots.indexOf(x));
+        for (const fid of cells.keys()) { const sis = sisOf(fid), base = baseOf(sis); let W = 0, A = 0;
+          for (const i of st.idx) { let known = false, up = false; for (const si of sis) { const x = si < 0 ? null : lvOf(ilV(si, i)); if (x == null) continue; known = true; if (base != null && x > base) up = true; } if (known) { W++; if (up) A++; } }
+          want.set(fid, { base, W, A, lean: (base != null && W > 0) ? 100 * A / W : null, lab: fid[0] === 's' ? SLOT_LABEL[F.slots[+fid.slice(1)]] : POOL_LABEL[fid] }); }
+        const mx = Math.max(0, ...[...want.values()].map(w => w.lean == null ? 0 : w.lean));
+        if (rk && rk.rows.length !== want.size) fail(where, 'lean reading: ' + rk.rows.length + ' ranking rows for ' + want.size + ' cells');
+        for (const [fid, w] of want) { leanRows++;
+          const r = rk && rk.rows.find(x => x.slot === w.lab); if (!r) { fail(where, 'lean reading: no ranking row for ' + w.lab); continue; }
+          const wl = w.lean == null ? '–' : w.lean.toFixed(0) + '%', wn = w.base == null ? 'n=' + fmt(w.W) : 'n=' + fmt(w.A) + ' of ' + fmt(w.W);
+          if (w.base == null) noBase++; if (sisOf(fid).length === 2 && ib && ib[sisOf(fid)[0]] != null && ib[sisOf(fid)[1]] != null && ib[sisOf(fid)[0]] !== ib[sisOf(fid)[1]]) twoBase++;
+          if (r.lean !== wl || r.n !== wn) fail(where, 'lean reading, ' + w.lab + ': the page ' + r.lean + ' ' + r.n + ', the file ' + wl + ' ' + wn + ' above ' + w.base);
+          if (r.title !== (w.base == null ? '' : 'measured against item level ' + w.base)) fail(where, 'lean reading, ' + w.lab + ': the hover names ' + JSON.stringify(r.title) + ', the baseline is ' + w.base);
+          if (r.top !== cells.get(fid).name) fail(where, 'lean reading, ' + w.lab + ': top piece ' + r.top + ', its tile shows ' + cells.get(fid).name);
+          const wt = w.lean == null ? '' : (mx > 0 ? w.lean / mx : 0).toFixed(3);
+          for (const t of lt.filter(t => t.fold === fid)) if (t.tint !== wt || t.lean !== (w.lean != null) || t.leanx !== (w.lean == null)) fail(where, 'lean reading, ' + w.lab + ': the tile\'s tint is ' + JSON.stringify([t.tint, t.lean, t.leanx]) + ', its row gives ' + wt); }
+        // the ranking sorts on every column: Slot, n (the players above; a row without a baseline last), Top piece (by name, either way), then
+        // Lean % again, which is how it opens
+        if (rk && rk.rows.length > 2) { leanSorts++;
+          const A = r => / of /.test(r.n) ? +r.n.match(/^n=([\d,]+) of/)[1].replace(/,/g, '') : -1, Lp = r => r.lean === '–' ? -1 : +r.lean.replace('%', '');
+          for (const [col, ok] of [['slot', rs => rs.every((r, q) => !q || rs[q - 1].slot.localeCompare(r.slot) >= 0)], ['n', rs => rs.every((r, q) => !q || A(rs[q - 1]) >= A(r))], ['item', rs => { const t = rs.map(r => r.top).filter(x => x !== 'other / none' && x !== 'unnamed item'); return t.every((x, q) => !q || t[q - 1].localeCompare(x) >= 0) || t.every((x, q) => !q || t[q - 1].localeCompare(x) <= 0); }], ['lean', rs => rs.every((r, q) => !q || Lp(rs[q - 1]) >= Lp(r))]]) {
+            await page.locator('table.cs-lean th[data-c="' + col + '"]').click(); await page.waitForTimeout(120);
+            const r2 = await page.evaluate(readRanking);
+            if (!r2 || r2.rows.length !== rk.rows.length || !ok(r2.rows)) fail(where, 'lean reading: sorted on ' + col + ' the ranking is not in that order (' + (r2 ? r2.rows.map(r => r.slot + ' ' + r.lean + ' ' + r.n).join('; ').slice(0, 200) : 'no table') + ')');
+            if (col === 'n') { await page.locator('table.cs-lean th[data-c="n"]').click(); await page.waitForTimeout(120);
+              const r3 = await page.evaluate(readRanking), k = r3 ? r3.rows.filter(r => A(r) >= 0).length : 0;
+              if (!r3 || !r3.rows.every((r, q) => q < k ? (A(r) >= 0 && (!q || A(r3.rows[q - 1]) <= A(r))) : A(r) < 0)) fail(where, 'lean reading: sorted on n a second time the ranking is not ascending with the rows without a baseline last (' + (r3 ? r3.rows.map(r => r.slot + ' ' + r.n).join('; ').slice(0, 200) : 'no table') + ')'); } } }
+        // the fold-outs: Share's table by level, row for row, and the marks
+        for (const [fid] of folds) {
+          const tl = page.locator('#cs-doll .gtile[data-fold="' + fid + '"]').first(), w = want.get(fid);
+          if (!(await tl.count()) || !w || !shareFold[fid]) continue;
+          await tl.click(); await page.waitForTimeout(200);
+          if (!(await page.locator('#cs-fold').count())) { await tl.click(); await page.waitForTimeout(200); }
+          if (fid[0] !== 's' && await page.locator('#cs-poolview button[data-pv="each"]').count()) { await page.locator('#cs-poolview button[data-pv="each"]').click(); await page.waitForTimeout(150); }
+          const fo = await page.evaluate(readFold); leanFolds++;
+          if (fo.sid !== 'cs:foldlv' || JSON.stringify(fo.th.map(h => h.c)) !== JSON.stringify([null, 'item', 'level', 'share', 'n'])) fail(where, 'lean reading, ' + fid + ': not the table by level (' + fo.sid + ', ' + JSON.stringify(fo.th.map(h => h.c)) + ')');
+          if (JSON.stringify(fo.rows.map(r => [r.head, r.res, r.lv, r.name, r.level, r.share, r.n])) !== JSON.stringify(shareFold[fid])) fail(where, 'lean reading, ' + fid + ': the rows are not Share\'s rows');
+          if (fo.rows.some(r => r.cells !== 5)) fail(where, 'lean reading, ' + fid + ': a row of ' + fo.rows.find(r => r.cells !== 5).cells + ' cells under five columns');
+          const wantMark = x => (x == null || w.base == null) ? '' : (x > w.base ? 'up' : x === w.base ? 'base' : '');
+          const hold = (ms, flat) => { for (const m of ms) { leanMarks++; const x = (m.lv == null || m.lv === '–') ? null : +m.lv, wm = (flat ? !m.res : m.head) ? wantMark(x) : '';
+            if (m.mark !== wm) fail(where, 'lean reading, ' + fid + (flat ? ', one list' : '') + ': level ' + m.lv + (m.head ? ' (head)' : '') + ' is marked "' + m.mark + '", against the baseline ' + w.base + ' it is "' + wm + '"');
+            if (m.title !== (wm === 'base' ? 'measured against item level ' + w.base : '')) fail(where, 'lean reading, ' + fid + ': the hover on level ' + m.lv + ' is ' + JSON.stringify(m.title));
+            if (m.paint !== (wm === 'up') || m.dot !== (wm === 'base') || m.rule) fail(where, 'lean reading, ' + fid + ': level ' + m.lv + ' marked "' + wm + '" is drawn with ' + JSON.stringify([m.paint, m.dot, m.rule]) + ' (wash, dot, rule)'); } };
+          const ms = await page.evaluate(readMarks); hold(ms, false);
+          if (ms.filter(m => !m.head && !m.res).length > 1) { leanFlat++;
+            await page.locator('#cs-fold table.cs-fold th[data-c="share"]').click(); await page.waitForTimeout(150);
+            const m2 = await page.evaluate(readMarks); if (m2.some(m => m.head)) fail(where, 'lean reading, ' + fid + ': sorted on Share the table still has head rows'); hold(m2, true);
+            await page.locator('#cs-fold table.cs-fold th[data-c="level"]').click(); await page.waitForTimeout(150); }
+          await tl.click(); await page.waitForTimeout(120);
+        }
         await page.locator('#cs-gearmode button[data-gm="share"]').click(); await page.waitForTimeout(150);
+        // and Share prints no mark
+        const tl0 = page.locator('#cs-doll .gtile[data-fold="' + folds[0][0] + '"]').first();
+        if (await tl0.count()) { await tl0.click(); await page.waitForTimeout(150); const m0 = await page.evaluate(readMarks); if (m0.some(m => m.mark || m.title)) fail(where, 'Share: a level of the fold-out carries the lean reading\'s mark'); await tl0.click(); await page.waitForTimeout(100); }
       }
     }
     console.log(role + ': ' + nchips + ' specs on the ladder');
@@ -398,10 +512,11 @@ const readFoldAny = () => {
   }
   for (const s of samples) console.log('  ' + s);
   for (const e of errs) fail('page', e);
-  console.log(specs + ' specs, ' + fmt(tilesChecked) + ' tiles and ' + fmt(foldRows) + ' fold-out rows read against the file; the sort checked on ' + sortsChecked + ' fold-outs, the lean reading on ' + leanSeen + ' specs; ' + fmt(itemRows) + ' rows of item tables and ' + fmt(pairRows) + ' By-pair rows held against the item counts');
+  console.log(specs + ' specs, ' + fmt(tilesChecked) + ' tiles and ' + fmt(foldRows) + ' fold-out rows read against the file; the sort checked on ' + sortsChecked + ' fold-outs, the lean reading on ' + leanSeen + ' specs (' + fmt(leanRows) + ' ranking rows, the ranking sorted on ' + leanSorts + ', ' + leanFolds + ' fold-outs, ' + fmt(leanMarks) + ' level cells, ' + leanFlat + ' also as one list, ' + fmt(tilePos) + ' tiles measured against Share\'s); ' + fmt(itemRows) + ' rows of item tables and ' + fmt(pairRows) + ' By-pair rows held against the item counts');
   if (!specs || !tilesChecked) fail('coverage', 'no spec and no tile was read: nothing was checked');
   if (!il && !itemRows) fail('coverage', 'the file ships no levels and no item table was read');
-  console.log('seen on the way: ' + emptyHeads + ' levels with a head and no listed row, ' + sameItem + ' pooled pairs of one item at two levels, ' + moreRows + ' fold-outs past the ten-item cap, ' + capTies + ' checks left out for a tie at the cap');
+  if (il && (!leanSeen || !leanRows || !leanMarks || !leanFlat)) fail('coverage', 'the file ships levels and the lean reading was not read (' + leanSeen + ' specs, ' + leanRows + ' rows, ' + leanMarks + ' level cells, ' + leanFlat + ' flat lists)');
+  console.log('seen on the way: ' + emptyHeads + ' levels with a head and no listed row, ' + skipped + ' second pooled tiles that passed over the first tile\'s item, ' + noSecond + ' with no other item to name, ' + moreRows + ' fold-outs past the ten-item cap, ' + capTies + ' checks left out for a tie at the cap; in the lean reading ' + noBase + ' rows without a baseline and ' + twoBase + ' pooled rows with two different baselines');
   if (il && !moreRows) fail('coverage', 'no fold-out with more than ten listed items was met at either lens: the cap and the "more listed" row were not held against the file');
   console.log(failures ? failures + ' FAILED' : 'every check passed');
   await browser.close();

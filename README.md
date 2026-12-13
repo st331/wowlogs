@@ -172,7 +172,9 @@ site; git history keeps the daily seeds up to 2026-09-14 only.
     them (on the 16-day export Demonology is within 1% of Subtlety at every
     level from +16 to +22; on the two resets it reads 11% behind it in
     +18..+23, because 58% of its parses there are +18/+19 against 18%). That
-    changes what every figure means and is left to the owner.
+    changes what every figure means and is left to the owner. One comparison
+    does hold it equal: a spec against itself across time (Pulse on the
+    owner's word, Compare: Time by extension; next point).
   - *What it cannot do.* The factor removes a dungeon's damage level, not how
     well a spec does there against the others, so a spec played mostly in one
     dungeon is still measured mostly there: Assassination read 3% over
@@ -191,6 +193,83 @@ site; git history keeps the daily seeds up to 2026-09-14 only.
     export (28 October to 13 November) is named. The 15:40 UTC build of the
     same day read 18.3% and 3.4% in the default view, 21.3% and 6.6% in the
     replica (2.8% at an equal floor).
+* **A time comparison holds the key mix equal (2026-12-13; the owner, asked
+  whether Pulse should be standardised for key mix: "sure").**
+  - *Why.* A spec's key mix differs from one period to the next, and DPS
+    rises about 5.5% a level, so a change between two periods was partly a
+    change in which keys were logged. On the build of 2026-12-13 06:34 UTC,
+    +10..+24, all completed runs, p85, this reset against the last:
+    Windwalker read +11.6% with an average key of 14.21 against 13.74, and
+    +0.8% at an equal key mix; Retribution +8.8% and +1.1%. In the view the
+    page opened on that day (+19..+24, timed) the ten specs with 100 or more
+    parses on both sides moved by a median of 0.5 point and at most 2.0
+    (Demonology from -1.7% to +0.3%); the mix does not always climb (ten
+    specs sat higher than last reset there, sixteen lower).
+  - *Rule.* One side is the reference and the other is re-read at the
+    reference's key mix, per spec as drawn (with its hero talent when the
+    split is on) and inside the filters in force. A parse of the re-read side
+    counts `reference share of the spec's parses at its key level ÷ own share
+    there`; the weights add up to that side's real parse count. A level the
+    re-read side has no parse at hands the reference's share there to the
+    levels it has on either side, in proportion to how near each is, so that
+    share keeps its average key (a level half way between two gives each a
+    half); past the end of the re-read side's ladder the share goes to its
+    last level. A level only the re-read side has counts 0. The average is
+    then the weighted mean and a percentile the weighted quantile: values
+    ascending, each at the middle of its own weight, the first at 0 and the
+    last at 1, linear in between, which with equal weights is the page's
+    ordinary percentile. No parse's value changes; only how much a parse of
+    one side counts in a comparison does. Every figure of a period selected
+    alone, and every comparison between specs, is still unadjusted for key
+    level. Equal mixes, or one key level in view, leave the side exactly as
+    it was.
+  - *What reads it.* The owner was asked about Pulse; Compare: Time is the
+    maintainer's reading of that answer (`fleet/user_prefs.md` #52).
+    **Compare: Time** re-reads period B at period A's mix:
+    the ghost bar, the % badge, the gain/loss sort, the tooltip's B column,
+    the Data Table's B and Δ columns and the Spec Frame's B figures, for DPS
+    (average, lens percentile, the logged pair, there/elsewhere), average
+    deaths and Deathless %. Period B's figure under Compare is therefore not
+    what that period prints when it is selected alone (Windwalker above:
+    394,547 alone, 436,503 as B). The tooltip's **Average key** of B is the
+    key B is read at: equal to A's whenever A's levels sit inside B's
+    ladder, and off it by what could not be matched when they do not, short
+    of it where A reaches above B's ladder and past it where A reaches below
+    (Fire with the minimum-characters gate at 1, 9 against 12 parses: A
+    +23.0, B +21.8 as read, +20.6 its own).
+    **Pulse** re-reads last reset at this reset's mix: the change, the
+    earlier rank and the word. Its thin mark is decided on what last reset's
+    parses count as there (the weights' sum squared ÷ the sum of their
+    squares: all of them when they count alike), and its hover prints both
+    numbers when the second, rounded down, is the smaller (that day with
+    the gate at 1: Unholy "33 parses last reset count as 19 at this reset's
+    key levels"; under 25 parses, Fire "only 12 parses last reset, counting
+    as 3 ...").
+  - *What stays as the period holds it.* Period A, always. Every count
+    (parses, runs, characters, the minimum-characters gate and "thin B"),
+    the median key, ratings, and everything with Compare off except the
+    Pulse board. The Gear and Skill axes and the Archon replica are not
+    re-read (the Gear axis prints each cohort's median key as its own
+    qualifier). Trajectory draws each day's or reset's own level, and its
+    Slope sort ranks the change in those levels with the key mix left in.
+  - *What it cannot do.* There is no floor and no cap: a spec with a handful
+    of parses can rest on one of them (Devastation, with the
+    minimum-characters gate at 1: two parses on each side of that day's
+    Pulse, moved from +11.2% to +52.3%; it is marked thin).
+    Under Compare the parse counts printed are the real ones and nothing
+    marks a period B whose weight rests on a few of them. Where the
+    reference holds levels past the end of the other side's ladder the mix
+    is brought closer, not made equal. The reference is A in Compare and
+    this reset in Pulse, so with A = last reset and B = this reset the two
+    read the same pair of resets from opposite ends and a thin spec can
+    point one way on each. A parse that counts for several sits at the
+    middle of its weight, so a heavy parse at the top of the list makes
+    every percentile read lower than counting it as that many parses would
+    (the top parse counting 3 among 100: p85 reads where the repeat count
+    has p84.2; counting 5 among 30: p79.8). A share handed across a gap
+    keeps its average key, not its DPS: the figure then leans on the few
+    parses at the gap's two ends. The dungeon adjustment is applied first
+    and is not part of the weights.
 * **Deaths** are counted per player from the report's raw death events.
 * **Hero talents** come from an offline SimulationCraft trait-tree mapping
   (`build_hero_map.py`). Parses whose log carries no combatant info arrive
@@ -269,7 +348,8 @@ two at a patch it is ahead of the regions still waiting):
   axis — Off | Time (a second period) | Skill (a second percentile of the same
   parses) | Gear (a second item-level cohort of the same period, set by that
   same single thumb) — with the B side drawn as grey ghost bars and a % badge
-  for A's change vs B.
+  for A's change vs B. On the Time axis B is read at A's key mix (see Scope
+  and caveats).
 * Trajectory plots over **time**, **key level** or **item level** — the last
   answers how a spec scales with gear, with the key-level confound printed.
 * **⚖ Dungeon-adjusted** (lens bar, on by default): DPS scaled to the average
@@ -285,8 +365,9 @@ two at a patch it is ahead of the regions still waiting):
   The Omnium Folio).
 * The Character screen's **Gear** tab counts an item **per item level**: the
   344 version of a weapon, trinket or armour piece is one entry and its 341
-  version another, and a slot's fold-out lists them clustered by level (see
-  Gear by item level).
+  version another, and a slot's fold-out lists them clustered by level; its
+  **Upgrade lean** reading ranks the slots by the share of players in view
+  wearing a piece above the slot's usual level (see Gear by item level).
 
 ## Data dictionary (`data/mythic_runs.csv.gz`)
 
@@ -502,14 +583,51 @@ separate weapons/trinkets/armor etc. cluster 344s with other 344s, 341s with 341
   so the doll keeps its size. Which items are
   listed, the floor of three wearers, "N more listed" and "other / none" are decided on the
   item, so a level never pushes an item off the list. The two pooled tiles of the trinkets
-  and of the rings are the two most-worn (item, level) entries over both sockets among the
-  listed items; the second may be the first's item at another level, and "with #1" (the
-  players wearing both, each at the level shown) is then left out.
-* **What stays on the item.** The Upgrade lean reading (it is by slot) and the By-pair
-  reading of the pooled sockets count items and print no level. A slot's median level is
-  still not printed (the owner, 2026-08-30: "I don't care about the ilevels for the slots").
+  and of the rings are two items (the owner, 2026-12-13, asked whether the second tile should
+  always be a different item: "I don't care, whatever you think works better"): over both
+  sockets, among the listed items, the first is the most-worn (item, level) entry and the
+  second the most-worn entry of another item, never the first's item at another level or
+  under another embellishment. So "with #1" (the players wearing both, each at the level
+  shown) is always printed, and the first item's other levels are in the fold-out. A pool
+  with one listed item has no second tile to fill. The item reading elects its two tiles
+  the same way.
+* **The page, Upgrade lean reading (the owner, 2026-12-13, asked "Should Upgrade lean also
+  split by level?": "yes").** Its tiles are the Share reading's tiles, item at a level, with
+  the lean's tint. The figure itself is now counted from the levels: for a slot, **Lean %**
+  is the share of the players in view wearing a piece of known level there whose piece sits
+  above the slot's baseline (`ibase` in the file: the slot's most common level, which need
+  not be a majority's, over the spec's whole tally of the kept resets; the owner, 2026-09-09: "upgrade lean should
+  be slot based, not item based"). The ranking prints both counts (`n=35 of 49`), the rings
+  and the trinkets are one line each (a player wearing a piece above the line in either
+  socket counts once; a pair with two baselines takes the higher), and the hover of a slot
+  is its baseline and nothing else ("measured against item level 334"): the baseline is
+  fixed over the kept resets while the count is of the view, so a row can read above 50%
+  against it. A slot without a baseline prints a dash and its wearers alone, and sorts last.
+  The count is over the gear-known parses in view, as the Share reading counts (the per-item
+  rates were counted per character), it follows every filter and needs no floor: there is no
+  floor of 40 wearers, of half the slot covered or of six slots any more, no coverage column
+  and no "lean covers" in the head, because every equipped piece has a level. Until that day
+  the figure was a mix of per-item rates fixed at build time over three resets, weighted by
+  the items in view. On the build of 2026-12-06 the opening lens had a figure in 136 cells:
+  the count read higher in 82, the same in 54 (53 of them 0% both ways) and lower in none, by
+  a median of 33 points over the 83 cells not at 0% in both (Assassination's head 32% then,
+  78% counted). A pooled row counts a player with a piece above the line in either socket, so
+  it reads at least what either socket reads alone (Assassination's trinkets on 2026-12-13:
+  80%, the two sockets 55% and 24%). The fold-outs are the Share reading's tables by level, with the
+  levels above the baseline washed and a dot before the baseline's number (on the head rows;
+  on every row once the table is one list); the two per-item columns, "Fixed lean %" and
+  "Field", are not drawn by level.
+* **What stays on the item.** The By-pair reading of the pooled sockets counts items and
+  prints no level. A slot's median level is still not printed (the owner, 2026-08-30: "I
+  don't care about the ilevels for the slots"); a baseline appears only in a hover and as a
+  mark on a level that is already a row.
 * **A file without the level columns** (an older build), or with level columns the decoder
-  cannot trust (a level listed twice, a row pointing past the list), draws the tab as it was.
+  cannot trust (a level listed twice, a row pointing past the list), draws the tab as it was:
+  item tiles, item tables, and the lean reading from the per-item rates with its floors, every
+  figure unchanged. What differs from before 2026-12-13: the second pooled tile is never the
+  first's item under another embellishment, and three hovers are reworded (the second tile's
+  and its "with #1", and a ranking row's, which reads "measured against item level N" and no
+  more).
 
 ## Cadence and quota
 
@@ -628,8 +746,8 @@ a mark for every run that is sent and two requests at most, the stops, the Folio
 line, and that the trait union, the builder and the gear export read the journal after it as
 before, with the Folio), `test_gear_levels.py`
 (the Gear tab's count per item level: the decoder's level columns, the variant counts, the
-tile's pick, the level clusters and the pooled sockets, cut out of `site/index.html` and
-executed under node),
+tile's pick, the level clusters, the pooled sockets, the election of the two pooled tiles
+and the lean counted from levels, cut out of `site/index.html` and executed under node),
 `test_build_baselines.py` (cells, tiers, shards, the round trip), `test_backfill.py` (the
 backfill switch and mode), `test_cadence.py` (the cadence file, the cap every client
 resolves, the Chain step's decision, the cron and the watchdog threshold pinned to the file),
@@ -637,14 +755,16 @@ resolves, the Chain step's decision, the cron and the watchdog threshold pinned 
 `test_dps_clock.py` (the real builder run in a temporary copy on the export: the published DPS is
 the collector's own column, on the fight clock), `test_dn_math.py` (the page's dungeon-adjustment
 functions cut out of `site/index.html` and executed under node against a reference written from
-the rule), `test_retention_warn.py` (the page's part-filled-reset sentence and its Compare: Time
+the rule), `test_kmix_math.py` (the key-mix weights, the weighted percentile, what Compare: Time
+re-reads of period B and Pulse's read of last reset, cut out of `site/index.html` and executed
+under node against a reference written from the rule), `test_retention_warn.py` (the page's part-filled-reset sentence and its Compare: Time
 rule, cut out of `site/index.html` and executed under node: the sentence in four time zones,
 Compare over every sequence of up to four clicks), `test_talent_string.py` (the game's talent import string: the bit layout by hand, and
 160 strings the game itself exported, four per spec, reproduced character for character from the
 logged talents alone), `test_talent_trees.py` (a spec's talent panes hold what the game shows
 that spec, and every listed build carries its import string). The workflow tests need PyYAML, the
 builder's need pandas and numpy.
-`test_dn_math.py` and `test_retention_warn.py` need node and `test_dps_clock.py` the export: without them they print SKIP and
+`test_dn_math.py`, `test_kmix_math.py` and `test_retention_warn.py` need node and `test_dps_clock.py` the export: without them they print SKIP and
 exit with status 3, which the loop above reports as SKIP, not ok.
 
 The 160 strings in `scripts/fixtures/talent_strings.json` stand on the talent trees of the game
@@ -655,14 +775,17 @@ that class's strings and says how many it left out. Collect new ones then:
 talents only, no character identity is written).
 
 Not in the loop, because it needs a browser (Playwright with Chromium): the figures the page
-PRINTS. `node scripts/check_dn_oracle.js <site URL> dump.json` walks 19 views of the published
-page and writes down what it computed for every spec; `python3 scripts/check_dn_oracle.py
+PRINTS. `node scripts/check_dn_oracle.js <site URL> dump.json` walks 27 views of the published
+page (nine of them Compare: Time) and writes down what it computed for every spec and what the
+Pulse board holds in each, and holds the drawn Pulse changes, their hovers and the Data Table's
+B column against those; `python3 scripts/check_dn_oracle.py
 data.json.gz dump.json` recomputes all of it from the payload that site serves (download
 `<site URL>/data.json.gz`, or `<site URL>/data.json` when the site serves that instead: the
 builder ships the payload plain under 8 MB, which at three resets needs a very quiet week, and
-the check reads either) and the rule (9,887 values on 2026-11-13, 0 mismatches). `PAGE=site/index.html` checks the working tree's page against the
-live data before a push. Run it after any change to `aggregate`, `aggregateElite` or `dnFields`:
-`test_dn_math.py` covers the factors, not what reads them.
+the check reads either) and the rule (25,504 values and 777 drawn cells on 2026-12-13, 0 mismatches). `PAGE=site/index.html` checks the working tree's page against the
+live data before a push. Run it after any change to `aggregate`, `aggregateElite`, `dnFields`,
+`kmixStd`, `kmixPrev` or `renderPulse`: `test_dn_math.py` and `test_kmix_math.py` cover the maths, not what
+reads it.
 
 `node scripts/check_talent_page.js <site URL>` opens the Talents tab of every spec at 1920x1080:
 the three panes fit with no horizontal scroll, no spec shows more than two hero trees or a node
@@ -681,16 +804,28 @@ table.
 `node scripts/check_gear_page.js <site URL>` opens the Gear tab of every spec on the ladder
 under each role at 1920x1080 and holds what it prints against `builds.json.gz`, which it
 fetches and decodes itself: every slot tile's item, level, share and n; the two pooled tiles
-of the trinkets and of the rings, their share and their "with #1"; in the fold-outs of the
+of the trinkets and of the rings, their share and their "with #1", and that the two are never
+one item; in the fold-outs of the
 main hand, the chest, the trinkets and the rings, each level's head row and the variants
 listed under it, the residual rows, and the sort of every column; the By-pair reading (each
-pair once, with the players wearing exactly those two items); in the lean reading, no level
-on a tile and the same four fold-outs as item tables; that no figure on a tile is cut and an
+pair once, with the players wearing exactly those two items); in the lean reading, that every
+spec with a baseline has it, that its tiles are the Share reading's, every row of the ranking
+recounted from the file (baseline, both counts, share, hover, top piece, tint), that nothing
+inside a tile sits elsewhere than in the Share reading, the ranking's four sorts (n both ways),
+and the same four fold-outs row for row with their marks as drawn (a wash above
+the baseline, a dot on it, no rule), clustered and as one list;
+on a file without levels, the lean reading as item tables with their two fixed columns; that
+no figure on a tile is cut and an
 open fold-out's column heads stay on the screen through a sort click; that a spec with ten
 gear-known parses or more has its doll. The pooled sockets are named in the check, not taken
 from the page. It does all of it twice, at the lens the page opens with and with everything
 kept, every key level and all completed runs, where slots have more than ten listed items
-(4,295 fold-out rows, 745 rows of item tables, 477 By-pair rows and 42 fold-outs past the cap
-on 2026-12-06). Exit status 3 when every check passed on a site whose file carries no item
+(3,277 fold-out rows, 327 ranking rows, 5,814 level cells of the lean reading, 411 By-pair
+rows and 33 fold-outs past the cap on 2026-12-13). Exit status 3 when every check passed on a site whose file carries no item
 levels: the page must then print none and draw the item tables, which are held against the
-item counts. Run it after any change to the Gear pane or to `builds_sidecar`'s item columns.
+item counts. The site's data cannot show every rule of the lean reading (on 2026-12-13 no
+pooled pair had two different baselines and no drawn slot lacked one): `python3
+scripts/gear_baseline_fixture.py <builds.json.gz> <out>` writes a copy with such baselines to
+serve in its place, and the check's "seen on the way" line counts the rows without a baseline
+and the pooled rows with two that it met. Run it after any change to the Gear pane or to
+`builds_sidecar`'s item columns.

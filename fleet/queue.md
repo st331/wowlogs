@@ -28,10 +28,12 @@ crux of any future attempt.
 
 ## In flight
 
-- **IN WORK (owner's answers of 2026-12-13, user_prefs #51):** Pulse and Compare standardised
-  for key mix; the Upgrade lean reading split by item level; the second pooled tile a
-  different item from the first. Three resets stay. Still to be answered in plain words:
-  whether a stopped Folio collection should open the "Refresh stalled" issue.
+- **SHIPPED 2026-12-13 (owner's answers of that day, user_prefs #51 to #53; checklist AS, AT,
+  AU):** a comparison of two periods holds the key mix equal (Pulse, and Compare: Time by my
+  reading); the Upgrade lean reading by item level, its figure counted from the levels; the
+  second pooled tile another item than the first. Three resets stay. ASKED AGAIN IN PLAIN
+  WORDS in the report of that day, and nothing changed until answered: whether a stopped
+  Folio collection should also open the "Refresh stalled" issue that emails the owner.
 
 - **The Folio backfill is DONE (2026-12-06, checklist 329).** The switch file is deleted; the
   code stays and is inert without it. Do NOT start another backfill of anything without the
@@ -260,11 +262,17 @@ until the backlog is gone.
 
 ## Known open
 
-- **Gear by item level, open with the owner (2026-12-06, user_prefs #49).** Whether the pooled
-  second tile should be a different item when the two most-worn entries are one item at two
-  levels, and whether the Upgrade lean reading should split by level too. The browser
-  reviewer's findings are in checklist 320; the reviewer of the tests' strength had not
-  reported when this was written.
+- **Lean by level, left open (2026-12-13, user_prefs #53; not asked of the owner).** Whether
+  the two fixed per-item columns ("Fixed lean %", "Field") should come back beside the
+  levels. And one thing older than the change that it makes easier to notice: any re-render
+  with a long fold-out open (a lens move, the Share / Upgrade lean switch) puts the table's
+  inner scroll back at the top; the fix would be to restore `.fold-w` scrollTop in
+  `wireScreen` when the same fold-out stays open under the same sort.
+- **Key mix, left open (2026-12-13, user_prefs #52; not asked of the owner).** Trajectory
+  still draws each reset with its own key mix. Under Compare: Time nothing marks a period B
+  whose weight rests on a few parses (Pulse has its thin mark). Swapping A and B is not a
+  mirror: the reference changes with it. The widest compare renders about a third slower
+  (416 ms to 549 ms, all roles, keys 2 to 25, hero split, B = everything kept).
 - **A string item level would crash the builder (found 2026-12-06, older than the split).**
   `builds_sidecar`'s median over a slot's levels assumes numbers. Warcraft Logs gives whole
   numbers, so nothing fails today; guard it with the same `_lvl` reading the new columns use.
@@ -297,8 +305,9 @@ until the backlog is gone.
   letting the loop take another rung.
 - **Six specs were never measured** — Evoker Augmentation/Devastation, Druid Restoration, Paladin
   Holy, DK Frost, Shaman Restoration are not reachable through the chart view the drivers used.
-- **The Upgrade lean table has never been exercised live.** `leanOK` is false until a data run
-  emits the sidecar's `iup` field, so the surface is dark by design and its sorting is untested.
+- **The Upgrade lean table is live.** With levels in the file every spec with a baseline has
+  it (24 of 24 spec views on 2026-12-13); `check_gear_page.js` holds its rows, its four sorts
+  and its fold-outs, and `test_gear_levels.py` the table as printed.
 - **Enchants ship empty** (`eslots: []`). Raising the size target restored the item
   vocabularies but the enchant columns are still being dropped by the ladder, so the
   Enchants half of that tab has been silently blank. Diagnose before designing anything
@@ -442,12 +451,9 @@ readable without the Actions log API (which returns only tails).
   runs per stopped hour. Only hours that stop early do this (a backlog, a drain). The fix:
   catch the stop around `fut.result()`, stop submitting, keep draining what is already out,
   then re-raise. Its own change, with a test through the real loop.
-- **PULSE AND COMPARE POOL KEY LEVELS (found 2026-12-05, checklist 299; put to the owner
-  in the report of that day).** A period's figure is pooled over the key band in view and damage rises about
-  5.5% a key level, so two periods with different key mixes differ for that alone. This
-  reset: Retribution +4.5% "Surging" on the page, -0.8% at the same key, dungeon and
-  region. The fix, if wanted: weight period B to period A's key mix per spec (direct
-  standardisation) in `renderPulse` and the Compare badges, and say nothing more.
+- **PULSE AND COMPARE POOLED KEY LEVELS: DONE 2026-12-13 (checklist AS; found 2026-12-05,
+  checklist 299).** The owner's "sure" of 2026-12-13; what is left open is in the entry
+  "Key mix, left open" above.
 - **Look again after one full post-patch reset** (US from 2026-12-08 15:00 UTC, EU from
   2026-12-09 04:00): the step at the patch per spec, Elemental Shaman first (-1.7% on 216
   rows); whether intake came back; and whether a seventh Folio node moved anything.

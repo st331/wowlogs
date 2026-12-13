@@ -495,6 +495,16 @@ per-item tooltips via `csIbaseTxt(d, sis)` — which prints both levels for a
 pooled pair whose two physical columns disagree, because their two leans then
 do too.
 
+**Superseded 2026-12-13 where the file ships item levels** (fleet/checklist.md,
+section AU; user_prefs #53). The page then counts the lean from the level
+columns against `ibase`: one lean per pooled pair, against the higher of its
+two baselines (`csLeanBase`), named in the ranking row's hover ("measured
+against item level 334", the number alone) and by a dot on the fold-out's
+baseline level. `csIbaseTxt` and the per-item tooltips belong to the item
+reading, which a file without levels still draws. `CS_LEAN_FOOT` is no longer
+in the page. On every file, with or without levels, the slot cell's title is
+now the number alone: it lost ", the level most wearers of this slot carry".
+
 **Diagnostics.** `bsd._SLOT_BASELINE = False` restores the old rule for
 comparison only; `scripts/diag_lean_baseline.py` (diagnose.yml) rebuilds the
 sidecar both ways from the restored journal and prints old vs new per spec and

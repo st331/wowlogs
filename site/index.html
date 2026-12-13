@@ -699,6 +699,15 @@ a.whico{display:inline-flex; color:inherit; text-decoration:none;
 .cs-fold td.flvl{font-variant-numeric:tabular-nums; color:var(--ink2)}
 .cs-fold tr.fres td{padding-top:.5rem; border-top:1px solid var(--line2)}
 .cs-fold tr.flv td.fsh b{font-weight:600; color:var(--ink2)}
+/* the lean reading by level (2026-12-13): a level above the baseline the slot's
+   lean is counted against carries the lean's own champagne; the baseline is the
+   dot before its number. Never a rule: under a number it reads as a second sort
+   mark below the Level head. On the Level cell: of a cluster's head row, or of
+   every row when the table is sorted into one list. */
+.cs-fold td.flvl.up{color:var(--ink);
+  background-image:linear-gradient(90deg,transparent,rgba(217,168,63,.24))}
+.cs-fold td.flvl.base::before{content:""; display:inline-block; width:5px; height:5px;
+  border-radius:50%; background:rgba(217,168,63,.75); margin-right:.35rem; vertical-align:.12em}
 .gtag{font-size:.66rem; font-weight:600; text-transform:uppercase; letter-spacing:.1em;
   border:1px solid var(--line2); border-radius:var(--r1); padding:0 .3rem; color:var(--ink3)}
 .gemb{color:var(--ink3)}
@@ -876,6 +885,8 @@ table.cs-lean{border-collapse:collapse; width:100%; font-size:.82rem}
   rgba(217,168,63,calc(.012 + .075*var(--t))) 62%, transparent);
   border-left:2px solid rgba(217,168,63,calc(.18 + .52*var(--t)))}
 .gtile.leanx{border-left:2px dashed var(--line2)}
+.gtile.lean,.gtile.leanx{padding-left:calc(.32rem - 1px)}
+.dcol.r .gtile.lean,.dcol.r .gtile.leanx{padding-left:calc(.6rem - 1px)}
 /* the Share / Upgrade lean toggle, at the right end of the section header.
    The header row is a flex box, so the title and the control must both be
    flex:none or a long scope line squeezes them: measured, it wrapped the
@@ -2003,7 +2014,7 @@ function dnFields(g,p){
   let top=0; for(let d=1;d<g.dn.length;d++) if(g.dn[d]>g.dn[top]) top=d;
   // adj: this group's figures are dungeon-adjusted. A role with no factors (healers, 2026-11-13) is as logged,
   // so its groups carry no ⚖ and no "as logged" pair that would only repeat the figure above it
-  const o={dn:g.dn, dtop:top, dshare:g.n?g.dn[top]/g.n:0, lavg:null, lmed:null, akey:null,
+  const o={dn:g.dn, ix:g.ix, dtop:top, dshare:g.n?g.dn[top]/g.n:0, lavg:null, lmed:null, akey:null,
            din:null, dout:null, nin:0, nout:0, adj:dnOn()&&g.ix.length>0&&!!DNI.any[R.role[g.ix[0]]]};
   if(o.adj&&g.ldps.length){g.ldps.sort((a,b)=>a-b); o.lavg=g.lsum/g.ldps.length; o.lmed=qp(g.ldps,p)}
   if(g.ix.length){let s=0; for(const i of g.ix) s+=R.key[i]; o.akey=s/g.ix.length}
@@ -3656,6 +3667,102 @@ function dpsLabel(){return state.pctl===50?"Median DPS":"p"+state.pctl+" DPS"}
 function qp(sorted,f){                // linear-interpolated quantile, f in (0,1)
   const x=(sorted.length-1)*f, i=Math.floor(x);
   return i+1<sorted.length?sorted[i]+(x-i)*(sorted[i+1]-sorted[i]):sorted[i]}
+/* ---- a time comparison holds the key mix equal (2026-12-13: Pulse on the owner's word, Compare: Time by extension) ----
+   Compare: Time re-reads period B at period A's key mix, Pulse re-reads last reset at this reset's. No parse's
+   value changes; a parse of the re-read side only counts for more or less.
+   kmixW: what one parse of the re-read side (hb) counts for at each key level: the reference side's (ha) share
+   of the spec's parses at that level / the re-read side's own share. A level the re-read side has no parse
+   at hands the reference side's share there to the levels it has on either side, in proportion to how near each
+   is, so that share keeps its average key; past the end of its ladder, to its last level. The weights always
+   add up to the re-read side's parses. null: nothing to weight (an empty side, or the two mixes already agree)
+   and the plain read stands. */
+function kmixHist(ix){const h=new Uint32Array(DN_K); for(const i of ix) h[Math.min(R.key[i],DN_K-1)]++; return h}
+function kmixW(ha,hb){
+  let na=0, nb=0; for(let k=0;k<DN_K;k++){na+=ha[k]; nb+=hb[k]}
+  if(!na||!nb) return null;
+  const t=new Float64Array(DN_K);
+  for(let k=0;k<DN_K;k++){
+    if(!ha[k]) continue;
+    if(hb[k]){t[k]+=ha[k]; continue}
+    let lo=k-1, hi=k+1;
+    while(lo>=0&&!hb[lo]) lo--;
+    while(hi<DN_K&&!hb[hi]) hi++;
+    if(lo<0) t[hi]+=ha[k];
+    else if(hi>=DN_K) t[lo]+=ha[k];
+    else{const u=(k-lo)/(hi-lo); t[lo]+=ha[k]*(1-u); t[hi]+=ha[k]*u}
+  }
+  const w=new Float64Array(DN_K); let same=true;
+  for(let k=0;k<DN_K;k++) if(hb[k]){w[k]=(t[k]/na)/(hb[k]/nb); if(Math.abs(w[k]-1)>1e-9) same=false}
+  return same?null:w;
+}
+// the f-quantile of weighted values sorted ascending: each sits at the middle of its own weight, the first at 0
+// and the last at 1, linear in between. Equal weights give qp() exactly; a weight of 0 is not there
+function wqp(v,w,f){
+  let a=-1, z=-1, W=0;
+  for(let j=0;j<v.length;j++) if(w[j]>0){if(a<0) a=j; z=j; W+=w[j]}
+  if(a<0) return NaN;
+  const x=f*(W-w[a]/2-w[z]/2);
+  let pp=0, pv=v[a], cum=w[a];
+  for(let j=a+1;j<=z;j++){
+    if(!(w[j]>0)) continue;
+    const pos=cum+w[j]/2-w[a]/2;
+    if(x<pos) return pv+(x-pp)/(pos-pp)*(v[j]-pv);
+    pp=pos; pv=v[j]; cum+=w[j];
+  }
+  return v[z];
+}
+// one weighted read of a row list: the average and any quantile of val(i), each row counting wt(i). neff is how
+// many equally counted parses the read is worth (the weights' sum squared / the sum of their squares): the rows
+// themselves when they count alike, fewer the more the weight rests on a few
+function kmixRead(ix,val,wt){
+  const o=[]; for(const i of ix){const x=wt(i); if(x>0) o.push([val(i),x])}
+  o.sort((p,q)=>p[0]-q[0]);                       // stable: equal values stay in payload order
+  const v=o.map(e=>e[0]), w=o.map(e=>e[1]); let s=0, sw=0, s2=0;
+  for(let j=0;j<v.length;j++){s+=v[j]*w[j]; sw+=w[j]; s2+=w[j]*w[j]}
+  return {n:v.length, neff:s2?sw*sw/s2:0, avg:sw?s/sw:NaN, q:f=>wqp(v,w,f)};
+}
+// Pulse: last reset's figure for one spec (pix: its rows), read at this reset's key mix (nix: this reset's rows),
+// and what its parses count as there (never more than there are)
+function kmixPrev(nix,pix,f){
+  const W=kmixW(kmixHist(nix),kmixHist(pix));
+  if(!W){ const v=pix.map(dpsAt).sort((a,b)=>a-b); return {med:qp(v,f), neff:pix.length} }
+  const rd=kmixRead(pix,dpsAt,i=>W[Math.min(R.key[i],DN_K-1)]);
+  return {med:rd.q(f), neff:rd.neff};
+}
+// the hover of a thin Pulse baseline: last reset's parses and, when the key-mix
+// read makes them count for fewer, what they count as. Rounded DOWN, so a row
+// marked thin never reads 25; 25 parses or more are thin by what they count as
+// alone, and then "only" would point at the wrong number.
+function pulseThinTitle(nPrev,nEff){
+  const m=Math.floor(nEff+1e-6), at=" at this reset’s key levels";
+  if(nPrev>=PULSE_THIN) return "thin baseline: "+fmtInt(nPrev)+" parses last reset count as "+fmtInt(m)+at;
+  return "thin baseline: only "+fmtInt(nPrev)+(nPrev===1?" parse":" parses")+" last reset"
+    +(m<nPrev?", counting as "+fmtInt(m)+at:"");
+}
+// Compare: Time. Period B's groups, each read at its period A counterpart's key mix. Its average key becomes the
+// key it is read at (A's own, unless A holds levels past the end of B's ladder: then the gap that is left shows).
+// Counts, the median key, ratings and the recorded pair stay the period's own; period A is never touched
+function kmixStd(A,B){
+  const p=state.pctl/100;
+  for(const [key,b] of B.groups){
+    const a=A.groups.get(key);
+    if(!a||!a.ix||!b.ix) continue;                // never drawn: rows join on A's groups
+    const W=kmixW(kmixHist(a.ix),kmixHist(b.ix));
+    if(!W) continue;
+    const wt=i=>W[Math.min(R.key[i],DN_K-1)];
+    const d=kmixRead(b.ix,dpsAt,wt);
+    b.avg=d.avg; b.med=d.q(p); b.q30=d.q(.30); b.q85=d.q(.85); b.qb=d.q(state.pctlB/100);
+    let sw=0, ds=0, dz=0, ks=0;
+    for(const i of b.ix){const x=wt(i); sw+=x; ds+=x*R.deaths[i]; ks+=x*R.key[i]; if(R.deaths[i]===0) dz+=x}
+    b.adeaths=ds/sw; b.deathless=100*dz/sw; b.akey=ks/sw; if(Math.abs(b.akey-a.akey)<1e-9) b.akey=a.akey;
+    if(b.lavg!=null){const l=kmixRead(b.ix,i=>R.dps[i]*projMul(i),wt); b.lavg=l.avg; b.lmed=l.q(p)}
+    if(b.din!=null||b.dout!=null){
+      const t=kmixRead(b.ix.filter(i=>R.dun[i]===b.dtop),dpsAt,wt), e=kmixRead(b.ix.filter(i=>R.dun[i]!==b.dtop),dpsAt,wt);
+      b.din=t.n?t.q(p):null; b.dout=e.n?e.q(p):null;
+    }
+  }
+  return B;
+}
 
 function baseMasks(il){
   return {cls:idxSet(state.cls,D.classes), spec:idxSet(state.spec,D.specs),
@@ -5008,8 +5115,9 @@ const bldLvOf=l=>(l>0&&BUILDSC.lv&&BUILDSC.lv[l-1])||null;
    break out 334 vs 341 vs 344 versions into separate weapons/trinkets/armor
    etc. cluster 344s with other 344s, 341s with 341s, etc." A variant is a
    listed item at one item level; its key is v*256+l (v the item's vocabulary
-   value, l the level's index). Value 0 keeps its one key, 0. The three
-   functions below are pure (test_gear_levels.py runs them under node). ---- */
+   value, l the level's index). Value 0 keeps its one key, 0. The functions
+   below, down to csPoolTwo, are pure (test_gear_levels.py runs them under
+   node). ---- */
 function csVarCounts(idx,itV,ilV){
   const m=new Map();
   for(const i of idx){ const v=itV(i), k=v>0?v*256+ilV(i):0; m.set(k,(m.get(k)||0)+1) }
@@ -5047,6 +5155,51 @@ function csLevelGroups(rows,levels,dir){
   const d=dir>0?1:-1;
   return [...g.entries()].sort((a,b)=>((a[0]==null)-(b[0]==null))||(d*(a[0]-b[0])))
     .map(([lv,rows])=>({lv,rows}));
+}
+/* ---- THE LEAN, COUNTED FROM LEVELS (owner, 2026-12-13: asked "Should Upgrade
+   lean also split by level?", answered "yes"). With every piece's level in
+   the file, how far a slot is carried above its baseline is a count over the
+   window, not a per-item rate fixed at build time. Both functions are pure
+   (test_gear_levels.py runs them under node). ---- */
+// the ONE level a cell's lean is counted against: the sidecar's slot baseline
+// (specs[sk].ibase); a pooled pair takes the higher of its two columns', the
+// builder's own tie rule (the lower line would tilt the lean up)
+function csLeanBase(ib,sis){
+  let b=null;
+  if(Array.isArray(ib)) for(const si of sis){
+    const x=si>=0?ib[si]:null;
+    if(typeof x==="number"&&isFinite(x)&&(b===null||x>b)) b=x;
+  }
+  return b;
+}
+// W = the players of idx wearing a piece of known level in any column of sis,
+// A = those of them with a piece ABOVE base. One count per player, as the
+// pooled tiles count: two rings above the line are one player.
+function csLeanCount(idx,sis,lvAt,base){
+  let W=0, A=0;
+  for(const i of idx){
+    let known=false, up=false;
+    for(const si of sis){
+      const x=si>=0?lvAt(si,i):null;
+      if(x==null) continue;
+      known=true; if(base!=null&&x>base) up=true;
+    }
+    if(known){ W++; if(up) A++ }
+  }
+  return {W, A, lean:(base!=null&&W>0)?100*A/W:null};
+}
+// the two pooled tiles, from entries ranked most worn first: the first, and
+// the first after it that is ANOTHER ITEM (decided here, 2026-12-13; the owner: "I don't care,
+// whatever you think works better"). By level the
+// runner-up is often the first item at another level; a plain and an
+// embellished copy of one piece read the same on a tile and are not worn
+// together either. So "another" is decided on the item's id.
+function csPoolTwo(list){
+  const a=list[0]||null;
+  if(!a) return [];
+  const id=a.e?a.e.id:null;
+  const b=list.find(x=>x!==a&&(x.e?x.e.id:null)!==id);
+  return b?[a,b]:[a];
 }
 
 // name rendering (owner, 2026-08-30): names are PLAIN TEXT — the wowhead
@@ -5132,7 +5285,7 @@ const CS_DOLL={L:[0,1,2,14,4,8,"trk:1"], R:[9,5,6,7,"ring:1","ring:2","trk:2"],
 const CS_POOL_SLOTS={ring:[10,11], trk:[12,13]};
 const CS_POOL_LABEL={ring:"Ring", trk:"Trinket"};
 const CS_POOL_ABBR ={ring:"RNG",  trk:"TRK"};        // glyph fallback only
-const CS_POOL_RANK ={1:"most used", 2:"2nd most used"};
+const CS_POOL_RANK ={1:"most used", 2:"most used other"};
 const CS_POOL_RANKS={1:"most used", 2:"2nd"};        // the compact tile label
 // retail slot ids the doll no longer presents per socket
 const CS_POOLED_SLOT=new Set([10,11,12,13]);
@@ -5158,6 +5311,7 @@ const CS_LEAN_MIN_COV=.50;              // cell floor: coverage of the slot
 const CS_LEAN_MIN_CELLS=6;              // mode floor (b): cells clearing the above
 const CS_LEAN_TITLE="share of this slot's wearers carrying it above the item "
   +"level most wearers of this slot carry";
+const csLeanBaseTitle=b=>"measured against item level "+b;
 const fmtDpsM=v=>v>=1e6?(v/1e6).toFixed(2)+"M":fmtDps(v);
 
 /* ---- URL persistence (owner, 2026-08-30): "I don't want the character
@@ -5702,7 +5856,7 @@ function csFoldCols(byLevel){
   // that order IS the clustering. Any other column sorts the rows as one list.
   const c=byLevel?[[null,"","fi"],["item","Item","txt"],["level","Level"],["share","Share"],["n","n"]]
     :[[null,"","fi"],["item","Item","txt"],["share","Share"],["n","n"]];
-  if(gearMode==="lean")
+  if(gearMode==="lean"&&!byLevel)
     c.push(["lean","Fixed lean %","",
         "fixed across the resets this build covers: "+CS_LEAN_TITLE],
       ["field","Field","","fixed across the resets this build covers: median across the other "
@@ -5725,11 +5879,17 @@ function csFoldTable(list,pinned,baseTxt,lvG){
   const cols=csFoldCols(!!lvG);
   // ONE registry id shared by the per-slot and the pooled panel — only one is
   // ever open, so the chosen column survives walking the doll with the arrows.
-  // The table by level keeps its own: its default is another column, and a
-  // sort chosen in the lean reading must not undo the clustering here.
+  // The table by level keeps its own: its default is another column, and the
+  // item table's sort must not undo the clustering here.
   const sid=lvG?"cs:foldlv":"cs:fold";
   const st=sortState(sid,lvG?"level":"share",cols);
-  const lean=gearMode==="lean";
+  // the per-item lean cells are the item table's (a file without levels)
+  const lean=gearMode==="lean"&&!lvG;
+  // the lean reading by level: which levels the slot's lean counts (above its
+  // baseline), and the baseline itself, marked on the Level cell
+  const lvB=(lvG&&gearMode==="lean"&&lvG.base!=null)?lvG.base:null;
+  const lvC=x=>(lvB==null||x==null)?"":(x>lvB?" up":(x===lvB?" base":""));
+  const lvH=x=>(lvB!=null&&x===lvB)?' title="'+escA(csLeanBaseTitle(lvB))+'"':"";
   const extra=r=>{
     if(!lean) return "";
     const iu=(r.e&&r.e.iup!=null)?r.e.iup:null;
@@ -5745,7 +5905,8 @@ function csFoldTable(list,pinned,baseTxt,lvG){
       +'>'+(r.field==null?"–":Math.round(r.field)+"%")+'</td>';
     return x;
   };
-  const lvTD=r=>lvG?'<td class="flvl'+(r.lv==null?' na':'')+'">'+(r.lv==null?"–":r.lv)+'</td>':"";
+  // (m: the row carries the mark itself -- in a flat list; clustered, its head does)
+  const lvTD=(r,m)=>lvG?'<td class="flvl'+(r.lv==null?' na':'')+(m?lvC(r.lv):'')+'"'+(m?lvH(r.lv):'')+'>'+(r.lv==null?"–":r.lv)+'</td>':"";
   let rows="";
   if(lvG&&st.col==="level"){
     // CLUSTERED BY LEVEL (2026-12-06): one head row per level worn in the slot,
@@ -5757,14 +5918,14 @@ function csFoldTable(list,pinned,baseTxt,lvG){
       ||String((a.e&&a.e.n)||"").localeCompare(String((b.e&&b.e.n)||"")));
     for(const g of csLevelGroups(byShare,lvG.tot.keys(),st.dir)){
       const t=lvG.tot.get(g.lv)||0;
-      rows+='<tr class="flv" data-lv="'+(g.lv==null?"":g.lv)+'"><td></td><td></td><td class="flvl">'
+      rows+='<tr class="flv" data-lv="'+(g.lv==null?"":g.lv)+'"><td></td><td></td><td class="flvl'+lvC(g.lv)+'"'+lvH(g.lv)+'>'
         +(g.lv==null?"–":g.lv)+'</td><td class="fsh"><b>'+(100*t/(lvG.n||1)).toFixed(1)
         +'%</b></td><td>n='+fmtInt(t)+'</td></tr>';
       for(const r of g.rows) rows+=csFoldTR(r.e,r.nm,r.s,r.c,r.ph,extra(r),r.sub,lvTD(r));
     }
   }else
   for(const r of sortRows(list,st,csFoldVal))
-    rows+=csFoldTR(r.e,r.nm,r.s,r.c,r.ph,extra(r),r.sub,lvTD(r));
+    rows+=csFoldTR(r.e,r.nm,r.s,r.c,r.ph,extra(r),r.sub,lvTD(r,true));
   // the residual rows speak for the whole table, not for the last cluster:
   // the first of them carries the rule a cluster's head carries
   let first=!!lvG;
@@ -5975,7 +6136,8 @@ function csPoolFoldHTML(d,p,M,P,MV){
   if(other>0) pinned.push({pin:true, nm:'<span class="na">other / none</span>',
     s:100*other/total, c:other, ph:"–"});
   return head
-    +csFoldTable(list,pinned,csIbaseTxt(d,sis),MV?{tot:MV.lvT,n:total}:null)+'</div>';
+    +csFoldTable(list,pinned,csIbaseTxt(d,sis),
+      MV?{tot:MV.lvT,n:total,base:csLeanBase(d.vocab.ibase,sis)}:null)+'</div>';
 }
 function csSlotFoldHTML(d,si,split){
   const slot=BUILDSC.slots[si];
@@ -6016,7 +6178,7 @@ function csSlotFoldHTML(d,si,split){
       const x=bldLvOf(l);
       tot.set(x,(tot.get(x)||0)+1);
     }
-    lvG={tot, n:total};
+    lvG={tot, n:total, base:csLeanBase(d.vocab.ibase,[si])};
   }else list=entries.slice(0,10).map(({v,c})=>{
     const e=V[v-1];
     return Object.assign({e, nm:itemNameHTML(e), s:100*c/total, c,
@@ -6073,16 +6235,39 @@ function csLeanRows(d,cells,per,poolOf){
   const cov=(nc&&d.gearIdx.length)?sumW/(nc*d.gearIdx.length):0;
   return {rows, cov:Math.max(0,Math.min(1,cov))};
 }
+/* The same rows COUNTED FROM LEVELS (2026-12-13), when the sidecar ships them:
+   a cell's lean is the share of its wearers in the window whose piece sits
+   above the slot's baseline, read off cols.il row by row. It is exact and it
+   follows the lens, so there is no cell floor: a share, with its n, at any n.
+   Every equipped piece has a level, listed in the vocabulary or not, so nothing
+   is left out and there is no coverage to state. A pooled row counts PLAYERS
+   (one wearing two rings above the line is one), as the pooled tiles do. The
+   top piece is filled in from the tile that is drawn (csGearPaneHTML). */
+function csLeanRowsLv(d,cells){
+  const rows=[], seen=new Set(), ib=d.vocab.ibase;
+  const lvAt=(si,i)=>bldLvOf(bldIlV(si,i));
+  for(const c of cells){
+    if(seen.has(c.fid)) continue;
+    seen.add(c.fid);
+    const sis=c.p?[c.sa,c.sb]:[c.si], base=csLeanBase(ib,sis);
+    const k=csLeanCount(d.gearIdx,sis,lvAt,base);
+    rows.push({fid:c.fid, lab:c.lab, e:null, W:k.W, A:k.A, cov:1,
+      base:base==null?"":String(base), lean:k.lean});
+  }
+  return {rows, cov:1, lv:true};
+}
 function csLeanTableHTML(LR){
   const cols=[["slot","Slot","txt"],["item","Top piece","txt"],
-    ["lean","Lean %","",CS_LEAN_TITLE],["n","n"],["cov","Cov"]];
+    ["lean","Lean %","",LR.lv?"":CS_LEAN_TITLE],["n","n"]];
+  // counted from levels every piece is covered: the column would read 100% on every row
+  if(!LR.lv) cols.push(["cov","Cov"]);
   const st=sortState("cs:lean","lean",cols);      // default LEAN %, descending
   // Number / String / null, never a dash: an unresolved top piece parks last
   // in both directions instead of localeCompare-ing into the middle
   const val=(r,k)=>k==="slot"?r.lab
     :k==="item"?((r.e&&r.e.n!=null)?r.e.n:null)
     :k==="lean"?r.lean
-    :k==="n"?r.W
+    :k==="n"?(LR.lv?(r.base?r.A:null):r.W)
     :r.cov;
   // normalised within-spec, within-lens: the doll compares this spec to itself
   const mx=Math.max(0,...LR.rows.map(r=>r.lean==null?0:r.lean));
@@ -6093,17 +6278,18 @@ function csLeanTableHTML(LR){
       +(.05+.30*t).toFixed(3)+') 0%,rgba(217,168,63,'+(.012+.075*t).toFixed(3)
       +') 62%, transparent)"';
     body+='<tr><td class="txt lsl"'
-      +(r.base?' title="'+escA("measured against item level "+r.base
-        +", the level most wearers of this slot carry")+'"':'')
+      +(r.base?' title="'+escA(csLeanBaseTitle(r.base))+'"':'')
       +'>'+esc(r.lab)+'</td>'
       // pref #11: the ICON is the sole wowhead surface, the name is inert text
       +'<td class="txt lit">'+csIcoHTML(r.e,csFoldPh(r.e),"xs")
       +' <span class="lnm">'+itemNameHTML(r.e)+'</span></td>'
       +'<td'+(r.lean==null?' class="llx"':wash)+'>'
       +(r.lean==null?"–":r.lean.toFixed(0)+"%")+'</td>'
-      +'<td>n='+fmtInt(r.W)+'</td>'
-      +'<td>'+Math.round(100*r.cov)+'%</td></tr>';
-    chips+='<span class="lchip'+(r.lean==null?" leanx":"")+'">'+esc(r.lab)
+      +(LR.lv?'<td>n='+(r.base?fmtInt(r.A)+' of ':'')+fmtInt(r.W)+'</td>'
+        :'<td>n='+fmtInt(r.W)+'</td><td>'+Math.round(100*r.cov)+'%</td>')+'</tr>';
+    chips+='<span class="lchip'+(r.lean==null?" leanx":"")+'"'
+      +((LR.lv&&r.base)?' title="'+escA('n='+fmtInt(r.A)+' of '+fmtInt(r.W)+', '+csLeanBaseTitle(r.base))+'"':'')
+      +'>'+esc(r.lab)
       +' <b>'+(r.lean==null?"–":r.lean.toFixed(0)+"%")+'</b></span>';
   }
   // both are rendered; CSS alone swaps them at the 1401px breakpoint, where
@@ -6179,10 +6365,19 @@ function csGearPaneHTML(ctx,d){
      carries no iup at all, (a) is false and this pane is byte-identical to
      what it was before Part 2 — the same silent-widening pattern as hasRating,
      sel, ic and talents.json.gz. ---- */
-  const leanFeat=csLeanAvail(d,ctx);
+  /* BOTH readings read (item, level) variants when the sidecar ships levels
+     (owner, 2026-12-06, and for the lean reading 2026-12-13). The lean is then
+     COUNTED from those levels (csLeanRowsLv): it needs the file's levels and a
+     baseline for at least one slot, and nothing else -- no item rate, no cell
+     floor, no floor on the number of cells. A file without levels keeps the
+     item reading above, floors and all, its figures exactly as they were. */
+  const split=!!BUILDSC.il;
+  const lvLean=split&&csLeanBase(d.vocab.ibase,slots.map((_,si)=>si))!=null;
+  const leanFeat=split?lvLean:csLeanAvail(d,ctx);
   if(__csPendingLean){ __csPendingLean=false; if(leanFeat) gearMode="lean" }
-  const LR=leanFeat?csLeanRows(d,ALL,per,poolOf):null;
-  const leanOK=!!LR&&LR.rows.filter(r=>r.lean!=null).length>=CS_LEAN_MIN_CELLS;
+  const LR=leanFeat?(lvLean?csLeanRowsLv(d,ALL):csLeanRows(d,ALL,per,poolOf)):null;
+  const leanOK=!!LR&&(LR.lv?LR.rows.some(r=>r.lean!=null)
+    :LR.rows.filter(r=>r.lean!=null).length>=CS_LEAN_MIN_CELLS);
   if(!leanOK) gearMode="share";
   const lean=gearMode==="lean";
   const LT=new Map();
@@ -6209,11 +6404,10 @@ function csGearPaneHTML(ctx,d){
       +'</div><i class="gbar" style="width:'
       +Math.min(100,o.share).toFixed(1)+'%"></i></div>';
   };
-  /* SHARE reads (item, level) variants when the sidecar ships levels (owner,
-     2026-12-06): a tile is the slot's most-worn item AT ONE LEVEL and says
-     which. The lean reading stays on items: its rates are per item, and its
-     own subject is how far a slot is carried above its usual level. */
-  const split=!lean&&!!BUILDSC.il;
+  /* a tile is the slot's most-worn item AT ONE LEVEL and says which (split,
+     above), in both readings: the lean reading adds its tint and nothing else.
+     TOP keeps the piece each cell's first tile shows, for the ranking's row. */
+  const TOP=new Map();
   const VPOOLS={};
   const vpoolOf=p=>VPOOLS[p]||(VPOOLS[p]=csPoolModel(d,CS_POOL_SLOTS[p][0],
     CS_POOL_SLOTS[p][1],true));
@@ -6234,6 +6428,7 @@ function csGearPaneHTML(ctx,d){
     }
     const e=split?(w.v>0?(Vs[w.v-1]||null):null):(p.winner>0?(Vs[p.winner-1]||null):null);
     const winN=split?w.n:p.winN;
+    TOP.set("s"+si,e);
     const share=100*winN/total;
     return cell({fid:"s"+si, cls:(slot===15?" mh":""), lvm:split,
       title:CS_SLOT_LABEL[slot]+(embOf(e)?" — "+escA(embOf(e)):""),
@@ -6249,26 +6444,27 @@ function csGearPaneHTML(ctx,d){
         +(100*per[ohSi].otherN/total).toFixed(0)+'%</div>':''});
   };
   // by level, the two pooled tiles are elected among the variants the pooled
-  // fold-out lists (the ten most-worn items), as a slot's tile is
+  // fold-out lists (the ten most-worn items), as a slot's tile is; and in
+  // either reading they are two ITEMS (csPoolTwo)
   const VRANK={};
   const vrankOf=p=>{
     if(VRANK[p]) return VRANK[p];
     const top=new Set(poolOf(p).ent.slice(0,10).map(x=>x.k));
     const l=vpoolOf(p).all.filter(x=>top.has(x.ik));
-    return VRANK[p]=l.length?l:vpoolOf(p).ent;
+    return VRANK[p]=csPoolTwo(l.length?l:vpoolOf(p).ent);
   };
   const poolTile=(p,rank)=>{
-    const M=split?vpoolOf(p):poolOf(p), R=split?vrankOf(p):M.ent, x=R[rank-1]||null, lab=CS_POOL_LABEL[p];
+    const M=split?vpoolOf(p):poolOf(p), R=split?vrankOf(p):csPoolTwo(M.ent), x=R[rank-1]||null, lab=CS_POOL_LABEL[p];
     const e=x?x.e:null, c=x?x.c:0, share=100*c/(M.n||1);
+    if(rank===1) TOP.set(p,e);
     // the owner's literal question, answered at rest: the rank-2 tile says
     // how many wear the #1 AND the #2 together, against the SAME denominator
     // as the tile's own share. No floor — 0% is the informative case (the top
     // two are alternatives, not a pair). Inert text; the tile keeps its height.
     let with1="";
-    // by level the two tiles can be ONE item at two levels, which nobody wears
-    // together: the line is then left out, never printed as a 0% that could
-    // not have been anything else
-    if(rank===2&&e&&R[0]&&!(split&&R[0].ik===x.ik)){
+    // the two tiles are never one item (csPoolTwo), so the line is never a 0%
+    // that could not have been anything else
+    if(rank===2&&e&&R[0]){
       // by level the two tiles are variants, and "both" is counted off the
       // rows: the players wearing this one AND the first one, each at the
       // level its tile shows. By pair counts items at any level, so the
@@ -6279,13 +6475,13 @@ function csGearPaneHTML(ctx,d){
       else{ const q=pairOf(p).P.get(csPairKey(R[0].k,x.k)); c12=q?q.c:0; }
       const pct=100*c12/(M.n||1);
       with1='<i title="'+escA(pct.toFixed(0)+"% of the "+fmtInt(M.n)
-        +" gear-known wear both the most used and the 2nd most used "+lab.toLowerCase()
+        +" gear-known wear both "+lab.toLowerCase()+"s shown"
         +(split?", each at the level shown (n="+fmtInt(c12)+")"
           :" together (n="+fmtInt(c12)+") — open the tile and pick By pair for every combination"))
         +'">with #1 '+pct.toFixed(0)+'%</i>';
     }
     return cell({fid:p, lvm:split,
-      title:lab+"s — "+CS_POOL_RANK[rank]+" across both "+lab.toLowerCase()
+      title:lab+"s — "+CS_POOL_RANK[rank]+(rank===2?" "+lab.toLowerCase():"")+" across both "+lab.toLowerCase()
         +" slots"+(embOf(e)?" — "+escA(embOf(e)):"")
         +" · click to unfold: each "+lab.toLowerCase()+", or the pairs worn together",
       ph:CS_POOL_ABBR[p], e, share,
@@ -6306,9 +6502,11 @@ function csGearPaneHTML(ctx,d){
   // the ranking lands in .dcenter, a cell that is EMPTY at rest, so the pane's
   // bounding box does not grow. Clicking a tile swaps the ranking for the
   // fold-out and closing restores it: alternates, never neighbours.
+  if(LR&&LR.lv) for(const r of LR.rows) r.e=TOP.has(r.fid)?TOP.get(r.fid):null;
   const center=fold||(lean?csLeanTableHTML(LR):"");
   const covPct=lean?Math.round(100*LR.cov):0;
-  const scope=lean
+  // counted from levels there is no coverage to state: the head reads as in Share
+  const scope=(lean&&!LR.lv)
     ? "n="+fmtInt(total)+" gear-known · lean covers "+covPct+"%"+(winTxt?" · "+winTxt:"")
     : scope0;
   // "Upgrade" is the owner's own word and may label the control; it never
@@ -8039,7 +8237,7 @@ function render(){
   const skillTab=skillApplies(tab.id);   // ghost only where a distribution exists
   const gear=gearOn();
   // Time axis: period B. Gear axis: period A again, over the B item-level cohort.
-  const B=state.compare?aggregate(state.weeksB)
+  const B=state.compare?kmixStd(A,aggregate(state.weeksB))
          :gear?aggregate(state.weeksA,{lo:state.ilob,hi:state.ihib}):null;
   FRAME_A=A; FRAME_B=B;   // Spec Frame reads the same single computation
   const cmpA=twoSided()||skillTab;
@@ -8377,10 +8575,10 @@ function renderPulse(rowsGated){
     const key=groupKey(i), v=dpsAt(i);
     let g=G.get(key);
     if(!g){g={cls:R.cls[i],spec:R.spec[i],hero:state.merge?-1:R.hero[i],
-             now:[],prev:[],dsum:0}; G.set(key,g)}
-    if(w===nowB){g.now.push(v); g.dsum+=R.deaths[i]; nNow++;
+             now:[],prev:[],dsum:0,nix:[],pix:[]}; G.set(key,g)}
+    if(w===nowB){g.now.push(v); g.nix.push(i); g.dsum+=R.deaths[i]; nNow++;
       if(R.day[i]>=0){if(R.day[i]<nMin)nMin=R.day[i]; if(R.day[i]>nMax)nMax=R.day[i]}}
-    else if(w===prevB){g.prev.push(v); nPrev++;
+    else if(w===prevB){g.prev.push(v); g.pix.push(i); nPrev++;
       if(R.day[i]>=0){if(R.day[i]<pMin)pMin=R.day[i]; if(R.day[i]>pMax)pMax=R.day[i]}}
   }
   const gate=new Set(rowsGated.map(r=>r.key));
@@ -8390,11 +8588,14 @@ function renderPulse(rowsGated){
     if(!gate.has(key)||!g.now.length) continue;
     g.now.sort((a,b)=>a-b);
     const dps=qp(g.now,state.pctl/100);
-    let prevMed=null, thin=false;
-    if(g.prev.length){ g.prev.sort((a,b)=>a-b);
-      prevMed=qp(g.prev,state.pctl/100); thin=g.prev.length<PULSE_THIN; }
+    let prevMed=null, thin=false, nEff=g.prev.length;
+    if(g.prev.length){
+      const pr=kmixPrev(g.nix,g.pix,state.pctl/100);    // last reset, read at this reset's key mix
+      prevMed=pr.med; nEff=pr.neff;
+      // thin on what the figure rests on: the parses as they count at this reset's key mix
+      thin=nEff<PULSE_THIN-1e-6; }
     entries.push({key, cls:D.classes[g.cls], spec:D.specs[g.spec],
-      hero:g.hero<0?"":D.heroes[g.hero], dps, prevMed, thin,
+      hero:g.hero<0?"":D.heroes[g.hero], dps, prevMed, thin, nEff,
       nNow:g.now.length, nPrev:g.prev.length,
       adeaths:g.dsum/g.now.length,
       delta:(prevMed!=null&&Math.abs(prevMed)>1e-9)
@@ -8447,8 +8648,8 @@ function renderPulse(rowsGated){
     const dcell=e.delta==null
       ? '<span class="na">no baseline yet</span>'
       : (e.thin
-        ? '<span class="na" title="thin baseline: only '+fmtInt(e.nPrev)
-          +' parses last reset">'+(e.delta>=0?"+":"")+e.delta.toFixed(1)+"%</span>"
+        ? '<span class="na" title="'+escA(pulseThinTitle(e.nPrev,e.nEff))
+          +'">'+(e.delta>=0?"+":"")+e.delta.toFixed(1)+"%</span>"
         : '<span class="delta '+(e.delta>=0?"up":"down")+'">'
           +(e.delta>=0?"+":"")+e.delta.toFixed(1)+"%</span>");
     const rcell=e.rp==null?'<span class="na">–</span>'

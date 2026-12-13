@@ -139,6 +139,9 @@
     against, inside the surface that states the percentage. The live question it
     stood in for — which pieces a spec's players carry above that piece's own
     usual level — is answered by Upgrade lean (upgrade_surface.md Part 2).
+    NARROWED 2026-12-13 (#53): in the Upgrade lean reading's fold-out the
+    baseline's own level row carries a dot and names the baseline in its hover.
+    The level is already a row there (#49); nothing is printed beside a slot.
     Naming rule that comes with it: "upgrade" may label a control, and must
     never sit attached to a number; the log carries no upgrade track, so the UI
     never says "upgraded", "crests", "invested" or "priority".
@@ -552,6 +555,10 @@
     to 3 because a count against a shared line is exact rather than an estimate. Full
     reasoning in fleet/blueprints/upgrade_surface.md §4; the rest of that blueprint is the
     superseded rule and says so.
+    SINCE 2026-12-13 (#53) the page counts the lean from the level columns (`cols.il`)
+    against `ibase`, and names the baseline in the ranking row's hover and on the fold-out's
+    baseline level. `iup` is read only on a file without levels; the builder still ships it,
+    because that reading and its gate need it.
 
 35. **Refresh cadence: minimum time, maximum frequency (owner, 2026-09-09: "for today and
     tomorrow, make updates much more frequent - whatever is the minimum that is feasible
@@ -731,6 +738,9 @@
     prints each spec's average key (in Archon mode its key floor and the share of its parses the
     floor keeps) and the note prints what a level is worth. Standardising key level as well
     re-ranks evenly played specs by 4-10% and is the owner's decision, not made here.
+    QUALIFIED 2026-12-13 (#52): a comparison of two PERIODS holds the key mix equal (Compare:
+    Time and Pulse). A period selected alone, and every comparison between specs, is still
+    not adjusted for key level.
     (d) a spec whose largest dungeon share is at least 2.5× an even split (never under 35%, never
     over 80%) is **named for it** on its bar and under its Spec, with the same read there and
     elsewhere, never hidden and never dropped.
@@ -934,7 +944,7 @@
       the report of 2026-12-05.
     - FOUND AND LEFT FOR THE OWNER: Pulse and Compare pool key levels, so a week with more
       +23s reads as specs "Surging". Key level is the owner's to decide (#43c). Put to the
-      owner in the same report.
+      owner in the same report. ANSWERED 2026-12-13 (#51) and done (#52).
 
 48. **THE OMNIUM FOLIO, COLLECTED AND SHOWN (owner, 2026-12-05: "please get the folio information
     and display it where appropriate").** The owner's answer to what #47 put to them.
@@ -1001,9 +1011,10 @@
     slot, not only weapons.
 
     What I decided, and why (fleet/checklist.md, section AQ):
-    - SHARE READING ONLY. A tile is the slot's most-worn item AT A LEVEL, with the level as a
-      small chip beside the n. The Upgrade lean reading stays on items: its subject is already
-      how far a slot is carried above its usual level, and the owner's #34 made it slot based.
+    - BOTH READINGS (the lean reading since 2026-12-13, #53; until then it stayed on items). A
+      tile is the slot's most-worn item AT A LEVEL, with the level as a small chip beside the
+      n. The Upgrade lean reading draws the same tiles with its tint and counts Lean % from
+      the level columns.
       The By-pair reading stays on items: it answers "trinket 1 AND trinket 2" (2026-09-30).
     - THE FOLD-OUT HAS A LEVEL COLUMN AND OPENS SORTED ON IT, and that order is the clustering:
       one head row per level worn in the slot, the higher level first, with the share of
@@ -1016,14 +1027,14 @@
       "N more listed" and "other / none" are decided on items, so splitting by level never
       pushes an item off the list or under the floor. A level only unlisted pieces are worn
       at still has its head row (no data hidden, #27), with no row under it.
-    - THE POOLED TILES (trinkets, rings) are the two most-worn (item, level) entries. The
-      second can be the first's item at another level, which is the literal reading of the
-      request. "with #1" then cannot be anything but 0%, so it is left out. Otherwise it
-      counts the players wearing both, each at the level its tile shows.
+    - THE POOLED TILES (trinkets, rings) are two ITEMS (2026-12-13, #51, mine to decide): the
+      most-worn (item, level) entry, then the most-worn entry of another item id. "with #1"
+      counts the players wearing both, each at the level its tile shows, and is always
+      printed. Until then the second could be the first's item at another level (the literal
+      reading of the request), and "with #1", which could only be 0% there, was left out.
     - NOTHING IS EXPLAINED ON THE PAGE (#45). The level is a number beside the entry.
-    - NOT ASKED OF THE OWNER, AND OPEN: whether the pooled second tile should be a different
-      item when the two most-worn entries are one item at two levels; whether the lean reading
-      should also split by level.
+    - ASKED AND ANSWERED 2026-12-13 (#51): the second pooled tile is another item; the lean
+      reading splits by level (#53).
 
 50. **THE FOLIO'S ONE BACKFILL (owner, 2026-12-06: asked "is the folio feature active and has it
     been backfilled?", told it had not been because that means pulling runs a second time, the
@@ -1061,8 +1072,8 @@
     the question as I had put it:
     - "Should the second trinket or ring tile always be a different item from the first?" :
       "I don't care, whatever you think works better". MINE TO DECIDE: yes, a different item
-      (see #49 and checklist).
-    - "Should Upgrade lean also split by level?" : "yes".
+      (#49, checklist AT).
+    - "Should Upgrade lean also split by level?" : "yes". What I made of that yes: #53.
     - "Should a tripped Folio also alert through the watchdog?" : "I don't know what this
       means". NOT AN ANSWER. The question was mine and was put in my words, not the owner's.
       Put again in plain words in the report of that day; nothing is changed until answered.
@@ -1073,8 +1084,83 @@
       Retention paragraphs above the Overview. The owner asked for that text to go and has not
       missed a number since. Closed as: nothing comes back unless the owner names a number
       they miss.
-    - "Should Pulse be standardised for key mix?" : "sure".
+    - "Should Pulse be standardised for key mix?" : "sure". What I made of that: #52.
     LESSON, mine: two of six questions were unreadable to the person they were for. A question
     to the owner names the thing on the page and what would change for them, never a label
     from these notes.
 
+52. **A COMPARISON OF TWO PERIODS HOLDS THE KEY MIX EQUAL (owner, 2026-12-13, asked "Should
+    Pulse be standardised for key mix?": "sure").**
+
+    MY READING, not the owner's words. The owner's word names Pulse. What I had found and put
+    to them on 2026-12-05 (#47) was "Pulse and Compare pool key levels"; the question I then
+    asked named only Pulse. I applied one rule to both places that set two periods side by
+    side:
+    - PULSE reads last reset at this reset's key mix: the change, the earlier rank, the word.
+    - COMPARE: TIME reads period B at period A's key mix: the ghost bar, the % badge, the
+      gain/loss sort, the tooltip's B column, the Data Table's B and Δ columns and the Spec
+      Frame's B figures, for DPS, average deaths and Deathless %. THE OWNER WAS NOT ASKED
+      ABOUT COMPARE IN THOSE WORDS, AND IT HAS A CONSEQUENCE THEY MAY NOT EXPECT: a period's
+      figure as B is not what that period prints when it is selected alone (Windwalker on
+      2026-12-13, +10..+24, all completed runs, p85: 394,547 alone, 436,503 as B). Said in
+      plain words in the report of that day. Undone in one place if the owner says so
+      (`render`: `kmixStd(A, aggregate(state.weeksB))` back to `aggregate(state.weeksB)`).
+
+    What I decided, and why (fleet/checklist.md, section AS):
+    - THE RULE is the one named in the queue since 2026-12-05: one side is the reference, and
+      a parse of the other counts `reference share at its key level ÷ own share there`, per
+      spec as drawn and inside the filters in force. A level the re-read side has no parse at
+      hands its share to the levels on either side in proportion to how near each is, so the
+      share keeps its average key (the first form gave all of it to the nearer level, the
+      lower on a tie, and read Unholy +4.5% where the plain figure was -1.0%; the review
+      caught it). No floor and no cap on what a parse may count (#27).
+    - NOT TOUCHED: period A; every count (parses, runs, characters, the gate, "thin B"); the
+      median key; ratings; a period selected alone; every comparison between specs (#43c
+      stands); the Gear and Skill axes; the Archon replica (#43b); Trajectory.
+    - B's "AVERAGE KEY" in the tooltip is the key B is read at (A's own when the levels
+      match), because a key the figure beside it is not read at would mislead.
+    - PULSE'S THIN MARK is decided on what last reset's parses count as at this reset's keys
+      (25, the number unchanged), and its hover prints both numbers when they differ
+      ("33 parses last reset count as 19 at this reset's key levels": Unholy on 2026-12-13
+      with the minimum-characters gate at 1).
+    - NOTHING ELSE NEW IS PRINTED (#45).
+    - OPEN, not asked: Trajectory is left with the key mix in; under Compare nothing marks a
+      period B whose weight rests on a few parses; the page has no switch for the re-read.
+
+53. **UPGRADE LEAN COUNTED FROM THE LEVELS (owner, 2026-12-13, asked "Should Upgrade lean also
+    split by level?": "yes").**
+
+    MY READING, not the owner's words. The "yes" covers, literally: the lean reading's tiles
+    and fold-outs by level, as the Share reading has them. The rest is mine (fleet/checklist.md,
+    section AU). Points 1 and 3 move figures the owner reads, and were said in plain words in
+    the report of that day:
+    1. LEAN % IS RECOUNTED from the level columns over the parses in view, against the slot's
+       baseline (`ibase`, unchanged, #34), where it was a mix of per-item rates fixed at build
+       time. With a level on every row the per-item rate is not needed, and a mix of fixed
+       rates cannot follow the filters. IT READS HIGHER: on the build of 2026-12-06, opening
+       lens, 136 cells had a figure; higher in 82, the same in 54 (53 of them 0% both ways),
+       lower in none (Assassination's head 32% then, 78% counted, on the same data).
+    2. IT COUNTS PARSES in view, as the Share reading counts. `iup` was counted per character
+       (fleet/blueprints/builds_tab.md 1.8).
+    3. A POOLED ROW (rings, trinkets) counts a player with a piece above the line in EITHER
+       socket, once, against the higher of the two baselines. The item reading pooled the
+       pieces of both sockets. Assassination's trinkets on 2026-12-13: 80%, where the two
+       sockets read 55% and 24%. Such a row is ranked among single slots.
+    4. THE FLOORS ARE GONE where the file ships levels (40 wearers, half the slot covered, six
+       cells; the `csLeanAvail` gate), in line with #27. A spec with a baseline has the
+       reading (Devourer, 36 gear-known on 2026-12-06: none before, 14 rows now).
+    5. No Cov column and no "lean covers" in the head.
+    6. "Fixed lean %" and "Field" are not on screen whenever the file ships levels, which on
+       the published site is always. They remain for a file without levels.
+    7. The n column reads "n=A of W" and sorts on A. A slot without a baseline prints a dash
+       and its wearers alone, and sorts last.
+    8. A mark on the fold-out's Level cells: a wash on a level above the baseline, a dot
+       before the baseline's number, and the hover "measured against item level N" (#13
+       narrowed). First drawn as a rule under the number: under the sorted Level head that
+       was two short champagne bars, the picture the owner rejected in #12. The review
+       caught it before it shipped.
+    The baseline hover lost "the level most wearers of this slot carry": the baseline is
+    fixed over the kept resets and the count is of the view, so the clause sat beside rows
+    reading above 50%; and the baseline is the slot's most common level, not a majority's.
+    OPEN, not asked: whether the owner wants the two fixed per-item columns back beside the
+    levels.

@@ -16,6 +16,13 @@ test_builds_sidecar.py holds that half). This holds the page's half:
   4. csPoolModel by level (rings and trinkets pooled over their two sockets): the same item at the same level in
      both sockets is one wearer, at two levels it is two variants; the floor is the ITEM's wearers; a level's
      rows are a row set; and without the flag the model is what it was
+  5. csPoolTwo, the election of the two pooled tiles (owner, 2026-12-13, asked whether the second tile should
+     always be a different item: "I don't care, whatever you think works better"): the first entry, then the
+     first after it of another item id, never the first's item at another level or under another embellishment
+  6. csLeanBase / csLeanCount (2026-12-13): the lean counted from levels: the slot's baseline, one line for a
+     pooled pair; a player is counted once; strictly above; no baseline or no wearer gives no figure
+  7. csLeanRowsLv / csLeanTableHTML: the ranking by level as it is printed: one row per cell, a pooled pair once
+     against the higher baseline; "n=A of W"; a row without a baseline prints its wearers alone and parks last
 
 Needs node; without it the status is 3 (SKIP), never 0.
 """
@@ -244,6 +251,200 @@ check(plain == g["plain2"] and plain["lvT"] is None and {k: c for k, c in plain[
       and [e[0] for e in plain["ent"]] == ["100|", "200|"] and all(e[2] == "-" and e[3] is None for e in plain["ent"])
       and plain["rowKeys"][2] == ["100|"],
       "pool without the flag: the model is the item's, as it was: keys without a level, the floor on the entry's own count, no level totals")
+
+# --- 5. the two pooled tiles: never one item -------------------------------------------------------------
+# Owner, 2026-12-13, asked whether the second trinket or ring tile should always be a different item from the first:
+# "I don't care, whatever you think works better". It is: the second tile is the most-worn entry of ANOTHER item id.
+two_js = (extract_js("csPoolTwo") + "\nconst inp=JSON.parse(require('fs').readFileSync(0,'utf8'));\n"
+          "console.log(JSON.stringify(inp.map(l=>csPoolTwo(l).map(x=>x.k))));")
+E = lambda k, iid, emb=None, **kw: dict({"k": k, "e": ({"id": iid} if emb is None else {"id": iid, "emb": emb})}, **kw)      # noqa: E731
+lists = [
+    [E("a@334", 1), E("a@344", 1), E("b@334", 2), E("c@334", 3)],          # the runner-up is the first item at another level
+    [E("a@334", 1), E("b@334", 2), E("a@344", 1)],                          # already two items: nothing passed over
+    [E("a@334", 1), E("a@344", 1), E("a@341", 1)],                          # one item only, at three levels
+    [E("a@334", 1)], [],
+    [E("a|X@331", 1, "X"), E("a|@331", 1), E("a|Y@334", 1, "Y"), E("b@331", 2)],      # the same id under another embellishment is not another item
+    [E("a|X@331", 1, "X"), E("a|@331", 1)],                                 # ... so a plain and an embellished copy leave no second tile
+    [E("a@334", 1), E("a@344", 1), E("b@334", 2), E("b@344", 2)],          # the other item's most-worn level, not its second
+    [E("a", 0), E("b", 0), E("c", 5)],                                      # an id of 0 is an id like any other
+    [{"k": "x", "e": None}, {"k": "y", "e": None}, E("b", 2)],              # an entry without a vocabulary entry has no id
+]
+g = run(two_js, lists)
+check(g == [["a@334", "b@334"], ["a@334", "b@334"], ["a@334"], ["a@334"], [], ["a|X@331", "b@331"], ["a|X@331"], ["a@334", "b@334"], ["a", "c"], ["x", "b"]],
+      f"the two pooled tiles: the first entry, then the first after it of another item id; with one item there is no second ({g})")
+pm = run(pool_js.replace("console.log(JSON.stringify({by:pack(csPoolModel(d,12,13,true)),",
+                         extract_js("csPoolTwo") + "\nconsole.log(JSON.stringify({two:csPoolTwo(csPoolModel(d,12,13,true).ent).map(x=>x.k),twoItems:csPoolTwo(csPoolModel(d,12,13).ent).map(x=>x.k),by:pack(csPoolModel(d,12,13,true)),"), inp)
+check(pm["two"] == ["200||2", "100||2"] and pm["twoItems"] == ["100|", "200|"],
+      f"the two pooled tiles, over the model: by level and by item the second is another item ({pm['two']}, {pm['twoItems']})")
+# one item leads at two levels: 100 at 341 (four) and at 344 (three), then 400 at 341 (three); 200, with two wearers, is not listed
+R2 = [(1, 2, 1, 2)] * 2 + [(1, 2, 0, 0)] * 2 + [(1, 3, 3, 2)] * 3
+inp2 = {"slots": [12, 13], "map": list(range(len(R2))), "it": [[r[0] for r in R2], [r[2] for r in R2]],
+        "il": [[r[1] for r in R2], [r[3] for r in R2]], "lv": [334, 341, 344], "idx": list(range(len(R2))), "vocab": [Va, Vb]}
+pm2 = run(pool_js.replace("console.log(JSON.stringify({by:pack(csPoolModel(d,12,13,true)),",
+                          extract_js("csPoolTwo") + "\nconsole.log(JSON.stringify({ent:csPoolModel(d,12,13,true).ent.map(x=>x.k),two:csPoolTwo(csPoolModel(d,12,13,true).ent).map(x=>x.k),by:pack(csPoolModel(d,12,13,true)),"), inp2)
+check(pm2["ent"] == ["100||2", "100||3", "400||2"] and pm2["two"] == ["100||2", "400||2"],
+      f"the two pooled tiles, over the model: where the two most-worn variants are one item, the second tile passes over it ({pm2['ent']} -> {pm2['two']})")
+
+# --- 6. the lean, counted from levels (2026-12-13) -----------------------------------------------------------
+# Owner, asked "Should Upgrade lean also split by level?": "yes". A cell's lean is the share of its wearers in
+# the window whose piece sits above the slot's baseline (the sidecar's ibase), read off the level columns.
+lean_js = ("const inp=JSON.parse(require('fs').readFileSync(0,'utf8'));\n"
+           "const BUILDSC={slots:inp.slots,map:inp.map,it:inp.it.map(a=>Uint8Array.from(a)),il:inp.il.map(a=>Uint8Array.from(a)),lv:inp.lv};\n"
+           + const_line("bldIlV") + "\n" + const_line("bldLvOf") + "\n" + extract_js("csLeanBase") + "\n" + extract_js("csLeanCount") + "\n"
+           "const lvAt=(si,i)=>bldLvOf(bldIlV(si,i));\n"
+           "console.log(JSON.stringify({base:inp.bases.map(([ib,sis])=>csLeanBase(ib,sis)),\n"
+           " cnt:inp.asks.map(([sis,base])=>csLeanCount(inp.idx,sis,lvAt,base))}));")
+bases = [([334, 341], [0]), ([334, 341], [1]), ([334, 341], [0, 1]), ([341, 334], [0, 1]), ([None, 341], [0, 1]), ([None, None], [0, 1]),
+         (None, [0]), ([334], [-1]), (["334", 341], [0, 1]), ([334.0, 337], [0, 1]), ([334, 341], []),
+         (["334"], [0]), (["334", "341"], [0, 1]), ([True], [0])]
+#        row: (level index in socket A, level index in socket B); 0 = no piece, or no level given. lv = [334, 341, 344]
+LR_ = [(2, 2),      # 341 + 341
+       (3, 2),      # 344 + 341
+       (3, 3),      # 344 + 344: one player, not two
+       (1, 0),      # 334 + nothing
+       (0, 3),      # nothing + 344
+       (0, 0),      # nothing in either socket: no wearer
+       (2, 1),      # 341 + 334
+       (1, 1)]      # 334 + 334
+perm = [5, 0, 7, 2, 4, 1, 6, 3]                                    # payload row i is column row perm[i]
+colL = lambda j: [LR_[perm.index(c)][j] for c in range(len(LR_))]   # noqa: E731
+idx = [0, 1, 2, 3, 4, 5, 6, 7, 8]                                  # row 8 is in the window and not covered by the file
+asks = [([0], 341), ([1], 341), ([0, 1], 341), ([0, 1], 334), ([0, 1], 344), ([0, 1], None), ([0], 337), ([-1], 341), ([0, -1], 341)]
+g = run(lean_js, {"slots": [12, 13], "map": perm + [-1], "it": [[0] * 8, [0] * 8], "il": [colL(0), colL(1)], "lv": [334, 341, 344],
+                  "idx": idx, "bases": bases, "asks": asks})
+check(g["base"] == [334, 341, 341, 341, 341, None, None, None, 341, 337, None, None, None, None],
+      f"baseline: the slot's own; a pooled pair takes the higher of its two columns'; a column without one is left out; "
+      f"none, a missing list, a column the file does not ship or a value that is no number (also when it is the only one) give none ({g['base']})")
+LV3 = [334, 341, 344]
+
+
+def ref_count(sis, base):
+    W = A = 0
+    for i in idx:
+        if i >= len(LR_):
+            continue
+        ls = [LV3[LR_[i][s] - 1] for s in sis if s >= 0 and LR_[i][s] > 0]
+        if ls:
+            W += 1
+            A += base is not None and any(x > base for x in ls)
+    return {"W": W, "A": A, "lean": (100 * A / W) if (base is not None and W) else None}
+
+
+check(g["cnt"] == [ref_count(*a) for a in asks],
+      "lean count: read through the row map; a player is counted once whatever the sockets; one without a piece of known level is no wearer")
+check(g["cnt"][0] == {"W": 6, "A": 2, "lean": 100 * 2 / 6} and g["cnt"][2] == {"W": 7, "A": 3, "lean": 100 * 3 / 7}
+      and g["cnt"][4] == {"W": 7, "A": 0, "lean": 0} and g["cnt"][5] == {"W": 7, "A": 0, "lean": None}
+      and g["cnt"][7] == {"W": 0, "A": 0, "lean": None},
+      f"lean count: strictly above the baseline; two pieces above are one player; no baseline or no wearer gives no figure, never a zero ({g['cnt'][2]})")
+rnd = random.Random(11)
+for trial in range(60):
+    n = rnd.randint(1, 60)
+    rows_ = [(rnd.choice([0, 1, 2, 3, 3]), rnd.choice([0, 0, 1, 2, 3])) for _ in range(n)]
+    pm = list(range(n)); rnd.shuffle(pm)
+    cl = lambda j: [rows_[pm.index(c)][j] for c in range(n)]   # noqa: E731
+    ix = sorted(rnd.sample(range(n), rnd.randint(1, n)))
+    ak = [([0], rnd.choice(LV3)), ([1], rnd.choice(LV3)), ([0, 1], rnd.choice(LV3 + [330, 350]))]
+    gg = run(lean_js, {"slots": [12, 13], "map": pm, "it": [[0] * n, [0] * n], "il": [cl(0), cl(1)], "lv": LV3, "idx": ix, "bases": [], "asks": ak})
+    want = []
+    for sis, base in ak:
+        W = A = 0
+        for i in ix:
+            ls = [LV3[rows_[i][s] - 1] for s in sis if rows_[i][s] > 0]
+            if ls:
+                W += 1; A += any(x > base for x in ls)
+        want.append({"W": W, "A": A, "lean": (100 * A / W) if W else None})
+    if gg["cnt"] != want:
+        check(False, f"lean count, random rows (trial {trial}): {gg['cnt']} against {want}")
+        break
+else:
+    check(True, "lean count: 60 random windows over a shuffled row map agree with a recount written from the rule")
+
+# --- 7. the ranking by level, as it is printed ---------------------------------------------------------------
+rows_js = ("const inp=JSON.parse(require('fs').readFileSync(0,'utf8'));\n"
+           "const BUILDSC={slots:inp.slots,map:inp.map,it:inp.it.map(a=>Uint8Array.from(a)),il:inp.il.map(a=>Uint8Array.from(a)),lv:inp.lv};\n"
+           + const_line("bldIlV") + "\n" + const_line("bldLvOf") + "\n"
+           + extract_js("csLeanBase") + "\n" + extract_js("csLeanCount") + "\n" + extract_js("csLeanRowsLv") + "\n"
+           "const d={gearIdx:inp.idx,L:{idx:inp.lens},vocab:{ibase:inp.ibase}};\n"
+           "const r=csLeanRowsLv(d,inp.cells);\n"
+           "console.log(JSON.stringify({lv:r.lv,rows:r.rows.map(x=>({fid:x.fid,lab:x.lab,W:x.W,A:x.A,base:x.base,lean:x.lean}))}));")
+# columns: head, ring A, ring B, off hand. lv = [334, 341, 344]; baselines: head 341 (so the first baseline is not the rings'),
+# rings 334 and 341, off hand none
+ROWS7 = [(3, 2, 2, 0),     # head 344: above; rings 341 + 341: not above 341
+         (2, 3, 1, 1),     # ring A 344: above
+         (2, 2, 3, 0),     # ring B 344: above, ring A not: the first socket alone misses this player
+         (1, 2, 0, 2),     # ring A 341 alone: above 334, not above 341
+         (3, 3, 3, 3)]     # in the lens, not gear-known: never counted
+cells7 = [{"fid": "s0", "si": 0, "lab": "Head"}, {"fid": "ring", "p": "ring", "sa": 1, "sb": 2, "rank": 1, "lab": "Rings"},
+          {"fid": "ring", "p": "ring", "sa": 1, "sb": 2, "rank": 2, "lab": "Rings"}, {"fid": "s3", "si": 3, "lab": "Off hand"}]
+g = run(rows_js, {"slots": [0, 10, 11, 16], "map": [0, 1, 2, 3, 4], "it": [[0] * 5] * 4, "il": [[r[j] for r in ROWS7] for j in range(4)],
+                  "lv": [334, 341, 344], "idx": [0, 1, 2, 3], "lens": [0, 1, 2, 3, 4], "ibase": [341, 334, 341, None], "cells": cells7})
+check(g == {"lv": True, "rows": [{"fid": "s0", "lab": "Head", "W": 4, "A": 1, "base": "341", "lean": 25.0},
+                                 {"fid": "ring", "lab": "Rings", "W": 4, "A": 2, "base": "341", "lean": 50.0},
+                                 {"fid": "s3", "lab": "Off hand", "W": 2, "A": 0, "base": "", "lean": None}]},
+      f"lean rows by level: one row per cell; a pooled pair once, over both sockets, against the higher baseline, named as one number; "
+      f"a figure at four wearers; no baseline, no figure ({g})")
+
+table_js = ("const inp=JSON.parse(require('fs').readFileSync(0,'utf8'));\n"
+            + extract_js("fmtInt") + "\n" + extract_js("esc") + "\n" + const_line("escA") + "\n" + extract_js("cmpCells") + "\n"
+            + extract_js("sortHead") + "\n" + extract_js("sortRows") + "\n" + const_line("csLeanBaseTitle") + "\n"
+            "const CS_LEAN_TITLE='ITEM READING'; let ST=null; const sortState=(id,def)=>ST||{col:def,dir:-1};\n"
+            "const csIcoHTML=()=>'', csFoldPh=()=>'', itemNameHTML=e=>e?esc(e.n):'other / none';\n"
+            + extract_js("csLeanTableHTML") + "\n"
+            "console.log(JSON.stringify(inp.map(([LR,st])=>{ST=st; return csLeanTableHTML(LR)})));")
+LRV = {"lv": True, "cov": 1, "rows": [
+    {"fid": "s0", "lab": "Head", "e": {"n": "Zeta Helm"}, "W": 49, "A": 35, "cov": 1, "base": "334", "lean": 100 * 35 / 49},
+    {"fid": "trk", "lab": "Trinkets", "e": {"n": "Alpha Stone"}, "W": 200, "A": 129, "cov": 1, "base": "341", "lean": 64.5},
+    {"fid": "s1", "lab": "Neck", "e": None, "W": 2041, "A": 0, "cov": 1, "base": "", "lean": None},
+    {"fid": "s14", "lab": "Back", "e": {"n": "Mid Cloak"}, "W": 39, "A": 0, "cov": 1, "base": "344", "lean": 0},
+    {"fid": "s8", "lab": "Wrist", "e": {"n": "Beta Cuffs"}, "W": 1234, "A": 7, "cov": 1, "base": "334", "lean": 100 * 7 / 1234}]}
+LRI = {"lv": False, "cov": .8, "rows": [
+    {"fid": "s0", "lab": "Head", "e": {"n": "Zeta Helm"}, "W": 46, "A": 0, "cov": .93, "base": "334", "lean": 32.4},
+    {"fid": "s1", "lab": "Neck", "e": None, "W": 12, "A": 0, "cov": .2, "base": "334", "lean": None}]}
+outs = run(table_js, [[LRV, None], [LRV, {"col": "n", "dir": -1}], [LRV, {"col": "n", "dir": 1}], [LRV, {"col": "item", "dir": 1}], [LRI, None]])
+
+
+def table(h):
+    heads = [(re.sub(r"<[^>]+>", "", m.group(2)), 'title="' in m.group(1)) for m in re.finditer(r"<th\b([^>]*)>(.*?)</th>", h)]     # \b: not <thead>
+    rows = []
+    for tr in re.findall(r"<tr>(.*?)</tr>", h.split("<tbody>")[1]):
+        tds = re.findall(r"<td([^>]*)>(.*?)</td>", tr)
+        t = re.search(r'title="([^"]*)"', tds[0][0])
+        rows.append({"cells": [re.sub(r"<[^>]+>", "", c).strip() for _, c in tds], "title": t.group(1) if t else None, "lean_attr": tds[2][0]})
+    chips = [(re.sub(r"<[^>]+>", "", c).strip(), (re.search(r'title="([^"]*)"', a) or [None, None])[1])
+             for a, c in re.findall(r'<span class="lchip[^"]*"([^>]*)>(.*?)</span>', h)]
+    return heads, rows, chips
+
+
+heads, rows, chips = table(outs[0])
+check(heads == [("Slot", False), ("Top piece", False), ("Lean %", False), ("n", False)],
+      f"lean table by level: Slot, Top piece, Lean %, n; no coverage column and no build-wide sentence on a head ({heads})")
+check([r["cells"] for r in rows] == [["Head", "Zeta Helm", "71%", "n=35 of 49"], ["Trinkets", "Alpha Stone", "65%", "n=129 of 200"],
+                                     ["Wrist", "Beta Cuffs", "1%", "n=7 of 1,234"], ["Back", "Mid Cloak", "0%", "n=0 of 39"],
+                                     ["Neck", "other / none", "–", "n=2,041"]],
+      f"lean table by level: Lean % to the nearest whole, highest first; the players above the baseline of the slot's wearers; "
+      f"a row without a baseline prints a dash and its wearers alone, last ({[r['cells'] for r in rows]})")
+check([r["title"] for r in rows] == ["measured against item level 334", "measured against item level 341", "measured against item level 334",
+                                     "measured against item level 344", None],
+      f"lean table by level: the hover on a slot is the baseline, one number, and nothing where there is none ({[r['title'] for r in rows]})")
+check("rgba(217,168,63,0.350)" in rows[0]["lean_attr"] and "rgba(217,168,63,0.321)" in rows[1]["lean_attr"] and 'class="llx"' in rows[4]["lean_attr"],
+      "lean table by level: a cell's wash is its lean against the highest lean in view; no figure, no wash")
+check(chips == [("Head 71%", "n=35 of 49, measured against item level 334"), ("Trinkets 65%", "n=129 of 200, measured against item level 341"),
+                ("Wrist 1%", "n=7 of 1,234, measured against item level 334"), ("Back 0%", "n=0 of 39, measured against item level 344"),
+                ("Neck –", None)],
+      f"lean chips (under 1401px): each figure carries its n and its baseline in the hover ({chips})")
+order = lambda h: [r["cells"][0] for r in table(h)[1]]             # noqa: E731
+check(order(outs[1]) == ["Trinkets", "Head", "Wrist", "Back", "Neck"] and order(outs[2]) == ["Back", "Wrist", "Head", "Trinkets", "Neck"],
+      f"lean table by level: n sorts on the players above the baseline; a row without a baseline parks last both ways ({order(outs[1])}, {order(outs[2])})")
+check(order(outs[3]) == ["Trinkets", "Wrist", "Back", "Head", "Neck"],
+      f"lean table by level: Top piece sorts on the piece's name, no piece last ({order(outs[3])})")
+heads, rows, chips = table(outs[4])
+check(heads == [("Slot", False), ("Top piece", False), ("Lean %", True), ("n", False), ("Cov", False)]
+      and [r["cells"] for r in rows] == [["Head", "Zeta Helm", "32%", "n=46", "93%"], ["Neck", "other / none", "–", "n=12", "20%"]]
+      and [c[1] for c in chips] == [None, None] and [r["title"] for r in rows] == ["measured against item level 334"] * 2,
+      f"lean table on a file without levels: its figures as they were: its sentence on Lean %, the wearers, the coverage column, the baseline in a "
+      f"row's hover ({heads}, {[r['cells'] for r in rows]}, {[r['title'] for r in rows]})")
+check(table('<table><thead><tr><th class="txt" data-c="slot" title="x">Slot</th><th>n</th></tr></thead><tbody></tbody></table>')[0] == [("Slot", True), ("n", False)],
+      "the reader of this section sees a title on the first head (it once read <thead> as a head and saw none)")
 
 print(f"\n{'ALL OK' if not fails else f'{fails} FAILED'}")
 sys.exit(1 if fails else 0)
