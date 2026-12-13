@@ -4055,6 +4055,7 @@ function ink(rgbStr){
   return (0.2126*r+0.7152*g+0.0722*b)/255>0.45?"#1f1e1d":"#fff";
 }
 function deltaHTML(a,b,tab){
+  if(a==null||!isFinite(a)) return '<span class="delta na">–</span>';
   if(b==null||!isFinite(b)) return '<span class="delta na">'+(gearOn()?'no B':'new')+'</span>';
   if(Math.abs(b)<1e-9) return '<span class="delta na">–</span>';
   const d=(a-b)/Math.abs(b);
@@ -8230,6 +8231,14 @@ function render(){
       showArchonToast();
     }
   }
+  // the replica reads no ratings: its two tabs are not offered there, and one left
+  // open when the mode comes on gives way to DPS (it listed every spec without a figure)
+  const rateOff=!!state.elite;
+  if(rateOff&&(TABS.find(t=>t.id===state.tab)||{}).rating) state.tab="med";
+  document.querySelectorAll("#tabs button").forEach(b=>{
+    if((TABS.find(t=>t.id===b.dataset.tid)||{}).rating) b.style.display=rateOff?"none":"";
+    b.classList.toggle("on",b.dataset.tid===state.tab);
+  });
   syncLensUI(); syncAxisUI(); labScopeRefresh();
   syncDnUI();   // after the Archon predicate above: the chip's title depends on the mode it may just have left
   const tab=TABS.find(t=>t.id===state.tab)||TABS.find(t=>t.id==="med");
@@ -8324,9 +8333,13 @@ function render(){
   const col=tab.id==="avg"?"avg":tab.id==="med"?"med":tab.id;
   const bestDir=tab.betterUp?1:-1;
   let ranked=rows;
-  ranked.sort((x,y)=>(y.a[col]-x.a[col])*bestDir);
-  ranked.forEach((r,i)=>r.rank=i+1);
-  const pct=r=>r.b&&Math.abs(r.b[col])>1e-9?(r.a[col]-r.b[col])/Math.abs(r.b[col]):null;
+  // a group with no figure on this tab (a rating tab, no rated character) has no
+  // rank and comes last whichever way the list runs: a NaN in a comparator scrambles the order
+  const fin=r=>isFinite(r.a[col]);
+  const byVal=dir=>(x,y)=>fin(x)&&fin(y)?(y.a[col]-x.a[col])*dir:fin(y)-fin(x);
+  ranked.sort(byVal(bestDir));
+  ranked.forEach((r,i)=>r.rank=fin(r)?i+1:undefined);
+  const pct=r=>r.b&&fin(r)&&isFinite(r.b[col])&&Math.abs(r.b[col])>1e-9?(r.a[col]-r.b[col])/Math.abs(r.b[col]):null;
   // The sort chooses WHICH groups are drawn, then the cap trims. Until
   // 2026-09-09 the cap ran FIRST, so "Worst first" re-ordered the best forty
   // and the genuinely worst groups were never drawn (73 of 113 undrawn at a
@@ -8335,7 +8348,7 @@ function render(){
   // forty -- and the caption says which forty every sort is showing.
   let pool=ranked, cutWord="the "+CHART_MAX+" best";
   if(state.sort==="asc"){
-    pool=[...ranked].sort((x,y)=>(x.a[col]-y.a[col])*bestDir);
+    pool=[...ranked].sort(byVal(-bestDir));
     cutWord="the "+CHART_MAX+" lowest";
   }else if(state.sort==="gain"){
     pool=[...ranked].sort((x,y)=>(pct(y)??-1e9)-(pct(x)??-1e9));
@@ -8379,7 +8392,7 @@ function render(){
   }
   for(const r of view){
     const v=r.a[col];
-    const label=r.rank+". "+r.cls+" "+r.spec+(r.hero?" — "+r.hero:"");
+    const label=(r.rank!=null?r.rank+". ":"")+r.cls+" "+r.spec+(r.hero?" — "+r.hero:"");
     const t=tab.shade?(r.a[tab.shade]-smin)/(smax-smin):.72;
     const color=shade(CLASS_COLORS[r.cls]||"#999999",t);
     const row=document.createElement("div"); row.className="brow";
@@ -8393,8 +8406,10 @@ function render(){
     lbl.appendChild(lspan);
     const track=document.createElement("div"); track.className="btrack";
     const bar=document.createElement("div"); bar.className="bbar";
-    const bl=Math.min(zero,X(v)), br=Math.max(zero,X(v));
+    const xv=isFinite(v)?X(v):zero;             // no figure: no bar (nor its inlay), never "NaN%"
+    const bl=Math.min(zero,xv), br=Math.max(zero,xv);
     bar.style.left=bl+"%"; bar.style.width=Math.max(br-bl,.2)+"%";
+    if(!isFinite(v)) bar.style.display="none";
     bar.style.background=color;
     if(tab.inlay&&!cmpA){
       const inl=document.createElement("span"); inl.className="binlay";
@@ -8416,7 +8431,7 @@ function render(){
       track.appendChild(gh);
       ghostEnd=gr;
     }
-    if(tab.tick&&!cmpA){
+    if(tab.tick&&!cmpA&&isFinite(v)){
       const tk=document.createElement("div"); tk.className="btick";
       tk.style.left=X(r.a[tab.tick]||0)+"%";
       track.appendChild(tk);
@@ -8427,8 +8442,10 @@ function render(){
     valEl.style.left=anchor+"%";
     const rbase=state.proj?r.a[col==="avg"?"ravg"
                               :col==="med"?"rmed":null]:null;
-    valEl.innerHTML=esc(tab.fmt(v))
-      +(cmpA?deltaHTML(r.a[col], r.b?r.b[col]:null, tab)
+    valEl.innerHTML=esc(isFinite(v)?tab.fmt(v):"–")
+      // no figure on A: no change to state; B there without a figure: a dash, not "new"
+      +(cmpA?(!isFinite(v)?'':(r.b&&!isFinite(r.b[col]))?'<span class="delta na">–</span>'
+              :deltaHTML(r.a[col], r.b?r.b[col]:null, tab))
           +(r.thinB?'<span class="delta na" title="B side under the gate: '+fmtInt(r.b.chars)+' characters, gate ≥ '+effMinB+' here">thin B</span>':'')
         :(rbase==null?"":projDelta(v,rbase)))
       // a figure that rests mostly on one dungeon says so beside itself
