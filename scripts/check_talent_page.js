@@ -22,11 +22,26 @@
 // held against the files and not against the page's own memory. Needs Playwright with Chromium;
 // not part of the test loop. Exit status 0 = every check passed. CHROMIUM_ARGS replaces the browser's
 // launch arguments (behind an outbound proxy: CHROMIUM_ARGS="--proxy-server=$HTTPS_PROXY --no-sandbox").
+// CHECK_SRC=<source> opens the page on that source (?src=<source>; "ptr" is the public test realm) and reads that
+// source's own talents.json.gz and builds.json.gz, under <site URL>/<source>/; unset, the page and the files are live's.
+// There a spec is read as soon as the lazy talents document has come in: a window the trees cannot be drawn for is
+// known then, not after a minute's wait (on live every spec's trees are drawn, and each still has up to a minute).
+// On another source than live what does not apply is SKIPPED, counted and printed:
+//   * every view, when the source serves no talents.json.gz (the test realm's builder writes none until it holds a
+//     trait geometry of its own game build) or no listed build of its builds.json.gz carries node selections
+//     ("sel", what the trees are lit from): no trees, no hide list, no import string to hold. The page must then
+//     draw no tree on any spec and never ask for the document; exit status 3, as the Folio check's on a site
+//     without its sidecar;
+//   * a spec whose lens window holds no parse, holds fewer known builds than the source's floor, or holds no listed
+//     build carrying node selections: the screen draws no tree for it;
+//   * the in-depth export view and the clipboard-refused view, when no spec has four listed builds with a string.
+// There the page counts as loaded once it shows its count of groups: a small payload opens on fewer than six, or none.
 const { chromium } = require('playwright');
 const zlib = require('zlib');
 
 const SITE = (process.argv[2] || '').replace(/\/+$/, '');
 if (!SITE) { console.error('usage: node scripts/check_talent_page.js <site URL> [Class|Spec,...]'); process.exit(2); }
+const SRC = process.env.CHECK_SRC || '', SRC_QS = SRC ? '?src=' + encodeURIComponent(SRC) : '', SRC_DIR = SRC ? SRC + '/' : '';
 const ONLY = process.argv[3] ? process.argv[3].split(',') : null;
 
 async function getJsonGz(page, name) {
@@ -53,8 +68,11 @@ async function getJsonGz(page, name) {
     if (grant) await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(SITE).origin });
     const page = await ctx.newPage();
     const errs = []; page.on('pageerror', (e) => errs.push(String(e.message || e)));
-    await page.goto(SITE + '/index.html', { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => document.querySelectorAll('#tbl tbody tr').length > 5, null, { timeout: 120000 });
+    await page.goto(SITE + '/index.html' + SRC_QS, { waitUntil: 'domcontentloaded' });
+    // loaded: the Data Table drawn; on another source, whose opening view may list fewer than six groups (or none),
+    // the app shown with its count of groups
+    await page.waitForFunction(src => src ? document.getElementById('app').style.display !== 'none' && !!document.getElementById('showncount').textContent
+      : document.querySelectorAll('#tbl tbody tr').length > 5, SRC, { timeout: 120000 });
     return { ctx, page, errs };
   };
   const enter = async (page, cls, spec) => {
@@ -64,10 +82,21 @@ async function getJsonGz(page, name) {
     if (key == null) return false;
     await page.evaluate((k) => { openFrame(k); }, key); await page.waitForTimeout(250);
     await page.evaluate(() => { enterScreen(); screenTab = 'tal'; renderScreen(); });
-    try { await page.waitForFunction(() => !!document.querySelector('#cs-trees .ttpane'), null, { timeout: 60000 }); } catch (e) { return false; }
+    // the document is asked for lazily, by the first spec whose window holds a build with node selections. On another
+    // source, once it is in (or was never asked for) the trees are drawn or will not be, so no spec waits out a minute
+    // there; on live a spec whose trees are slow to come has the minute it always had
+    if (SRC) await page.evaluate(async () => { if (taldocCP) await taldocCP; });
+    try { await page.waitForFunction(() => !!document.querySelector('#cs-trees .ttpane'), null, { timeout: SRC ? 5000 : 60000 }); }
+    catch (e) {
+      if (!SRC) return false;
+      return page.evaluate(() => !document.querySelector('#cs-tabs') ? 'no parse in the lens window'
+        : document.querySelector('#charscreen .cs-thin') ? 'fewer known builds in the lens window than the source\'s floor'
+        : 'no listed build with node selections in the lens window');
+    }
     await page.waitForTimeout(500);
     return true;
   };
+  const skips = new Map(); const skip = (why, sk) => { if (!skips.has(why)) skips.set(why, []); skips.get(why).push(sk); };
   const lit = (page) => page.evaluate(() => {
     const on = document.querySelector('#cs-bldchips .bldchip.on');
     return { s: (typeof screenBuild === 'number' && screenBuild >= 0) ? __csBldS[screenBuild] : null,
@@ -76,8 +105,42 @@ async function getJsonGz(page, name) {
   });
 
   const { ctx, page, errs } = await open(true);
-  const talents = await getJsonGz(page, 'talents.json.gz');
-  const builds = await getJsonGz(page, 'builds.json.gz');
+  const talents = await getJsonGz(page, SRC_DIR + 'talents.json.gz');
+  const builds = await getJsonGz(page, SRC_DIR + 'builds.json.gz');
+  // the trees are lit from a listed build's node selections: a source whose builds carry none can draw no tree, whatever
+  // document it serves
+  const nSel = builds ? Object.values(builds.specs || {}).reduce((a, s) => a + (s.builds || []).filter((b) => b && Array.isArray(b.sel) && b.sel.length).length, 0) : 0;
+  if (SRC && builds && (!talents || !nSel)) {
+    // nothing of this check applies: the page must draw no tree on any spec, draws its table of builds instead, and
+    // never asks for the document (a request for it would answer 404 where none is served)
+    const why = !talents ? 'no talents.json.gz' : 'no listed build in builds.json.gz carries node selections';
+    const specsOn = await page.evaluate(() => [...FRAME_A.groups.values()].length);
+    let drawn = 0, tables = 0, thin = 0, none = 0;
+    for (const sk of Object.keys(builds.specs).sort()) {
+      const [cls, spec] = sk.split('|');
+      await page.evaluate(() => { if (state.screen) exitScreen(); state.minchars = 1; state.role = new Set(); state.klo = 2; state.khi = 30; state.weeksA = new Set(availWeeks); render(); });
+      const key = await page.evaluate(([c, s]) => { for (const [k, g] of FRAME_A.groups) if (g.cls === c && g.spec === s) return k; return null; }, [cls, spec]);
+      if (key == null) continue;
+      // the builds sidecar is asked for with the first screen: the tab is read once it has landed (read before, the first
+      // spec counted as "no tab" for want of a file still on its way)
+      await page.evaluate(async (k) => { openFrame(k); enterScreen();
+        const w0 = Date.now(); while (!(BUILDSC || buildsDead) && Date.now() - w0 < 60000) await new Promise((r) => setTimeout(r, 50));
+        screenTab = 'tal'; renderScreen(); }, key);
+      await page.evaluate(async () => { if (taldocCP) await taldocCP; });
+      const st = await page.evaluate(() => ({ trees: !!document.querySelector('#cs-trees .ttpane'), table: !!document.querySelector('.cs-tal'), thin: !!document.querySelector('#charscreen .cs-thin'), tabs: !!document.querySelector('#cs-tabs') }));
+      if (st.trees) { drawn++; fail(sk + ': a tree is drawn and ' + (talents ? 'no listed build carries node selections' : 'the source serves no talents document')); }
+      else if (st.table) tables++; else if (st.thin) thin++; else none++;
+    }
+    if (await page.evaluate(() => !!taldocCP)) fail('the page asked for the talents document: ' + why);
+    if (errs.length) fail('page errors: ' + JSON.stringify(errs.slice(0, 3)));
+    console.log('site ' + SITE + ', source ' + SRC + ': ' + why + '. SKIPPED, all of this check\'s views do not apply there: the trees fit, '
+      + 'the hide list, export per spec, the in-depth export view, the clipboard-refused view (' + Object.keys(builds.specs).length + ' specs in builds.json.gz)');
+    console.log('instead: ' + (tables + thin + none + drawn) + ' specs opened on the Talents tab, no tree on ' + (tables + thin + none) + ' (the table of builds on ' + tables + ', a thin sentence on ' + thin + ', no tab on ' + none + ')'
+      + (specsOn ? '' : '; no spec in view'));
+    console.log(bad ? `FAIL (${bad})` : 'SKIP  the Talents tab\'s trees and export: ' + why + ' on this source');
+    await browser.close();
+    process.exit(bad ? 1 : 3);
+  }
   if (!talents || !builds) { console.log('FAIL the site serves no talents.json.gz or no builds.json.gz'); process.exit(1); }
   const specs = (ONLY || Object.keys(talents.trees).sort());
   const withCx = Object.values(talents.trees).filter((t) => Array.isArray(t.cx) && t.cx.length).length;
@@ -92,7 +155,12 @@ async function getJsonGz(page, name) {
     const [cls, spec] = sk.split('|');
     const t = talents.trees[sk];
     if (!t) { fail(`${sk}: not in the talents document`); continue; }
-    if (!(await enter(page, cls, spec))) { console.log(`skip ${sk}: not on the page in this view`); continue; }
+    const entered = await enter(page, cls, spec);
+    if (entered !== true) {
+      if (!SRC) { console.log(`skip ${sk}: not on the page in this view`); continue; }
+      const why = entered === false ? 'not on the page in this view' : entered;
+      console.log(`skip ${sk}: ${why}`); skip(why, sk); continue;
+    }
     n++;
     const heroes = Object.keys(t.hero || {});
     heroMax = Math.max(heroMax, heroes.length);
@@ -182,6 +250,12 @@ async function getJsonGz(page, name) {
 
   console.log(`${n} specs opened at 1920x1080: ${n - wide.length} fit their panes, at most ${heroMax} hero trees each; `
     + `export copied the file's own string for ${exported} lit builds`);
+  if (SRC) {
+    const k = [...skips.values()].reduce((a, l) => a + l.length, 0);
+    console.log(`${k} specs SKIPPED on ${SRC}` + (k ? ': ' + [...skips].map(([why, l]) => l.length + ' with ' + why).join('; ') : '')
+      + (deep ? '' : '; the in-depth export view and the clipboard-refused view SKIPPED: no spec has four listed builds that carry an import string'));
+    if (!n) fail('no spec drew its trees on ' + SRC + ': nothing of the trees was held');
+  }
   console.log(bad ? `FAIL (${bad})` : 'PASS  the Talents tab: every spec fits, and export hands over the build\'s own import string');
   await browser.close();
   process.exit(bad ? 1 : 0);

@@ -23,11 +23,18 @@
 // Needs Playwright with Chromium; not part of the test loop. Exit status 0 = every check passed, 3 = the site
 // has no folio.json.gz (the page must then show no Folio tab, and that is checked). CHROMIUM_ARGS replaces the
 // browser's launch arguments (behind an outbound proxy: CHROMIUM_ARGS="--proxy-server=$HTTPS_PROXY --no-sandbox").
+// CHECK_SRC=<source> opens the page on that source (?src=<source>; "ptr" is the public test realm) and reads that
+// source's own folio.json.gz, <site URL>/<source>/folio.json.gz; unset, the page and the file are live's. The rune's
+// link is held against the payload's own wowhead environment (wowhead_env, a path segment such as "ptr-2"; none on
+// live). On another source than live one view does not apply and is SKIPPED, counted and printed: a spec on the
+// ladder whose lens window holds no parse at all (on a payload of a few hundred runs a spec of two or four parses has
+// none within ten points of the lens), for which the Character screen draws its band and no tab.
 const { chromium } = require('playwright');
 const zlib = require('zlib');
 
 const SITE = (process.argv[2] || '').replace(/\/+$/, '');
 if (!SITE) { console.error('usage: node scripts/check_folio_page.js <site URL>'); process.exit(2); }
+const SRC = process.env.CHECK_SRC || '', SRC_QS = SRC ? 'src=' + encodeURIComponent(SRC) + '&' : '', SRC_DIR = SRC ? SRC + '/' : '';
 const fmt = n => n.toLocaleString('en-US');
 let failures = 0;
 const fail = (where, what) => { failures++; console.log('FAIL ' + where + ': ' + what); };
@@ -68,9 +75,12 @@ const readPane = () => {
   const errs = [];
   page.on('pageerror', e => errs.push('page error: ' + String(e.message || e).slice(0, 200)));
   page.on('console', m => { if (m.type() === 'warning') errs.push('console warning: ' + m.text().slice(0, 200)); });
-  await page.goto(SITE + '/index.html?cb=' + Date.now(), { waitUntil: 'domcontentloaded' });
+  await page.goto(SITE + '/index.html?' + SRC_QS + 'cb=' + Date.now(), { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.querySelectorAll('#tbl tbody tr').length > 0, null, { timeout: 180000 });
   const meta = await page.evaluate(() => ({ N, built: D.built }));
+  // the wowhead environment the payload names for its ids, under the page's own rule (a plain segment or none)
+  const whEnv = await page.evaluate(() => { const e = D.wowhead_env; return (typeof e === 'string' && /^[a-z0-9-]{1,16}$/.test(e)) ? e : ''; });
+  const spellURL = s => 'https://www.wowhead.com/' + (whEnv ? whEnv + '/' : '') + 'spell=' + s;
 
   const enter = async role => {
     await page.evaluate(r => { if (state.screen) exitScreen(); state.role = new Set([r]); render(); }, role);
@@ -79,12 +89,19 @@ const readPane = () => {
     await page.locator('#chart .brow').first().click();
     await page.waitForSelector('#frame-char', { timeout: 20000 });
     await page.locator('#frame-char').click();
-    await page.waitForSelector('#cs-tabs', { timeout: 60000 });
+    // another source: the first spec's window may hold no parse, and its screen then has a band and no tab
+    await page.waitForSelector(SRC ? '#cs-band' : '#cs-tabs', { timeout: 60000 });
     await page.waitForFunction(() => (typeof FOLIOC !== 'undefined' && FOLIOC) || folioGone, null, { timeout: 45000 });
+    if (SRC && !(await page.locator('#cs-tabs').count())) {
+      // go to the first spec of the ladder that has tabs, so the Folio tab can be lit for the role
+      const n = await page.locator('#cs-ladder .cschip').count();
+      for (let c = 0; c < n && !(await page.locator('#cs-tabs').count()); c++) { await page.locator('#cs-ladder .cschip').nth(c).click(); await page.waitForTimeout(200); }
+    }
     return true;
   };
+  let noWindow = 0; const noWindowSpecs = [];
 
-  const buf = await getGz(page, 'folio.json.gz');
+  const buf = await getGz(page, SRC_DIR + 'folio.json.gz');
   if (!buf) {
     await enter('DPS');
     const tabs = await page.evaluate(() => [...document.querySelectorAll('#cs-tabs button')].map(b => b.dataset.t));
@@ -110,6 +127,11 @@ const readPane = () => {
     const nchips = await page.locator('#cs-ladder .cschip').count();
     for (let c = 0; c < nchips; c++) {
       await page.locator('#cs-ladder .cschip').nth(c).click(); await page.waitForTimeout(250);
+      if (SRC && !(await page.locator('#cs-tabs').count()) && !(await page.evaluate(() => screenData(frameCtx()).win.length))) {
+        // the lens window holds no parse: no tab is drawn, there is no Folio pane to read
+        noWindow++; noWindowSpecs.push(await page.evaluate(() => ((document.querySelector('.csname') || {}).textContent || '?').trim()) + ' (' + role + ')');
+        continue;
+      }
       const closed = await page.evaluate(readPane);
       const where = closed.spec + ' (' + role + ')';
       specs++;
@@ -160,7 +182,7 @@ const readPane = () => {
         if (/\d{5,}/.test(r.cells.join(' ').replace(/n=[\d,]+/g, ''))) fail(where, 'a number that looks like an id is printed: ' + r.cells.join(' | '));
         if (v > 0) {
           const rune = cur.nd.r[v - 1];
-          if (rune.s && r.href !== 'https://www.wowhead.com/spell=' + rune.s) fail(where, r.cells[1] + ': link ' + r.href + ', the file says spell ' + rune.s);
+          if (rune.s && r.href !== spellURL(rune.s)) fail(where, r.cells[1] + ': link ' + r.href + ', the file says spell ' + rune.s + (whEnv ? ' in wowhead\'s environment ' + whEnv : ''));
           if (r.linkText !== '') fail(where, r.cells[1] + ': the link holds text ("' + r.linkText + '"), it belongs on the icon alone');
           if (rune.ic && !(r.img > 0)) fail(where, r.cells[1] + ': its icon did not load');
         } else if (r.href) fail(where, 'the residual carries a link');
@@ -209,6 +231,9 @@ const readPane = () => {
   for (const s of samples) console.log('  ' + s.slice(0, 700));
   for (const e of errs) fail('page', e);
   console.log(specs + ' specs, ' + withKnown + ' with Folio-known parses in the window, ' + empty + ' with none; ' + fmt(rowsChecked) + ' rows read against the file');
+  if (SRC) console.log(noWindow + ' specs SKIPPED on ' + SRC + ': no parse in the lens window, so no tab to read' + (noWindow ? ' (' + noWindowSpecs.join(', ') + ')' : '')
+    + '; links held against wowhead ' + (whEnv ? 'environment ' + whEnv : 'live'));
+  if (SRC && !specs) fail('coverage', 'no spec with a Folio tab was read on ' + SRC);
   console.log(failures ? failures + ' FAILED' : 'every check passed');
   await browser.close();
   process.exit(failures ? 1 : 0);

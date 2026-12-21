@@ -80,20 +80,27 @@ button,input,select{font-family:inherit}
   background:var(--accent-dim); font-weight:600}
 /* one dungeon in view: nothing to adjust, and the chip says so rather than pretend */
 #dnorm-chip.idle{opacity:.5}
-/* below 1560px the bar has no room for the words: the mark stays, its title says the rest */
-@media(max-width:1560px){#dnorm-chip .dn-l{display:none}}
+/* at 1580px and below the bar has no room for the words beside the Live | PTR switch: the mark stays, its title says the rest */
+@media(max-width:1580px){#dnorm-chip .dn-l{display:none}}
+/* the Live | PTR switch needs 131 px of the spacer (113 + one gap): below 1471px the wordmark gives way to its mark,
+   so the bar keeps one row at laptop widths (measured 2026-12-21: it wrapped at 1367-1463 and 1561-1577 px) */
+@media(max-width:1470px){#lensbar .wordmark .full{display:none} #lensbar .wordmark .mark{display:inline; font-size:1.1rem}}
 .frows td.fmix{text-align:left; color:var(--ink3); white-space:normal; padding-top:.18rem}
 .frows .dmx,.frows .nw{white-space:nowrap}
 /* the Key floor column starts beyond the strip a 1920 screen shows after p-spread: no lone "≥" under no header */
 .data th.kf,.data td.kf{padding-left:2.6rem}
 /* a spec whose parses sit mostly in ONE dungeon is named for it, never hidden */
 .dmx.hot{color:var(--accent); font-weight:600}
-#cmpseg{margin:0}
+#cmpseg,#srcseg{margin:0}
 #cmpseg.dis{opacity:.45; pointer-events:none}
 /* reserve the bold width so the seg never grows when .on moves (feedback L45-48) */
-#cmpseg button{display:inline-flex; flex-direction:column; align-items:center}
-#cmpseg button::after{content:attr(data-l); font-weight:600; height:0;
+#cmpseg button,#srcseg button{display:inline-flex; flex-direction:column; align-items:center}
+#cmpseg button::after,#srcseg button::after{content:attr(data-l); font-weight:600; height:0;
   overflow:hidden; visibility:hidden}
+/* the source switch (2026-12-21) sits between the spacer and the Compare group, so the spacer alone gives way
+   when it is drawn and nothing else in the bar moves; it has one width whichever side is lit, and one row */
+#srcseg{flex:none; flex-wrap:nowrap}
+#srcseg[hidden]{display:none}
 /* reserved axis sub-slot: constant footprint so the Off|Time|Skill buttons,
    Archon chip and lens chips NEVER move when the axis changes (feedback L45-48).
    Unused content is visibility:hidden, not display:none — the slot keeps its box. */
@@ -106,6 +113,7 @@ button,input,select{font-family:inherit}
   padding:12px 14px; z-index:41; white-space:normal; box-shadow:var(--gg-shadow)}
 #pctlb-pop{width:260px}
 #lens-pop[hidden],#pctlb-pop[hidden]{display:none}
+#quickcmp[hidden]{display:none}
 #lensbar .lspace{flex:1}
 
 /* ============ layout ============ */
@@ -237,6 +245,12 @@ input[type=range]::-moz-range-thumb{width:12px; height:12px; border-radius:4px;
 main{padding:34px 42px 72px; width:100%; max-width:1200px; min-width:0; margin:0 auto}
 @media(max-width:900px){main{padding:26px 18px 56px}}
 .hero-sub{color:var(--ink3); font-size:.88rem; letter-spacing:.04em}
+/* A page opened on another source than live (?src=) does not show live's title, its Archon chip or its
+   Compare: Gear button while it loads: all three are static markup, painted before the page's script runs
+   (measured 2026-12-21 on a 1.6 Mbit/s line: live's season stood on the test realm's page for 2.1 s). They keep
+   their place, unseen, from the first paint (the line of script in the head) until srcBoot() has the source
+   and has set them right. */
+.src-wait #hero-sub,.src-wait #archon-chip,.src-wait #axis-gear-btn{visibility:hidden}
 .hero-rule{height:2px; border:0; margin:14px 0 22px;
   background:linear-gradient(90deg,var(--accent-line),rgba(232,188,87,.10) 45%,transparent 75%)}
 /* sticky context strip — §GG glass with solid fallback */
@@ -1364,6 +1378,7 @@ table.data.dl-t{min-width:820px}   /* must out-specify table.data's 700, or the
   #strip{top:0}
 }
 </style>
+<script>if(/[?&]src=/.test(location.search)) document.documentElement.classList.add("src-wait");</script>
 </head>
 <body>
 <!-- ============ sticky Lens Bar — the whole page reads through this lens ============ -->
@@ -1390,6 +1405,10 @@ table.data.dl-t{min-width:820px}   /* must out-specify table.data's 700, or the
   <label class="chip" id="archon-chip"><input type="checkbox" id="archon"> ⚔ Archon</label>
   <label class="chip" id="dnorm-chip"><input type="checkbox" id="dnorm" checked> ⚖<span class="dn-l">Dungeon-adjusted</span></label>
   <span class="lspace"></span>
+  <div class="seg" id="srcseg" hidden>
+    <button data-src="live" data-l="Live" class="on">Live</button>
+    <button data-src="ptr" data-l="PTR">PTR</button>
+  </div>
   <div class="lens-group" id="cmp-grp">
     <span class="lgl">Compare</span>
     <div class="seg" id="cmpseg">
@@ -1431,11 +1450,13 @@ table.data.dl-t{min-width:820px}   /* must out-specify table.data's 700, or the
   <div class="rowflex"><label class="small"><input type="checkbox" id="merge" checked> Merge hero talents into spec</label></div>
   <details id="hero-box"><summary>Hero Talent <span class="cnt" id="cnt-hero"></span></summary><div class="chips" id="f-hero"></div></details>
   <details><summary>Dungeon <span class="cnt" id="cnt-dun"></span></summary><div class="chips" id="f-dun"></div></details>
-  <details style="margin-top:.4rem"><summary>Region <span class="cnt" id="cnt-reg"></span></summary><div class="chips" id="f-reg"></div></details>
+  <details id="reg-box" style="margin-top:.4rem"><summary>Region <span class="cnt" id="cnt-reg"></span></summary><div class="chips" id="f-reg"></div></details>
+  <div id="key-box">
   <div style="margin-top:.5rem">Key Level: <b id="keys-v" style="color:var(--accent)"></b></div>
   <div class="dual">
     <div class="track"></div><div class="fill" id="key-fill"></div>
     <input type="range" id="klo"><input type="range" id="khi">
+  </div>
   </div>
   <div id="ilvl-box">
     <div style="margin-top:.5rem"><span id="ilvl-lbl">Item Level</span>: <b id="ilvl-v" style="color:var(--accent)"></b>
@@ -1979,8 +2000,23 @@ function dnTitle(){
   if(state.elite) return "Dungeon-adjusted DPS (replica). Dungeon levels "+forRole+dnLevelText()+"."+dnBorrowText();
   return "Dungeon-adjusted DPS. Factors "+forRole+dnFactorText()+"."+dnBorrowText();
 }
-// the period note's ⚖ line: several dungeons in view and nothing can be adjusted for want of pars
+// The dungeons whose parses stay as logged while the rest of the view is adjusted: ⚖ is adjusting, and dungeons in
+// view without a par (DNI.thin) hold parses of the view's adjusted groups. On the test realm's first read three of
+// its seven dungeons had no par: with everything kept, 396 of the 1,119 DPS parses in view were as logged and only
+// the chip's hover said so. The view is period A's groups and, when two periods or two cohorts are compared, B's
+// (render() sets FRAME_A and FRAME_B before it writes the period note). Indices, in the payload's order.
+function dnLeftOut(){
+  if(!dnOn()||!DNI.thin.length) return [];
+  const has=new Set();
+  for(const S of [FRAME_A,FRAME_B]) if(S&&S.groups) for(const g of S.groups.values())
+    if(g.adj&&g.dn) for(const d of DNI.thin) if(g.dn[d]) has.add(d);
+  return DNI.thin.filter(d=>has.has(d));
+}
+// the period note's ⚖ line: the dungeons whose parses stay as logged while the rest is adjusted; else several
+// dungeons in view and nothing can be adjusted for want of pars
 function dnNote(){
+  const left=dnLeftOut();
+  if(left.length) return "<b>⚖ DPS as logged in "+esc(left.map(d=>D.dungeons[d]).join(", "))+":</b> no par. ";
   return dnFewPars()?"<b>⚖ DPS as logged here:</b> "+esc(dnOneTxt().replace(/^N/,"n"))+". ":"";
 }
 // what key level alone does: the average dungeon's par at the two ends of the key range in view, as a rise per
@@ -2064,6 +2100,45 @@ function dmixCell(a){
   return '<span class="dmx'+(dmixHot(a)?" hot":"")+'" title="'+escA(dmixTitle(a))+'">'
     +esc(D.dungeons[a.dtop])+" "+Math.round(100*a.dshare)+"%</span>";
 }
+/* Two periods' dungeon mixes, where two periods are compared (Compare: Time, Pulse). The test realm plays another
+   set of dungeons every week: on its first read 258 of the opening view's 279 parses this reset were in Thraegar's
+   Stand, which last reset held none of, so every change between the two read the change of dungeons as much as the
+   specs, and nothing but a spec's own tooltip said so. When the two mixes are DMIX_APART or more apart (total-variation
+   distance: the share of parses that would have to move to another dungeon for the mixes to agree) each period's
+   leading dungeons are named beside its n. Live's two periods sat at most 0.061 apart over the 27 views the figures
+   check walks (the files of 2026-12-13). */
+const DMIX_APART=0.5;
+// a period's parses by dungeon, over its groups
+function dmixCount(groups){
+  const c=new Float64Array(D.dungeons.length);
+  if(groups) for(const g of groups.values()) if(g.dn) for(let d=0;d<c.length;d++) c[d]+=g.dn[d];
+  return c;
+}
+// "Maisara Caverns 36%, The Stonecore 35%, The Underrot 23%": largest first, until 80% is covered, at most three
+function dmixLead(c){
+  let n=0; for(const x of c) n+=x;
+  if(!n) return "";
+  const o=[...c.keys()].filter(d=>c[d]>0).sort((x,y)=>c[y]-c[x]||x-y), out=[];
+  let cum=0;
+  for(const d of o){
+    out.push(D.dungeons[d]+" "+Math.round(100*c[d]/n)+"%"); cum+=c[d]/n;
+    if(cum>=0.8-1e-9||out.length>=3) break;
+  }
+  return out.join(", ");
+}
+// both periods' leading dungeons when their mixes are DMIX_APART or more apart; null otherwise, or with a side empty
+function dmixApart(ca,cb){
+  let na=0, nb=0, tv=0;
+  for(let d=0;d<ca.length;d++){na+=ca[d]; nb+=cb[d]}
+  if(!na||!nb) return null;
+  for(let d=0;d<ca.length;d++) tv+=Math.abs(ca[d]/na-cb[d]/nb);
+  return tv/2>=DMIX_APART-1e-9?{a:dmixLead(ca), b:dmixLead(cb)}:null;
+}
+// Compare: Time's period note, after B's parse count: each period's leading dungeons when the mixes are far apart
+function dmixCompareNote(A,B){
+  const m=(A&&B)?dmixApart(dmixCount(A.groups),dmixCount(B.groups)):null;
+  return m?". A: "+esc(m.a)+" · B: "+esc(m.b)+".":"";
+}
 const dpsAt=i=>R.dps[i]*projMul(i)*dnMul(i);
 // tabs the Skill compare honestly applies to: per-parse distributions only
 const SKILL_TABS=new Set(["med","adeaths"]);
@@ -2084,11 +2159,175 @@ function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;")}
 function fmtDay(d){const t=new Date(new Date(D.epoch+"T00:00:00Z").getTime()+d*864e5);
   return t.toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"})}
 
-/* ---------------- season data source ---------------- */
-const SEASON={file:"data.json",
-  sub:"Midnight Season 2",
-  // thresholds scale to the period, so these are season-wide starting points
-  minchars:250, maxchars:1200};
+/* ---------------- data sources (2026-12-21) ----------------
+   The page reads ONE source per page load, named in the query string: none is live, ?src=ptr is the public
+   test realm. A switch of source is a full page load, so nothing one payload left in memory (the four lazy
+   documents, an open frame, a place in the Character screen) is ever read against the other's rows; Reset
+   filters and the new-version toast are reloads and keep the query, and with it the source.
+   Per source: the folder its five data files are read from (the icons are one folder for every source, at
+   the site root, plus the images a source's payload lists as its own, in that source's folder: srcIconURL);
+   the title line (live's is fixed, another source's is the season label of its payload); the
+   minimum-characters gate the page opens on and the top of its slider; the key range it opens on ("top" is
+   six levels ending one below the highest key logged, "all" is every level); the Top Comps minimum and the top of
+   its slider (compMax: a position past the most runs any comp holds shows no comp); how many
+   hours the newest run may lag the build before the period note says so; whether the Archon replica is
+   offered (archon.gg has no test realm to hold it against); and what the Compare: Gear button does on a payload
+   without item levels (gearHeld). Live does not draw it and the bar closes up, as it always has. The test
+   realm's levels are withheld by its builder (every logged item reads one level there), so there the button
+   keeps its place, unseen: the switch beside it then sits where it sits on live (drawn out of the flow it
+   stood 60 px further right, measured). And whether the key levels with no untimed run are named under "All
+   completed" (untimedHint): that sentence reports a hole in LIVE's collection, which reads the top of a
+   ranking and loses over-time runs behind the timed ones. The test realm's collector reads every completed
+   key, so a level without an over-time run there is a fact about the keys, not something missing.
+   The Character screen's two floors: how many known parses the lens window must hold before Gear, Enchants &
+   Crafted and Talents print (csThin), and how many wearers an item or an embellishment needs to be a named
+   row or a pooled tile (csEntryMin). Live keeps 10 and 3. On the test realm's volume ten known parses within
+   live's ten percentile points of the lens is one spec in forty, and its own wider window (lensHalf, at the
+   lens window below) still leaves most specs under ten, so both are 1 there: every tab prints what the
+   window holds, each share beside its n (csShareN). Live's screen prints some shares with their n in the line's
+   head, its foot or a hover, a format kept on live; where a share can stand on a single parse its n is beside it.
+   The payload is asked for gzipped first and plain second on every source: live's builder ships it gzipped
+   above 8 MB and plain below, the test realm's always gzipped, so a test-realm load never begins with a 404.
+   The test realm's values were set on its first read (870 runs, 2026-12-21) and stay provisional while its rows
+   grow. */
+const SOURCES={
+  live:{id:"live", label:"Live", base:"", file:"data.json",
+    sub:"Midnight Season 2",
+    // thresholds scale to the period, so these are season-wide starting points
+    minchars:250, maxchars:1200, keys:"top", compMin:20, compMax:100, lagH:3, archon:true, gearHeld:false,
+    untimedHint:true, csThin:10, csEntryMin:3, csShareN:false, lensHalf:10, lensFit:false},
+  ptr:{id:"ptr", label:"PTR", base:"ptr/", file:"data.json",
+    sub:null,
+    minchars:5, maxchars:50, keys:"top", compMin:1, compMax:5, lagH:12, archon:false, gearHeld:true,
+    untimedHint:false, csThin:1, csEntryMin:1, csShareN:true, lensHalf:25, lensFit:true},
+};
+// The source a query string names: ?src=<a source of the table>. Anything else, and every key the page does
+// not read (the browser checks append ?cb=), is live.
+function srcFromQuery(search){
+  let id=null;
+  try{ id=new URLSearchParams(search||"").get("src"); }catch(e){}
+  return (id!=null&&Object.prototype.hasOwnProperty.call(SOURCES,id))?id:"live";
+}
+function srcRecord(id){
+  return Object.prototype.hasOwnProperty.call(SOURCES,id)?SOURCES[id]:SOURCES.live;
+}
+// a data file of a source, relative to the page: each of a source's files sits in that source's folder
+function srcFile(rec,name){
+  return rec.base+name;
+}
+/* The icons a source serves from its own folder (payload.own_icons, a list of names): the test realm's builder
+   fetches the images only its game build has and lists them, and names an icon in its files only when the
+   site's one icons/ folder or its own holds the image. So on such a source a name says where its image is and
+   the page asks there, once: never by item id (that store is live's harvest) and never a second place after a
+   404. null when the payload lists none, and always on live, whose icons are found as they always were. */
+function srcOwnIcons(rec,payload){
+  if(rec.id==="live"||!payload||!Array.isArray(payload.own_icons)) return null;
+  return new Set(payload.own_icons.filter(x=>typeof x==="string"&&x));
+}
+// the image of a named icon: in the source's folder when the source lists the name, else at the site root
+function srcIconURL(rec,own,name){
+  return ((own&&own.has(String(name)))?rec.base:"")+"icons/"+encodeURIComponent(String(name))+".jpg";
+}
+/* wowhead's name for the game build a payload is from (payload.wowhead_env: "ptr-2" on the test realm; none on
+   live). It is a path segment after the host: an item or a spell only the test build has opens nothing on
+   wowhead's live site, and the tooltip script reads the same segment off the link. A slot of wowhead's, not
+   a patch, so it comes with the data and is used only when it is a plain segment. */
+function srcWhEnv(payload){
+  const e=payload&&payload.wowhead_env;
+  return (typeof e==="string"&&/^[a-z0-9-]{1,16}$/.test(e))?e:"";
+}
+// every wowhead address the page writes: an item or a spell by its id, in the payload's environment
+function whURL(env,kind,id){
+  return "https://www.wowhead.com/"+(env?env+"/":"")+kind+"="+(+id);
+}
+// The Compare: Gear button on a payload with or without item levels: without them it is not drawn, or, where
+// the source says so (gearHeld), held unseen in its place so nothing beside it in the bar moves.
+function srcGearButton(rec,btn,has){
+  if(rec.gearHeld) btn.style.visibility=has?"":"hidden";
+  else btn.style.display=has?"":"none";
+}
+// The page's address on a source: the path as it is, a query that names the source (none for live) and
+// nothing else, then a place in the Character screen when one is handed over.
+function srcHref(id,pathname,hash){
+  return (pathname||"/")+(id==="live"?"":"?src="+encodeURIComponent(id))+(hash||"");
+}
+// the title line: live's own, else the season label the source's payload carries
+function srcTitle(rec,payload){
+  return rec.sub||(payload&&typeof payload.season==="string"&&payload.season)||rec.label;
+}
+function srcRows(payload){
+  const c=payload&&payload.rows&&payload.rows.dps;
+  return (c&&typeof c.length==="number")?c.length:0;
+}
+// A source with nothing to show (no payload, or one with no rows) sends the reader to live. Live has nowhere
+// to go: it stays, and says what failed.
+function srcFallsBack(id,payload){
+  return id!=="live"&&srcRows(payload)<1;
+}
+// the one thing a live page asks about the test realm (ptr/meta.json): is there a row to show
+function srcMetaOffers(meta){
+  return !!meta&&typeof meta==="object"&&typeof meta.rows==="number"&&meta.rows>0;
+}
+// The key range a source opens on. "top": every key level stays selectable and the page opens on a six-wide
+// band ending one below the highest key anyone has logged. Anchoring to the top rather than a fixed floor
+// keeps the default view on current content as the season climbs, and the very top bracket is dropped because
+// it is usually a handful of runs that add noise without adding signal. "all": the whole ladder, for a source
+// with too few runs to cut a band from.
+function srcKeyDefault(rec,kmin,kmax){
+  if(rec.keys==="all") return {klo:kmin, khi:kmax};
+  const khi=Math.max(kmax-1,kmin);
+  return {klo:Math.max(khi-5,kmin), khi};
+}
+const SRC=srcRecord(srcFromQuery(location.search));
+let OWN_ICONS=null;   // the icon names this source serves itself (srcOwnIcons), set with the payload; null: none listed
+let WH_ENV="";        // wowhead's environment of this payload (srcWhEnv); "" is wowhead's live site
+/* A place in the Character screen BY NAME, for the address handed to the other source: a #cs= number is an
+   index into one payload's own class and spec lists and names another spec on another payload. Filters, an
+   open Spec Frame and the scroll position are not carried, as on a reload. */
+function csNameHash(cls,spec,tab,lean){
+  if(!cls||!spec) return "";
+  const enc=s=>encodeURIComponent(s).replace(/\./g,"%2E");
+  return "#cs="+enc(cls)+"|"+enc(spec)+"."+tab+(lean?"~lean":"");
+}
+function srcPlace(){
+  if(!D||!state.screen||state.frameKey==null) return "";
+  const k=state.frameKey, pk=state.merge?k:Math.floor(k/200);
+  return csNameHash(D.classes[Math.floor(pk/100)],D.specs[pk%100],screenTab,screenTab==="gear"&&gearMode==="lean");
+}
+function srcGoLive(){
+  location.replace(srcHref("live",location.pathname,""));
+}
+/* Before any data is asked for: the lit side of the switch and its clicks (a full page load on the other
+   source). On a source other than live the switch is drawn at once, since it is the way back; the title line
+   gives up live's season until the payload names its own; and the Archon chip is not drawn where the replica
+   is not offered. Its box stays, as the bar's unused axis slot does: between the two sources no control of
+   the bar changes place. Where the Gear button is held on a payload without item levels it is held from here
+   on, until the payload shows that it has them (syncAxisUI): the page never draws a button it then takes away. */
+function srcBoot(){
+  const seg=$("srcseg");
+  seg.querySelectorAll("button").forEach(b=>{
+    b.classList.toggle("on",b.dataset.src===SRC.id);
+    b.onclick=()=>{
+      if(b.dataset.src!==SRC.id) location.assign(srcHref(b.dataset.src,location.pathname,srcPlace()));
+    };
+  });
+  if(SRC.id!=="live"){ seg.hidden=false; $("hero-sub").textContent="\u00a0"; }
+  if(!SRC.archon) $("archon-chip").style.visibility="hidden";
+  if(SRC.gearHeld) $("axis-gear-btn").style.visibility="hidden";
+  // the title and the chip are now this source's own: what the head held back while the page loaded is released
+  document.documentElement.classList.remove("src-wait");
+}
+/* Live asks ONE thing about the test realm, once, after its own payload is on screen: ptr/meta.json, which
+   the hourly run always publishes (rows 0 while there is nothing to show). Rows above zero draw the switch.
+   Any other answer, or none, draws nothing and prints nothing. */
+function srcAskOther(){
+  if(SRC.id!=="live") return;
+  fetch(srcFile(SOURCES.ptr,"meta.json"),{cache:"no-cache"})
+    .then(r=>r.ok?r.json():null)
+    .then(m=>{ if(srcMetaOffers(m)) $("srcseg").hidden=false; })
+    .catch(()=>{});
+}
+srcBoot();
 
 // Large datasets are published pre-gzipped (the deploy artifact has to stay
 // small); inflate them in the browser, else fall back to the plain file.
@@ -2109,12 +2348,19 @@ async function loadJSON(file){
   return r.json();
 }
 
-function loadSeason(){
-  const cfg=SEASON;
+function loadSource(){
+  const cfg=SRC;
   $("loading").textContent="Loading data…";
   $("loading").style.display=""; $("app").style.display="none";
-  const got=loadJSON(cfg.file);
-  got.then(d=>initData(d,cfg)).catch(e=>{
+  const got=loadJSON(srcFile(cfg,cfg.file));
+  got.then(d=>{
+    if(srcFallsBack(cfg.id,d)){ srcGoLive(); return; }
+    initData(d,cfg);
+  }).catch(e=>{
+    // A source other than live that cannot be shown (no file, a file that is not a payload, a payload the page
+    // cannot stand on) sends the reader to live and says nothing: the test realm coming and going is not a
+    // fault of the page. Live has nowhere to go and says what failed.
+    if(cfg.id!=="live"){ srcGoLive(); return; }
     $("loading").textContent="Failed to load data: "+e;
   });
 }
@@ -2147,7 +2393,9 @@ function gapsNote(dlo,dhi){
    reads its first 20 pages, so once a bracket's window is full of timed runs
    no depleted (over-timer) run can enter it -- "All completed" then shows
    exactly the "Timed only" set. Measured from the payload itself: key levels
-   with no untimed row in the newest 7 days of data. */
+   with no untimed row in the newest 7 days of data. Only on a source collected
+   that way (SOURCES, untimedHint): where every completed key is read the
+   sentence would report a hole that is not there. */
 const REGION_NOTE={
   KR:"includes Taiwanese realms — Warcraft Logs files TW realms under KR",
   TW:"Warcraft Logs files Taiwanese realms under KR; the few rows here carry a stray WCL 'TW' tag (mostly CN players)"};
@@ -2160,7 +2408,7 @@ function keyRangeText(keys){
 let TIMED_HINT="";      // measured once per payload; shown only while "All completed" is the selection it qualifies
 function renderTimedHint(){
   TIMED_HINT="";
-  if(hasTimed&&R.timed){
+  if(SRC.untimedHint&&hasTimed&&R.timed){
     let maxDay=-1; for(let i=0;i<N;i++) if(R.day[i]>maxDay) maxDay=R.day[i];
     const lo=maxDay-6, seen={}, unt={};
     for(let i=0;i<N;i++){ if(R.day[i]<lo) continue; const k=R.key[i]; seen[k]=(seen[k]||0)+1; if(R.timed[i]===0) unt[k]=(unt[k]||0)+1; }
@@ -2192,8 +2440,9 @@ function retentionShort(r,only){
   return {from:d.toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"})+" "+p2(d.getUTCHours())+":"+p2(d.getUTCMinutes())+" UTC", parts};
 }
 /* Retention warnings, as HTML for the period note: the stale flag, a newest run that lags the build by more
-   than 3 h, the count of parses the payload carries past the window, and a part-filled oldest reset while the
-   selection reads it. "" when none applies. */
+   than the source's hours (3 for live, collected every hour; SOURCES holds the test realm's, where a day can
+   pass between two logged keys), the count of parses the payload carries past the window, and a part-filled
+   oldest reset while the selection reads it. "" when none applies. */
 function retentionWarnHTML(){
   const r=retInfo();
   let h="";
@@ -2202,12 +2451,13 @@ function retentionWarnHTML(){
     const sh=(!state.elite&&weekCounts.has(old)&&(reads(state.weeksA)||(state.compare&&reads(state.weeksB))))?retentionShort(r,state.reg.size?state.reg:null):null;
     if(sh) h+=' <b class="delta down">⚠ Oldest reset held from '+sh.from+': short by '+sh.parts.join(" · ")+'.</b>'; }
   if(r&&r.stale) h+=' <b class="delta down">⚠ Stale: the newest run held is older than '+r.max_age_days+' days.</b>';
-  if(r&&typeof r.lag_h==="number"&&r.lag_h>3) h+=' <b class="delta down">Newest run '+r.lag_h.toFixed(1)+' h before this build.</b>';
+  if(r&&typeof r.lag_h==="number"&&r.lag_h>SRC.lagH) h+=' <b class="delta down">Newest run '+r.lag_h.toFixed(1)+' h before this build.</b>';
   if(outWindowRows>0) h+=' <b class="delta down">⚠ '+fmtInt(outWindowRows)+' parse'+(outWindowRows===1?'':'s')+' past the kept resets, not shown.</b>';
   return h;
 }
 function initData(d,cfg){
   D=d; R=d.rows; N=R.dps.length;
+  OWN_ICONS=srcOwnIcons(cfg,d); WH_ENV=srcWhEnv(d);
   runCount=0;
   for(let i=0;i<N;i++) if(R.run[i]>=runCount) runCount=R.run[i]+1;
   R.atk = new Int8Array(N);
@@ -2285,14 +2535,10 @@ function initData(d,cfg){
   const wa=[...state.weeksA][0];
   if(wa===0&&weekCounts.has(1)) state.weeksB.add(1);
   const keys=[...new Set(R.key)].sort((a,b)=>a-b);
-  const kmin=keys[0], kmax=keys[keys.length-1];
-  // Every key level stays selectable; the default opens on a six-wide band
-  // ending one below the highest key anyone has logged. Anchoring to the top
-  // rather than a fixed floor keeps the default view on current content as the
-  // season climbs, and the very top bracket is dropped because it is usually a
-  // handful of runs that add noise without adding signal.
-  state.khi=Math.max(kmax-1,kmin);
-  state.klo=Math.max(state.khi-5,kmin);
+  // a payload with no rows has no key level: 0 stands in for both ends, so no later reader is handed NaN
+  const kmin=keys.length?keys[0]:0, kmax=keys.length?keys[keys.length-1]:0;
+  // the key range the source opens on (srcKeyDefault): live on a band under the top of the ladder
+  { const kd=srcKeyDefault(cfg,kmin,kmax); state.klo=kd.klo; state.khi=kd.khi; }
   // item level: the slider spans every KNOWN value (0 = unknown, never a bound)
   // and opens at the full range, which is "no filter"
   ILVL={min:0,max:0,unknown:0,has:false};
@@ -2306,6 +2552,10 @@ function initData(d,cfg){
   $("minchars").max=cfg.maxchars;
   $("minchars").value=state.minchars;
   $("minchars-v").textContent=state.minchars;
+  state.compMin=cfg.compMin;   // the Top Comps minimum the source opens on
+  $("compmin").max=cfg.compMax;   // and its slider's top: a position past the most runs any comp holds shows no comp
+  $("compmin").value=state.compMin;
+  $("compmin-v").textContent=state.compMin;
   DEF={klo:state.klo, khi:state.khi, timedOnly:state.timedOnly,
        postTune:state.postTune, ilo:state.ilo, ihi:state.ihi};
   SCOPE_DEF={weeksA:new Set(state.weeksA)};   // yardstick for the strip's scope chips
@@ -2315,14 +2565,16 @@ function initData(d,cfg){
   state.ilBand=false; ILW=null;                  // item level opens on one thumb, window recomputed
   buildControls();
   labScopeRefresh();
-  $("hero-sub").textContent=cfg.sub;
-  document.title="Mythic+ Performance — "+(d.season||"Midnight");
+  $("hero-sub").textContent=srcTitle(cfg,d);
+  // another source than live says so first in the browser tab, where the season label would be cut off
+  document.title=(SRC.id==="live"?"":SRC.label+" · ")+"Mythic+ Performance — "+(d.season||"Midnight");
   $("loading").style.display="none";
   $("app").style.display=""; $("side").style.display="";
   $("built").textContent="built "+d.built;
   { const a=$("rawlink"); if(a&&PAYLOAD_FILE){ a.href=PAYLOAD_FILE; a.textContent=PAYLOAD_FILE; } }
   setCompare(false);   // also resets gain/loss sort state, then renders
   csRestoreFromHash(); // #cs=… survives refresh AND the reload-based reset
+  srcAskOther();       // after the first render, never before the payload: is there a test realm to offer
 }
 
 $("compmin").oninput=e=>{state.compMin=+e.target.value;
@@ -2420,7 +2672,7 @@ function openSection(id){
     if(D) render(); }          // see the toggle: width is measured on render
 }
 
-loadSeason();
+loadSource();
 
 // One entry per run: its duration, where/when it happened, and the full
 // 5-player composition. Built once per dataset because none of it depends on
@@ -2732,6 +2984,9 @@ function buildControls(){
   chipGroup($("f-dun"),D.dungeons,state.dun);
   chipGroup($("f-role"),["DPS","Healer","Tank"],state.role);
   chipGroup($("f-reg"),D.regions,state.reg);
+  // a payload of one region (the test realm's rows are all "PTR") makes this a filter whose one chip changes no
+  // figure: a dormant control, so it is not drawn. "Unknown" is not a region to choose
+  $("f-reg").closest("details").hidden=D.regions.filter(r=>r!=="Unknown").length<2;
   // fleet finding F4 (2026-09-08): WCL files Taiwanese realms under KR; the
   // 'TW' chip holds only a handful of WCL-mis-tagged rows. Say so on hover.
   for(const b of $("f-reg").querySelectorAll(".chip")){
@@ -2772,15 +3027,17 @@ function buildControls(){
     syncCompSpecUI();
   }
 
-  // key range (dual slider, clamped)
+  // key range (dual slider, clamped). Not drawn, like the item-level box, when the payload holds no row and so
+  // no key level: there is nothing to filter, and its ends would read NaN (0 stands in for both, see initData)
   const keys=[...new Set(R.key)].sort((a,b)=>a-b);
-  const kmin=keys[0], kmax=keys[keys.length-1];
+  const kmin=keys.length?keys[0]:0, kmax=keys.length?keys[keys.length-1]:0;
+  $("key-box").hidden=!keys.length;
   state.klo=Math.max(kmin,state.klo); state.khi=Math.min(kmax,state.khi);
   if(state.klo>state.khi){state.klo=kmin; state.khi=kmax}
   for(const s of ["klo","khi"]){$(s).min=kmin; $(s).max=kmax; $(s).step=1}
   $("klo").value=state.klo; $("khi").value=state.khi;
   const paintKeys=()=>{
-    $("keys-v").textContent="+"+state.klo+" – +"+state.khi;
+    $("keys-v").textContent=keys.length?"+"+state.klo+" – +"+state.khi:"";
     const f=$("key-fill"), span=kmax-kmin||1;
     f.style.left=((state.klo-kmin)/span*100)+"%";
     f.style.width=((state.khi-state.klo)/span*100)+"%";
@@ -2887,7 +3144,9 @@ function buildControls(){
     // on it, the same thumb is the split that defines both cohorts, so a gear
     // comparison is one gesture instead of four.
     $("ilvl-one").oninput=e=>{
-      const w=ilvlWindow(), v=Math.max(+e.target.min,Math.min(+e.target.value,w.hi));
+      // (never past the top level the window holds: a window of ONE level is drawn a level wide, and the far end
+      // of that track set a minimum nobody has: "≥ 381 · 0% of the selection" over parses that are all at 380)
+      const w=ilvlWindow(), v=Math.max(+e.target.min,Math.min(+e.target.value,w.top));
       if(gearOn()){
         gearTrack(v,ILVL.max);
         state.ilo=v; state.ihi=ILVL.max; state.ilob=ILVL.min; state.ihib=v-1;
@@ -3006,6 +3265,9 @@ function buildControls(){
     };
     qbox.appendChild(c);
   }
+  // with one reset of data (a new source's first week) there is no last reset to set against this one: no chip,
+  // and an empty row is not drawn
+  qbox.hidden=!qbox.children.length;
 
   $("merge").onchange=e=>{
     const was=state.merge; state.merge=e.target.checked;
@@ -3045,7 +3307,8 @@ function buildControls(){
     // so the mode parks the shared controls at full range -- they are
     // bypassed, and leaving them mid-range would misleadingly suggest they
     // apply. Moving any of them exits the mode, which un-bypasses them.
-    return {kmin:Math.min(...keys), kmax:Math.max(...keys),
+    // (no row, no key level: 0 for both ends, as initData parks the range there)
+    return {kmin:keys.length?Math.min(...keys):0, kmax:keys.length?Math.max(...keys):0,
             ilo:ILVL.min, ihi:ILVL.max,   // the replica's recipe has no item-level term
             weeks:[...availWeeks]};      // the retained buckets only
   };
@@ -3162,7 +3425,7 @@ function syncAxisUI(){
     b.classList.toggle("on",b.dataset.a===a));
   $("cmp").checked=state.compare;
   $("blockB").style.display=state.compare?"":"none";
-  $("axis-gear-btn").style.display=ILVL.has?"":"none";   // no item levels in the build, no Gear axis
+  srcGearButton(SRC,$("axis-gear-btn"),ILVL.has);        // no item levels in the build, no Gear axis
   $("trendaxis-ilvl").style.display=ILVL.has?"":"none";  // ...and no item-level Trajectory axis
   if(state.trendAxis==="ilvl"&&!ILVL.has){ state.trendAxis="time";
     document.querySelectorAll("#trendaxis button").forEach(x=>x.classList.toggle("on",x.dataset.x==="time")); }
@@ -3293,6 +3556,7 @@ function ilvlWindow(){
     if(state.ilob>ILVL.min) lo=Math.min(lo,state.ilob);
     if(state.ihib&&state.ihib<ILVL.max) hi=Math.max(hi,state.ihib);
   }
+  ILW.top=hi;              // the highest level the window holds, before a one-level window is widened to be drawn
   if(hi<=lo) hi=lo+1;
   ILW.lo=lo; ILW.hi=hi;
   ILW.outLo=ILW.all.filter(v=>v<lo).reduce((a,v)=>a+ILW.counts.get(v),0);
@@ -3635,7 +3899,7 @@ function scopeLine(sec){
   if(state.elite) p.push("elite frontier · last 14 days");
   else{
     p.push(sec==="trajectory"?"all resets":describePeriod(state.weeksA));   // Trajectory ignores the period selection
-    p.push("keys +"+state.klo+"–+"+state.khi);
+    if(N) p.push("keys +"+state.klo+"–+"+state.khi);   // a payload with no row has no key range to name
     if(gearOn()) p.push(ilvlAText()+" (cohort A)");   // B is the ghost's business, named where a ghost is drawn
     else if(ilvlNarrowed()) p.push(ilvlText());
   }
@@ -3776,7 +4040,7 @@ function baseMasks(il){
 }
 function rowPass(i,m){
   if(state.postTune&&R.post[i]!==1) return false;
-  if(state.timedOnly&&R.timed[i]!==1) return false;
+  if(state.timedOnly&&!m.anyClock&&R.timed[i]!==1) return false;   // (m.anyClock: the selection read as "All completed", see noVerdictRuns)
   if(R.key[i]<state.klo||R.key[i]>state.khi) return false;
   if(m.il){const v=R.ilvl[i]; if(v<m.ilo||v>m.ihi) return false;}   // 0 = unknown fails a narrowed range
   if(m.cls&&!m.cls.has(R.cls[i])) return false;
@@ -3790,6 +4054,24 @@ function rowPass(i,m){
 }
 function groupKey(i){
   return state.merge ? R.cls[i]*100+R.spec[i] : (R.cls[i]*100+R.spec[i])*200+R.hero[i];
+}
+/* A run with NO TIMER VERDICT (timed flag unknown: the dungeon has no timer the builder knows, or the log gave no
+   clock) is neither timed nor over time. "Timed only" keeps a row only when it is known to be timed, so such a
+   run leaves there and, until 2026-12-21, was counted nowhere. This is the count the period note prints: the
+   runs of the given period that the same filters would show under "All completed" and that have no verdict.
+   0 when "Timed only" is off (they are in view then) and wherever every run has a verdict. */
+function noVerdictRuns(weeks){
+  if(!state.timedOnly||state.elite||!R.timed) return 0;
+  const m=baseMasks(), cut=periodCut(weeks), seen=new Set();
+  m.anyClock=true;
+  for(let i=0;i<N;i++){
+    if(R.timed[i]>=0) continue;                  // has a verdict
+    if(rowPass(i,m)&&periodPass(i,weeks,cut)&&!projSkip(i)) seen.add(R.run[i]);
+  }
+  return seen.size;
+}
+function noVerdictNote(n){
+  return n>0?' <b>'+fmtInt(n)+' run'+(n===1?'':'s')+'</b> with no timer verdict, left out by Timed only.':'';
 }
 // Distinct characters under the DEFAULT view, but honouring whichever of
 // role / melee-ranged is currently picked.
@@ -3838,7 +4120,11 @@ function refChars(){
 // How many distinct characters a group needs, given the size of the pool the
 // current selection leaves behind. Equals the slider exactly where the pool
 // IS the reference: the default filters over the newest two resets.
+// The slider's lowest setting is 1 in every view (2026-12-21). Scaled like the rest it asked a view wider than
+// the reference for more ("→ ≥ 6" at 1, with everything kept and every key on a dozen runs): groups stayed
+// hidden with no setting left to reach them, behind a chip that says it shows every group.
 function effMinFor(pool){
+  if(state.minchars<=1) return 1;
   const ref=refChars();
   return ref>0 ? Math.max(1,Math.round(state.minchars*pool/ref))
                : state.minchars;
@@ -4247,7 +4533,7 @@ function loadStatsSidecar(){
   if(statsCP) return statsCP;
   statsCP=(async()=>{
     if(typeof DecompressionStream!=="function") return;   // no inflater ⇒ fixed mode
-    const gz=await fetch("stats.json.gz",{cache:"no-cache"});
+    const gz=await fetch(srcFile(SRC,"stats.json.gz"),{cache:"no-cache"});
     if(!gz.ok) return;
     const j=await new Response(
       gz.body.pipeThrough(new DecompressionStream("gzip"))).json();
@@ -4448,8 +4734,9 @@ function frameIdentityHTML(ctx){
     +(dmixHasSplit(g)?' <span title="'+escA("the same read in "+D.dungeons[g.dtop]+" ("+fmtInt(g.nin)+" parses) and in the other dungeons ("+fmtInt(g.nout)+"), both dungeon-adjusted")
       +'">— <span class="nw">there '+fmtInt(g.din)+'</span> · <span class="nw">elsewhere '+fmtInt(g.dout)+dsfxA(g)+'</span></span>':'')+'</td></tr>';
   h+='<table class="frows">'+rows+'</table>';
-  h+='<div class="foot">'+fmtInt(g.n)+" parses · "+fmtInt(g.runs)+" runs · "
-    +fmtInt(g.chars)+" chars · "
+  // each count takes the singular at 1: a spec of one parse in view is one run and one character
+  h+='<div class="foot">'+fmtInt(g.n)+(g.n===1?" parse · ":" parses · ")+fmtInt(g.runs)+(g.runs===1?" run · ":" runs · ")
+    +fmtInt(g.chars)+(g.chars===1?" char · ":" chars · ")
     +(FRAME_A.dmax<0?"—":esc(fmtDay(FRAME_A.dmin)+" – "+fmtDay(FRAME_A.dmax)))
     +'<br><span class="flink" data-act="row">full row → Data Table</span></div>';
   return h;
@@ -4570,15 +4857,23 @@ function frameStatsHTML(ctx){
 /* live mode — the sidecar is loaded, so the block follows every filter above.
    The page's percentile lens is the SINGLE control (owner: "make @lens the
    default and remove the rest of the buttons"): the block always shows the
-   parses whose within-view DPS rank falls within ±10 percentile points of
+   parses whose within-view DPS rank falls within ±LENS_HALF percentile points of
    state.pctl — ranked by the same dps field the chart ranks, WITHIN the
    current filtered spec rows. The pctl slider path ends in renderFrame(), so
    the slice re-renders live as the slider moves while a frame is open. */
 const fmtDps=v=>v>=1e4?Math.round(v/1e3)+"k":fmtInt(v);
+/* The window's half-width in percentile points is the source's (SOURCES.lensHalf): 10 on live. On the test
+   realm's volume ±10 held a median of 2 gear-known parses per spec and left some specs' windows empty at p30,
+   p50 and p85; at ±25 a spec with three or more parses in view always has one in its window wherever the lens
+   sits (three parses sit 50 points apart). One or two parses in view (the test realm's opening gate admits two)
+   still left it empty around most lenses: one parse reads as p50, two as p0 and p100, and the first spec of the
+   test realm's opening chart drew its band and no tab. Where the source says so (lensFit), a window that holds
+   no parse widens to its nearest parse, and the band and the stats block print the half-width used. */
+const LENS_HALF=SRC.lensHalf, LENS_FIT=SRC.lensFit===true;
 /* ---- ONE lens, ONE slice (§3.3b) — shared by the stats block AND every
    Character-screen section, so both surfaces read the identical window.
    Ranks rows of frameLiveIdx() by dpsAt within the current view, keeps
-   percentile ∈ [max(0,pctl−10), min(100,pctl+10)] — the ends clamp so p0
+   percentile ∈ [max(0,pctl−LENS_HALF), min(100,pctl+LENS_HALF)] — the ends clamp so p0
    keeps the worst parse in the window and p99 the best (rank 100 must never
    fall out of a p99 lens). Elite/Archon mode needs zero extra code:
    frameLiveIdx's elite branch already feeds the slice. ---- */
@@ -4586,16 +4881,21 @@ function frameLensSlice(){return lensSliceFor(state.frameKey)}
 function lensSliceFor(key){return lensWindow(liveIdxFor(key))}
 function lensWindow(idx,pctl){
   const Y=idx.length, P=pctl==null?state.pctl:pctl;
-  const lo=Math.max(0,P-10), hi=Math.min(100,P+10);
-  if(!Y) return {idx, Y, lo, hi, sdps:[], inWin:new Set()};
+  let half=LENS_HALF, lo=Math.max(0,P-half), hi=Math.min(100,P+half);
+  if(!Y) return {idx, Y, lo, hi, half, sdps:[], inWin:new Set()};
   // per-parse DPS percentile WITHIN this filtered view — ranks, not raw dps
   const order=[...idx].sort((a,b)=>dpsAt(a)-dpsAt(b));
   const pctOf=new Map();
   for(let p=0;p<Y;p++) pctOf.set(order[p], Y>1?100*p/(Y-1):50);
   const sdps=order.map(dpsAt);          // ascending — the window's dps range reads here
+  if(LENS_FIT){                         // empty: widened to the nearest parse, in whole points
+    let near=Infinity;
+    for(const p of pctOf.values()) near=Math.min(near,Math.abs(p-P));
+    if(near>half){ half=Math.ceil(near); lo=Math.max(0,P-half); hi=Math.min(100,P+half); }
+  }
   const inWin=new Set();
   for(const i of idx){const p=pctOf.get(i); if(p>=lo&&p<=hi) inWin.add(i);}
-  return {idx, Y, lo, hi, sdps, inWin};
+  return {idx, Y, lo, hi, half, sdps, inWin};
 }
 function frameLiveStatsHTML(ctx){
   const C=STATSC, nst=C.stats.length;   // layout/scale live behind C.at()
@@ -4611,9 +4911,11 @@ function frameLiveStatsHTML(ctx){
   for(const i of idx) if(known(i)) X++;
   // the lens window's stats-known slice — what the quantile rows read
   const slice=idx.filter(i=>L.inWin.has(i)&&known(i));
-  h+='<div class="fsub">'+esc("players around p"+state.pctl+" (lens ±10) · n="
-    +fmtInt(slice.length)+" · "+fmtDps(qp(sdps,lo/100))+"–"+fmtDps(qp(sdps,hi/100))
-    +" dps"+dsfxA(FRAME_A&&FRAME_A.groups.get(state.frameKey)))+'</div>';
+  // the dps range is the window's: over a window that holds no parse it was read between parses outside it
+  // ("n=0 · 666k–666k dps" beside the one parse of the view, at p50, under a lens at p85), so it is not printed
+  h+='<div class="fsub">'+esc("players around p"+state.pctl+" (lens ±"+L.half+") · n="
+    +fmtInt(slice.length)+(L.inWin.size?" · "+fmtDps(qp(sdps,lo/100))+"–"+fmtDps(qp(sdps,hi/100))
+    +" dps"+dsfxA(FRAME_A&&FRAME_A.groups.get(state.frameKey)):""))+'</div>';
   const entries=[];
   for(let s=0;s<nst;s++){                // every stat with data gets a row; 0 = unknown
     const v=[];
@@ -4857,7 +5159,7 @@ function loadBuildsSidecar(){
     let dec=null;
     try{
       if(typeof DecompressionStream!=="function") throw new Error("no inflater");
-      const gz=await fetch("builds.json.gz",{cache:"no-cache"});
+      const gz=await fetch(srcFile(SRC,"builds.json.gz"),{cache:"no-cache"});
       if(!gz.ok) throw new Error("HTTP "+gz.status);
       const j=await new Response(
         gz.body.pipeThrough(new DecompressionStream("gzip"))).json();
@@ -4954,7 +5256,7 @@ function loadFolioSidecar(){
       if(typeof DecompressionStream!=="function") throw new Error("no inflater");
       // a request that never answers must end too: the screen waits on folioGone
       const sig=(typeof AbortSignal==="function"&&AbortSignal.timeout)?AbortSignal.timeout(30000):undefined;
-      const gz=await fetch("folio.json.gz",{cache:"no-cache",signal:sig});
+      const gz=await fetch(srcFile(SRC,"folio.json.gz"),{cache:"no-cache",signal:sig});
       if(!gz.ok) throw new Error("HTTP "+gz.status);
       const j=await new Response(
         gz.body.pipeThrough(new DecompressionStream("gzip"))).json();
@@ -5061,7 +5363,7 @@ function loadTalentsDoc(){
   if(taldocCP) return taldocCP;
   taldocCP=(async()=>{
     if(typeof DecompressionStream!=="function") return;
-    const gz=await fetch("talents.json.gz",{cache:"no-cache"});
+    const gz=await fetch(srcFile(SRC,"talents.json.gz"),{cache:"no-cache"});
     if(!gz.ok) return;
     const j=await new Response(
       gz.body.pipeThrough(new DecompressionStream("gzip"))).json();
@@ -5250,15 +5552,18 @@ function csIcoHTML(e,ph,small){
   // csIcoFail walks to the other store, then to the glyph layer.
   const byId=e&&e.id?"icons/i"+(+e.id)+".jpg":"";
   const byName=e&&e.ic?"icons/"+encodeURIComponent(String(e.ic))+".jpg":"";
-  const first=byId||byName, second=byId?byName:"";
+  let first=byId||byName, second=byId?byName:"";
+  // A source that lists its own icons (srcOwnIcons) names an image only where one is held: the name is the
+  // whole address, asked once, and an item without a name has no image to ask for.
+  if(OWN_ICONS){ first=(e&&e.ic)?srcIconURL(SRC,OWN_ICONS,e.ic):""; second=""; }
   if(first)
     h+='<img alt="" loading="lazy" src="'+first+'" data-alt="'+second
       +'" onerror="csIcoFail(this)">';
   h+='</span>';
   // the icon is the ONE wowhead surface: hover = wowhead tooltip, click =
   // the wowhead page (glyph fallback included, so id-only items still work)
-  return (e&&e.id)?'<a class="whico" href="https://www.wowhead.com/item='
-    +(+e.id)+'" target="_blank" rel="noopener">'+h+'</a>':h;
+  return (e&&e.id)?'<a class="whico" href="'+whURL(WH_ENV,"item",e.id)
+    +'" target="_blank" rel="noopener">'+h+'</a>':h;
 }
 // fold-row glyph: the item name's initial ("•" for unnamed, "–" for other/none)
 const csFoldPh=e=>!e?"–":(e.n?e.n.trim().charAt(0):"•");
@@ -5293,10 +5598,11 @@ const CS_POOLED_SLOT=new Set([10,11,12,13]);
 // slot-glyph fallback initials for iconless 40px tiles (never a broken image)
 const CS_SLOT_ABBR={0:"Hd",1:"Nk",2:"Sh",4:"Ch",5:"Wa",6:"Lg",7:"Ft",8:"Wr",
   9:"Ha",10:"R1",11:"R2",12:"T1",13:"T2",14:"Bk",15:"MH",16:"OH"};
-const CS_THIN=10;                       // §3.5 thin-n floor
+const CS_THIN=SRC.csThin;               // §3.5 thin-n floor: the source's (SOURCES; 10 on live)
 const ENCH_DEAD_SLOT=0.05;              // below this enchanted share, the slot
                                         // is not enchantable this expansion
-const CS_ENTRY_MIN=3;                   // fold-out entries under n<3 fold into "other"
+const CS_ENTRY_MIN=SRC.csEntryMin;      // fold-out entries under this many wearers fold into "other":
+                                        // the source's (SOURCES; 3 on live)
 const CS_EMB_CAP=10;                    // named embellishment rows before the tail folds
 const CS_PAIR_ROWS=10;                  // named rows on the pooled fold-out's By-pair reading
 const CS_PAIR_MIN=1;                    // wearers a pair needs to be a named row (owner,
@@ -5333,18 +5639,70 @@ function csSyncHash(){
     history.replaceState(null,"",h||location.pathname+location.search);
   }catch(e){}
 }
+/* A place as the hash carries it. By number, the form csSyncHash writes: {pk, hero, tab, lean}. By name, the
+   form a switch of source hands over (csNameHash): {cls, spec, tab, lean}. null when it is neither. */
+function csParseHash(h){
+  let m=/^#cs=(\d+)(?:\.(\d+))?\.(gear|ench|tal|folio)(~lean)?$/.exec(h||"");
+  if(m) return {pk:+m[1], hero:m[2]!=null?+m[2]:null, tab:m[3], lean:!!m[4]};
+  m=/^#cs=([^|.#]+)(?:\||%7[Cc])([^|.#]+)\.(gear|ench|tal|folio)(~lean)?$/.exec(h||"");
+  if(!m) return null;
+  try{ return {cls:decodeURIComponent(m[1]), spec:decodeURIComponent(m[2]), tab:m[3], lean:!!m[4]}; }
+  catch(e){ return null }
+}
+// The class*100+spec number a place has in ONE payload's lists (pairs: class name -> the specs its rows hold).
+// null when the payload holds no such pair: a name nobody logged here, or a number written on another payload.
+function csPlacePk(p,classes,specs,pairs){
+  let pk=p.pk;
+  if(p.cls!=null){
+    const ci=classes.indexOf(p.cls), si=specs.indexOf(p.spec);
+    pk=(ci>=0&&si>=0)?ci*100+si:null;
+  }
+  if(pk==null) return null;
+  const cn=classes[Math.floor(pk/100)], sn=specs[pk%100], set=cn!=null?pairs.get(cn):null;
+  return (sn!=null&&set&&set.has(sn))?pk:null;
+}
 function csRestoreFromHash(){
-  const m=location.hash.match(/^#cs=(\d+)(?:\.(\d+))?\.(gear|ench|tal|folio)(~lean)?$/);
-  if(!m||state.screen) return;
-  const pk=+m[1], hero=m[2]!=null?+m[2]:null;
-  let k=CHART_KEYS.find(x=>state.merge
-    ? x===pk
-    : Math.floor(x/200)===pk&&(hero==null||x%200===hero));
-  if(k==null&&!state.merge)
-    k=CHART_KEYS.find(x=>Math.floor(x/200)===pk);
-  if(k==null) return;                      // spec not in the default view
+  const p=csParseHash(location.hash);
+  if(!p||state.screen) return;
+  const pk=csPlacePk(p,D.classes,D.specs,clsSpecs);
+  let k=null;
+  if(pk!=null){
+    /* The page opens on the DPS role, so a healer's or a tank's place (a reload, a shared link, the switch of
+       source) came back under a filter that holds none of its rows and read "no parses match the current
+       filters". When the opening role filter holds none of the spec's rows, the spec's own role is selected:
+       the one filter the place itself decides. */
+    let rl=null, held=!state.role.size;
+    for(let i=0;i<N&&!held;i++) if(R.cls[i]*100+R.spec[i]===pk){
+      const r=D.roles[R.role[i]];
+      if(state.role.has(r)) held=true; else if(rl==null) rl=r;
+    }
+    if(!held&&rl!=null){
+      state.role.clear(); state.role.add(rl);
+      chipGroup($("f-role"),["DPS","Healer","Tank"],state.role);
+      render();
+    }
+    k=CHART_KEYS.find(x=>state.merge
+      ? x===pk
+      : Math.floor(x/200)===pk&&(p.hero==null||x%200===p.hero));
+    if(k==null&&!state.merge)
+      k=CHART_KEYS.find(x=>Math.floor(x/200)===pk);
+    /* Not on the chart the page opens with: the place returns all the same (2026-12-21). Until then a spec
+       the opening view did not list (under the gate, another role, a key level outside the opening range)
+       dropped the reader to the rankings on every reload and every Reset filters, and on a small payload,
+       where the opening chart can be empty, that was every spec. The screen says what the opening filters
+       hold for the spec, as it does when a filter empties it while it is open, and never leaves by itself. */
+    if(k==null){
+      if(state.merge) k=pk;
+      else for(let i=0;i<N;i++) if(R.cls[i]*100+R.spec[i]===pk){ k=pk*200+R.hero[i]; break }
+    }
+  }
+  if(k==null){
+    // a place this payload does not hold: the address must not go on naming it
+    try{ history.replaceState(null,"",location.pathname+location.search); }catch(e){}
+    return;
+  }
   state.frameKey=k;
-  screenTab=m[3];
+  screenTab=p.tab;
   enterScreen();
   // AFTER enterScreen: it calls resetScreenPerSpec (which clears this) and
   // kicks the lazy sidecar, so the hard guard of 2.3.4 cannot run yet. The
@@ -5352,7 +5710,7 @@ function csRestoreFromHash(){
   // feature detection passes; csSyncHash then rewrites the URL without the
   // suffix, so a bookmarked lean URL on a spec that lost the field lands on
   // Share and the hash self-corrects. Never a dead control.
-  __csPendingLean=!!m[4];
+  __csPendingLean=p.lean;
 }
 
 /* ---- enter / exit / state (§3.1) ---- */
@@ -5520,7 +5878,7 @@ function csHeroDist(d){
   const hc=new Map();
   for(const i of d.win) hc.set(R.hero[i],(hc.get(R.hero[i])||0)+1);
   return [...hc.entries()].sort((a,b)=>b[1]-a[1])
-    .map(([h,c])=>({name:D.heroes[h]||"?", share:100*c/d.win.length}));
+    .map(([h,c])=>({name:D.heroes[h]||"?", share:100*c/d.win.length, n:c}));
 }
 
 /* ---- screen sections as a registry (client task 10) ---- */
@@ -5534,9 +5892,20 @@ function csSecOpen(id,title,scope,right){
     +'<span class="s">'+scope+'</span>'+(right||"")+'</div>'
     +'<div class="secbody" data-csbody="'+id+'"'+(closed?" hidden":"")+'>';
 }
+// a share's n beside it, on a source that asks for it (SOURCES csShareN); "" on live, whose format is kept
+function csNBeside(n){
+  return SRC.csShareN?" n="+fmtInt(n):"";
+}
 function csThinHTML(n,what){
+  // at a floor of 1 the only window under it holds none: the count says so, and "under 1" would say it twice
   return '<div class="cs-thin">n='+fmtInt(n)+" "+what
-    +' known in window · under '+CS_THIN+'</div>';
+    +' known in window'+(CS_THIN>1?' · under '+CS_THIN:'')+'</div>';
+}
+/* A window at or above the floor whose gear shows no enchant to list and no crafted piece: one player in a
+   blank set is enough at a floor of 1. (It read as csThinHTML does, "under 10" of a window that was not: a
+   state live's volume does not reach.) */
+function csNoEnchHTML(n){
+  return '<div class="cs-thin">n='+fmtInt(n)+' gear known in window · no enchant or crafted piece to list</div>';
 }
 function csLadderHTML(){
   let h='<div id="cs-ladder"><button class="btn csexit" id="cs-back">← Rankings</button>';
@@ -5559,11 +5928,11 @@ function csDigestHTML(d){
   let seg="";
   if(state.merge){                      // hero-split renders merged-only (§3.2.2)
     const hd=csHeroDist(d).filter(e=>e.name!=="Unknown").slice(0,2);
-    if(hd.length) seg=" · "+hd.map(e=>esc(e.name)+" "+e.share.toFixed(0)+"%").join(" / ");
+    if(hd.length) seg=" · "+hd.map(e=>esc(e.name)+" "+e.share.toFixed(0)+"%"+csNBeside(e.n)).join(" / ");
   }
   if(!top.hash) __csCopy[0]=top.s;      // a hash identity has no copy affordance
   return '<span id="cs-digest"><span class="dtrig">top build '+top.share.toFixed(0)
-    +'% · median '+fmtDpsM(top.med)+seg+'</span>'
+    +'%'+csNBeside(top.n)+' · median '+fmtDpsM(top.med)+seg+'</span>'
     +(navigator.clipboard&&!top.hash?' <button class="cbtn" data-copy="0">copy</button>':'')
     +'</span>';
 }
@@ -5581,9 +5950,9 @@ function csBandHTML(ctx,d){
     if(hasTimed&&R.timed){
       let t=0,tn=0;
       for(const i of d.L.idx) if(R.timed[i]>=0){tn++; if(R.timed[i]===1)t++;}
-      if(tn) timed=" · "+(100*t/tn).toFixed(0)+"% timed";
+      if(tn) timed=" · "+(100*t/tn).toFixed(0)+"% timed"+csNBeside(t);
     }
-    h+='<span class="csnums">'+fmtInt(g.n)+" parses · "
+    h+='<span class="csnums">'+fmtInt(g.n)+(g.n===1?" parse · ":" parses · ")
       +esc(dpsLabel().toLowerCase())+" "+fmtDpsM(g.med)+timed+'</span>';
   }
   h+='</div>';
@@ -5592,9 +5961,9 @@ function csBandHTML(ctx,d){
   if(d){
     const wN=d.win.length;
     const cov=BUILDSC&&wN
-      ?" · gear known "+Math.round(100*d.gearIdx.length/wN)
-        +"% · builds known "+Math.round(100*d.bldIdx.length/wN)+"%":"";
-    h+='<div class="cssub"><span>players around p'+state.pctl+" (lens ±10) · n="
+      ?" · gear known "+Math.round(100*d.gearIdx.length/wN)+"%"+csNBeside(d.gearIdx.length)
+        +" · builds known "+Math.round(100*d.bldIdx.length/wN)+"%"+csNBeside(d.bldIdx.length):"";
+    h+='<div class="cssub"><span>players around p'+state.pctl+" (lens ±"+d.L.half+") · n="
       +fmtInt(wN)+" of "+fmtInt(d.L.Y)+" in view"+cov+'</span>'
       +csDigestHTML(d)+'</div>';
   }
@@ -6440,9 +6809,9 @@ function csGearPaneHTML(ctx,d){
       meta:'<b>'+share.toFixed(0)+'%</b><i>n='+fmtInt(winN)+'</i>'
         +((split&&e)?lvTag(w.lv):'')
         +((e&&e.cr)?'<span class="gtag">crafted</span>':'')
-        +(p.otherN>0?'<i>other '+(100*p.otherN/total).toFixed(0)+'%</i>':''),
+        +(p.otherN>0?'<i>other '+(100*p.otherN/total).toFixed(0)+'%'+csNBeside(p.otherN)+'</i>':''),
       foot:(slot===15&&ohNone)?'<div class="gfoot">off hand: none — two-handed '
-        +(100*per[ohSi].otherN/total).toFixed(0)+'%</div>':''});
+        +(100*per[ohSi].otherN/total).toFixed(0)+'%'+csNBeside(per[ohSi].otherN)+'</div>':''});
   };
   // by level, the two pooled tiles are elected among the variants the pooled
   // fold-out lists (the ten most-worn items), as a slot's tile is; and in
@@ -6479,7 +6848,7 @@ function csGearPaneHTML(ctx,d){
         +" gear-known wear both "+lab.toLowerCase()+"s shown"
         +(split?", each at the level shown (n="+fmtInt(c12)+")"
           :" together (n="+fmtInt(c12)+") — open the tile and pick By pair for every combination"))
-        +'">with #1 '+pct.toFixed(0)+'%</i>';
+        +'">with #1 '+pct.toFixed(0)+'%'+csNBeside(c12)+'</i>';
     }
     return cell({fid:p, lvm:split,
       title:lab+"s — "+CS_POOL_RANK[rank]+(rank===2?" "+lab.toLowerCase():"")+" across both "+lab.toLowerCase()
@@ -6487,9 +6856,10 @@ function csGearPaneHTML(ctx,d){
         +" · click to unfold: each "+lab.toLowerCase()+", or the pairs worn together",
       ph:CS_POOL_ABBR[p], e, share,
       slab:esc(lab+" · "+CS_POOL_RANKS[rank]),
+      // (at an entry floor of 1 there is no floor to be under: the window holds no such listed piece)
       name:(e?itemNameHTML(e):'<span class="na">'+esc("no "
-        +(rank===2?"second ":"")+lab.toLowerCase()+" above the n≥"
-        +CS_ENTRY_MIN+" floor")+'</span>'),
+        +(rank===2?"second ":"")+(CS_ENTRY_MIN>1?lab.toLowerCase()+" above the n≥"
+        +CS_ENTRY_MIN+" floor":"listed "+lab.toLowerCase()))+'</span>'),
       meta:(e?('<b>'+share.toFixed(0)+'%</b><i>n='+fmtInt(c)+'</i>'
         +(split?lvTag(x.lv):'')
         +(e.cr?'<span class="gtag">crafted</span>':'')+with1):'<b>—</b>')});
@@ -6533,6 +6903,10 @@ function csEnchHTML(ctx,d){
     return csSecOpen("ench","Enchants","")
       +csThinHTML(d.gearIdx.length,"gear")+'</div>';
   const es=BUILDSC.eslots, total=d.gearIdx.length;
+  // Whether a slot can be enchanted at all is the spec's, not the lens window's, so it is read over the view's
+  // gear-known parses. Read over the window, a window of a few players none of whom enchanted a slot lost that
+  // slot's row ("none 100%" is the reading there), and a window of two unenchanted players lost every row.
+  const vIdx=d.L.idx.filter(i=>{ const r=BUILDSC.map[i]; return r>=0&&(BUILDSC.fl[r]&1); });
   // a real row model, so the table can sort (pref #12) instead of only ever
   // rendering in eslots order
   const model=[];
@@ -6552,7 +6926,12 @@ function csEnchHTML(ctx,d){
     // enchanted, a dead one 0-1.8% — so 5% sits in a 12x-wide gap rather than
     // on a knife edge, and a genuinely new enchant appears the moment it is
     // worn by enough of the field to be a signal at all.
-    if(nz/total<ENCH_DEAD_SLOT) return;
+    let vz=0; for(const i of vIdx) if(bldEnV(j,i)>0) vz++;
+    if(!vIdx.length||vz/vIdx.length<ENCH_DEAD_SLOT) return;
+    // Off hand: a window in which no gear-known player carries a listed off hand or wears an off-hand enchant is
+    // two-handed, with nothing there to enchant (the Gear tab draws no Off hand tile for it). Read as the view's
+    // slot it printed "none 100%" of players the Gear tab says carry no off hand
+    if(slot===16&&!nz){ const oh=BUILDSC.slots.indexOf(16); if(oh>=0&&!d.gearIdx.some(i=>bldItV(oh,i)>0)) return; }
     let wv=0,wn=-1;
     for(const [v,c] of cnt) if(c>wn){wn=c; wv=v}
     const win=wv>0?(V[wv-1]||null):null;
@@ -6581,11 +6960,13 @@ function csEnchHTML(ctx,d){
   let rows="";
   for(const r of sortRows(model,st,val)){
     const open=screenEnchOpen.has(r.slot);
-    rows+='<tr class="erow" data-es="'+r.slot+'"><td class="txt gsl">'+r.lab
+    // a row with nothing behind it is not a row to click (every row of a window of one player, and on live a
+    // slot the whole window enchants alike): no expander, as on the Folio's table
+    rows+='<tr'+(r.alts.length?' class="erow" data-es="'+r.slot+'"':'')+'><td class="txt gsl">'+r.lab
       +'</td><td class="txt">'+r.winHTML+'</td>'
       +'<td>'+r.share.toFixed(1)+'%</td>'
       +'<td>n='+fmtInt(r.n)+'</td>'
-      +'<td class="expm">'+(open?"−":"+")+'</td></tr>';
+      +'<td class="expm">'+(r.alts.length?(open?"−":"+"):"")+'</td></tr>';
     // alternatives are emitted immediately after their own parent row, so an
     // expansion survives any sort
     if(open) for(const a of r.alts)
@@ -6614,9 +6995,9 @@ function csEnchHTML(ctx,d){
    and comes from the sidecar, never from this file. */
 function folioRuneHTML(r){
   const tile='<span class="gico xs"><span class="gph">'+esc(r.n.trim().charAt(0)||"•")+'</span>'
-    +(r.ic?'<img alt="" loading="lazy" src="icons/'+encodeURIComponent(r.ic)
-      +'.jpg" onerror="this.remove()">':'')+'</span>';
-  return (r.s?'<a class="whico" href="https://www.wowhead.com/spell='+(+r.s)
+    +(r.ic?'<img alt="" loading="lazy" src="'+srcIconURL(SRC,OWN_ICONS,r.ic)
+      +'" onerror="this.remove()">':'')+'</span>';
+  return (r.s?'<a class="whico" href="'+whURL(WH_ENV,"spell",r.s)
     +'" target="_blank" rel="noopener">'+tile+'</a>':tile)+esc(r.n);
 }
 // The Folio's slice of a window: the rows whose runes are known and, of those
@@ -6768,7 +7149,7 @@ function csCraftedHTML(ctx,d){
   const degraded=M.anyN>0&&M.unN>M.anyN/2;
   let h=csSecOpen("crafted","Crafted & embellishments",
     esc(M.bySlot.length+" slot"+(M.bySlot.length===1?"":"s")+" · "
-      +(100*M.anyN/total).toFixed(0)+"% of players embellished"
+      +(100*M.anyN/total).toFixed(0)+"% of players embellished"+csNBeside(M.anyN)
       +(degraded?" · naming degraded":"")));
   // "Slot" sorts on the canonical equipment order — the row's index in
   // M.bySlot, which is BUILDS_SLOTS order with the two pooled rows appended —
@@ -6823,6 +7204,9 @@ function csCraftedHTML(ctx,d){
   // with a total-order tiebreak, and Array#sort is stable, so equal rows never
   // swap places between renders.
   const view=sortRows(show,est,eval_);
+  // nobody in the window carries an embellishment: the line above says so with its n, and a table of headers
+  // over no row is three sort controls that sort nothing (a window of one or two players is often that)
+  if(!show.length&&!rest.length&&!M.unN) return h+'</div></div></div>';
   h+='<table class="fold-t" id="cs-embtbl" data-sid="cs:emb">'
     +sortHead(cols,est)+'<tbody>';
   const row=(nm,c,cls,ttl)=>'<tr'+(cls?' class="'+cls+'"':'')+(ttl?' title="'
@@ -6847,7 +7231,7 @@ function csCraftedHTML(ctx,d){
       +(rest.length>15?", +"+fmtInt(rest.length-15)+" more":"");
     h+=row("other named ("+rest.length+")",other,"emb-rem",
       rest.length+" named embellishment"+(rest.length===1?"":"s")
-      +" below the n≥"+CS_ENTRY_MIN+" floor or outside the top "+CS_EMB_CAP
+      +(CS_ENTRY_MIN>1?" below the n≥"+CS_ENTRY_MIN+" floor or":"")+" outside the top "+CS_EMB_CAP
       +", counted once per player: "+lst);
   }
   if(!degraded) h+=remainder;
@@ -7343,11 +7727,11 @@ function csTreePanesHTML(ctx,trees,row,base){
       //  inflates the point total, so nothing is added on this path)
       let tile='<span class="tico'+(n.t===2?" ch":"")+'">'
         +'<span class="tph">'+esc(nm?nm.trim().charAt(0):"•")+'</span>'
-        +(ic?'<img alt="" loading="lazy" src="icons/'+encodeURIComponent(String(ic))
-          +'.jpg" onerror="this.remove()">':'')
+        +(ic?'<img alt="" loading="lazy" src="'+srcIconURL(SRC,OWN_ICONS,ic)
+          +'" onerror="this.remove()">':'')
         +'</span>';
       if(sp)                            // the ONE wowhead surface (icon only)
-        tile='<a class="whico" href="https://www.wowhead.com/spell='+(+sp)
+        tile='<a class="whico" href="'+whURL(WH_ENV,"spell",sp)
           +'" target="_blank" rel="noopener">'+tile+'</a>';
       /* the diff encoding. `dv` = "something changed here" and is what earns
          the PLATE; da/dd carry the direction, drk narrows the tick to "same
@@ -7468,7 +7852,7 @@ function csChangeStripHTML(base,row,paneOf,trees){
   const nmHTML=s=>s==null?'<span class="na">unnamed node</span>':esc(s);
   const optOf=(n,i)=>(i!=null&&Array.isArray(n.es)&&n.es[i])?n.es[i]:null;
   const cico=(c,k)=>c?'<img class="cico'+(k||"")+'" alt="" loading="lazy" '
-    +'src="icons/'+encodeURIComponent(String(c))+'.jpg" '
+    +'src="'+srcIconURL(SRC,OWN_ICONS,c)+'" '
     +'onerror="this.remove()">':'';
   const cards=[];
   for(const [id,r] of dm){
@@ -7606,8 +7990,8 @@ function csDiffLedgerHTML(base,row,paneOf,trees){
   // the es resolution below always names them — this is the guard for the day
   // it does not, and it prints honestly rather than the literal string "null".
   const nmHTML=s=>s==null?'<span class="na">unnamed node</span>':esc(s);
-  const ico=(name,c)=>(c?'<img class="dico" alt="" loading="lazy" src="icons/'
-    +encodeURIComponent(String(c))+'.jpg" onerror="this.remove()">':'')+nmHTML(name);
+  const ico=(name,c)=>(c?'<img class="dico" alt="" loading="lazy" src="'
+    +srcIconURL(SRC,OWN_ICONS,c)+'" onerror="this.remove()">':'')+nmHTML(name);
   const optOf=(n,i)=>(i!=null&&Array.isArray(n.es)&&n.es[i])?n.es[i]:null;
   const rows=[];
   for(const [id,r] of dm){
@@ -7702,7 +8086,7 @@ function csTalentsHTML(ctx,d){
     const hd=csHeroDist(d).filter(e=>e.name!=="Unknown");
     if(hd.length)
       scope='<span class="cs-herodist">'+hd.map(e=>'<span class="hn">'+esc(e.name)
-        +'</span> <b>'+e.share.toFixed(0)+'%</b>').join(' · ')+'</span>';
+        +'</span> <b>'+e.share.toFixed(0)+'%</b>'+csNBeside(e.n)).join(' · ')+'</span>';
   }
   let h=csSecOpen("talents","Talent builds",scope);
   const T=csTalentRows(d);
@@ -7850,9 +8234,15 @@ function renderScreen(){
   h+=csBandHTML(ctx,d);
   if(ctx.g){
     const gN=d.gearIdx.length, bN=d.bldIdx.length;
-    if(!gN&&!bN){
-      // both empty ⇒ no sub-nav — honest, not dormant (§3.5)
-      h+='<div class="cs-thin">no builds data for this spec yet</div>';
+    // a window whose parses carry a Folio record and no gear or build record has its tabs (Folio · n known):
+    // "no builds data for this spec yet" was false of it and hid the record
+    if(!gN&&!bN&&!d.folIdx.length){
+      // all three empty ⇒ no sub-nav — honest, not dormant (§3.5). The sentence is for a window that holds parses
+      // and no record of them. A window that holds NO parse (on live a spec of two or four parses has none within
+      // ten points of p50; the test realm widens such a window to its nearest parse) is said by the band, with its
+      // numbers, and "no builds data" would be false of it: the records are in the file. On a small payload that
+      // is one spec in ten (2026-12-21)
+      if(d.win.length) h+='<div class="cs-thin">no builds data for this spec yet</div>';
     }else{
       // a restored #cs=….folio waits for the sidecar; once it is known to be
       // absent the place falls back to Gear and the hash corrects itself
@@ -7871,7 +8261,7 @@ function renderScreen(){
       }
       else if(screenTab==="ench"){
         const eh=csEnchHTML(ctx,d), ch=csCraftedHTML(ctx,d);
-        h+=(eh||ch)?eh+ch:csThinHTML(gN,"gear");
+        h+=(eh||ch)?eh+ch:csNoEnchHTML(gN);
       }
       else h+=csTalentsHTML(ctx,d);
     }
@@ -8301,8 +8691,10 @@ function render(){
         +esc(D.projection.label)+'.</b> '
       : "")
     +dnNote()+" "
+    // the runs period A's figures above leave out for want of a timer verdict: said beside them, before B is named
+    +noVerdictNote(noVerdictRuns(state.weeksA))+" "
     +(state.compare
-      ? "B: "+describePeriod(state.weeksB)+(B?" · "+fmtInt(B.parses)+" parses":"")
+      ? "B: "+describePeriod(state.weeksB)+(B?" · "+fmtInt(B.parses)+" parses":"")+dmixCompareNote(A,B)
       : "")
     +(gear?(()=>{const gc=gearCensus();
       return "B: "+ilvlBText()+(B?" · "+fmtInt(B.parses)+" parses":"")+"."+gearOverlapNote()+gearSharedCharsNote(A,B)
@@ -8585,6 +8977,7 @@ function renderPulse(rowsGated){
   const m=baseMasks();
   const G=new Map();
   let nNow=0,nPrev=0, nMin=1e9,nMax=-1, pMin=1e9,pMax=-1;
+  const cNow=new Float64Array(D.dungeons.length), cPrev=new Float64Array(D.dungeons.length);   // each window's parses by dungeon
   for(let i=0;i<N;i++){
     if(!rowPass(i,m)) continue;
     if(projSkip(i)) continue;
@@ -8593,9 +8986,9 @@ function renderPulse(rowsGated){
     let g=G.get(key);
     if(!g){g={cls:R.cls[i],spec:R.spec[i],hero:state.merge?-1:R.hero[i],
              now:[],prev:[],dsum:0,nix:[],pix:[]}; G.set(key,g)}
-    if(w===nowB){g.now.push(v); g.nix.push(i); g.dsum+=R.deaths[i]; nNow++;
+    if(w===nowB){g.now.push(v); g.nix.push(i); g.dsum+=R.deaths[i]; nNow++; cNow[R.dun[i]]++;
       if(R.day[i]>=0){if(R.day[i]<nMin)nMin=R.day[i]; if(R.day[i]>nMax)nMax=R.day[i]}}
-    else if(w===prevB){g.prev.push(v); g.pix.push(i); nPrev++;
+    else if(w===prevB){g.prev.push(v); g.pix.push(i); nPrev++; cPrev[R.dun[i]]++;
       if(R.day[i]>=0){if(R.day[i]<pMin)pMin=R.day[i]; if(R.day[i]>pMax)pMax=R.day[i]}}
   }
   const gate=new Set(rowsGated.map(r=>r.key));
@@ -8630,10 +9023,15 @@ function renderPulse(rowsGated){
   entries.forEach(e=>{e.verdict=pulseVerdict(e); __pulse.set(e.key,e)});
   // header: the board's own fixed windows, dates and n printed inline
   const wtxt=(lo,hi,n)=>((hi>=0&&lo<1e9)?fmtDay(lo)+" – "+fmtDay(hi):"—")+", n="+fmtInt(n);
-  sub.innerHTML="this reset ("+wtxt(nMin,nMax,nNow)+")"
-    +(prevB!==undefined?" vs last reset ("+wtxt(pMin,pMax,nPrev)+")"
+  // beside each window's n, its leading dungeons when the two windows played far apart mixes (dmixApart)
+  const mx=prevB!==undefined?dmixApart(cNow,cPrev):null;
+  sub.innerHTML="this reset ("+wtxt(nMin,nMax,nNow)+(mx?"; "+esc(mx.a):"")+")"
+    +(prevB!==undefined?" vs last reset ("+wtxt(pMin,pMax,nPrev)+(mx?"; "+esc(mx.b):"")+")"
                        :" — no earlier reset yet")
-    +(DNI&&DNI.on?" · "+(dnOn()?"⚖ adjusted DPS":"DPS as logged"):"")+labStamp("pulse");
+    // the reading's label is held whole with its separator by no-break spaces: with both windows' dungeons named the
+    // line runs to a second one (the test realm's first read, at 1920), and the break fell inside the label and left
+    // "DPS" alone there. A span would split the text run and move live's glyphs by a fraction of a pixel; these do not
+    +(DNI&&DNI.on?" ·&nbsp;"+(dnOn()?"⚖&nbsp;adjusted&nbsp;DPS":"DPS&nbsp;as&nbsp;logged"):"")+labStamp("pulse");
   // the board's one cohort stamp: its header does not go through scopeLine
   note.textContent=gearOn()?ilvlAText()+" (cohort A)":"";
   if(!entries.length){
@@ -8992,7 +9390,10 @@ function renderTrend(){
   }
   // Buckets are decided BEFORE the top-N pass so the slope sort measures the
   // same points the chart draws, on whichever axis is selected.
-  let daily=false, buckets, store, MINP, bLabel, bTip;
+  // bLabel is the axis tick, bTip the point's hover, bWhen the bucket as a SENTENCE names it: on the time axis
+  // its date. The tick of the reset in progress is "now", and "no reading at now" is not a sentence (it was
+  // printed whenever the only reset held two days of data or fewer, the first days of a new source)
+  let daily=false, buckets, store, MINP, bLabel, bTip, bWhen;
   let ilClipped=0, ilBelow=0, ilAbove=0;
   if(ilAxis){
     // the domain is where the players are: a level must hold TREND_ILVL_SHARE
@@ -9012,11 +9413,11 @@ function renderTrend(){
       else if(v>bHi){ ilClipped+=ilTot.get(v); ilAbove+=ilTot.get(v); }
     }
     store=byIl; MINP=TREND_ILVL_MINP;
-    bLabel=b=>String(b); bTip=b=>"ilvl "+b;
+    bLabel=b=>String(b); bTip=b=>"ilvl "+b; bWhen=bLabel;
   }else if(keyAxis){
     buckets=[...keysSeen].sort((a,b)=>a-b);       // lowest key on the left
     store=byKey; MINP=TREND_KEY_MINP;
-    bLabel=b=>"+"+b; bTip=b=>"key +"+b;
+    bLabel=b=>"+"+b; bTip=b=>"key +"+b; bWhen=bLabel;
   }else{
     const wks=[...availWeeks].filter(w=>weeksSeen.has(w)).sort((a,b)=>b-a);
     daily=wks.length<=3&&daysSeen.size>2;
@@ -9024,6 +9425,7 @@ function renderTrend(){
     store=daily?byDay:byWeek;
     MINP=daily?8:25;
     bLabel=b=>daily?fmtDay(b):(b===0?"now":fmtDay(bucketLo(b)));
+    bWhen=b=>fmtDay(daily?b:bucketLo(b));
     bTip=b=>daily?fmtDay(b):(b===0?"this reset":fmtDay(bucketLo(b))+" – "+fmtDay(bucketHi(b)));
   }
   if(!buckets.length){
@@ -9063,11 +9465,18 @@ function renderTrend(){
       rankAt.set(b,new Map(lst.map((e,i)=>[e[0],i+1])));
     }
   }
+  // the indexed view's base: the first bucket where any candidate has a reading. The axis's own first bucket can be
+  // the thinnest one (the part day after a reset, the lowest key): indexed against it the view was empty on both
+  // axes of the test realm's first read, and by time on live (the files of 2026-12-13, from the opening gate down)
+  let retAt=buckets[0];
   const retBase=new Map();
   if(norm==="ret"){
-    for(const [k] of cand){
-      const g=store.get(k*1000+buckets[0]);
-      if(g&&g.length>=MINP){ const v=calc(g); if(v>0) retBase.set(k,v) }
+    for(const b of buckets){
+      for(const [k] of cand){
+        const g=store.get(k*1000+b);
+        if(g&&g.length>=MINP){ const v=calc(g); if(v>0) retBase.set(k,v) }
+      }
+      if(retBase.size){ retAt=b; break }
     }
   }
   const shTot=ilAxis?ilTot:keyAxis?kTot:(daily?dTot:wTot);
@@ -9099,8 +9508,11 @@ function renderTrend(){
     const sm=new Map(cand.map(([key])=>[key,slopeOf(key)]));
     cand.sort((a,b)=>sm.get(b[0])-sm.get(a[0]));
   } else cand.sort((a,b)=>(a[2]-b[2])*dir);
-  const top=cand.slice(0,TREND_MAX);
-  if(!top.length){
+  // the TREND_MAX are chosen among the groups that draw a point: chosen by the metric alone, a group under the parse
+  // floor at every point took a place, drew nothing and left out a group that could draw (the test realm's opening
+  // view: 9 of 22 candidates could draw by time, and Average Deaths drew 7 of them; live at gate 1 drew 9 cards there)
+  const top=cand.filter(([k])=>buckets.some(b=>drawn(k,b)!=null)).slice(0,TREND_MAX);
+  if(!cand.length){
     box.innerHTML='<div class="caption" style="padding:1.4rem 0">No groups pass the '
       +'minimum-runs threshold under the current filters.</div>';
     $("trend-caption").textContent=""; return;
@@ -9120,7 +9532,9 @@ function renderTrend(){
       name:D.specs[t.spec]+" "+D.classes[t.cls]+(t.hero>=0&&!state.merge?" — "+D.heroes[t.hero]:""),
       pts};
   });
-  const retDropped=norm==="ret"?series.filter(s=>!s.pts.length).length:0;
+  // indexed: the groups with no reading at the base (under the parse floor there), which cannot be drawn. The caption
+  // counts them among the groups it does not show, in its one sentence
+  const retNone=norm==="ret"?cand.filter(([k])=>{const g=store.get(k*1000+retAt); return !g||g.length<MINP}).length:0;
   series=series.filter(s=>s.pts.length)
     .map(s=>{
       const nth=seen[s.cls]||0; seen[s.cls]=nth+1;
@@ -9131,8 +9545,9 @@ function renderTrend(){
   // definition, so the slope sort and the plotted line cannot disagree.
   if(!series.length){
     box.innerHTML='<div class="caption" style="padding:1.4rem 0">'
+      // indexed, a reading anywhere is a base and draws its card: none drawn is no reading at any point
       +(norm==="ret"
-        ?'No group has a reading at '+esc(bLabel(buckets[0]))+' to index against.'
+        ?'No group has a reading to index against.'
         :'No group clears the '+MINP+'-parse floor at enough points to draw a line here.')+'</div>';
     $("trend-caption").textContent=""; return;
   }
@@ -9159,8 +9574,9 @@ function renderTrend(){
     :useChars?String(Math.round(v))
     :Math.round(v/1000)+"k";
   let extraCap="";
-  if(retDropped) extraCap=" "+retDropped+" group"+(retDropped===1?"":"s")+" with no reading at "
-    +bLabel(buckets[0])+" not shown.";
+  // the caption's one count of the groups it leaves out: the cards drawn of the candidates and, indexed, how many of
+  // the rest have no reading at the base
+  const groupsCap=trendCap(series.length,cand.length,retNone,bWhen(retAt));
   if(ilAxis){
     const mk=b=>{const a=(ilKeys.get(b)||[]).slice().sort((x,y)=>x-y);
                  return a.length?a[Math.floor((a.length-1)/2)]:NaN;};
@@ -9192,7 +9608,7 @@ function renderTrend(){
   if(state.trendView==="grid"){
     renderTrendGrid(box,series,buckets,ymin,ymax,mt,vfmt,inv,
                     (keyAxis||ilAxis)?(pt=>"at "+bLabel(pt.b)):(()=>"latest"));
-    $("trend-caption").textContent=(trendCap(top.length,cand.length)+extraCap).trim();
+    $("trend-caption").textContent=(groupsCap+extraCap).trim();
     return;
   }
   let svg=`<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">`;
@@ -9262,12 +9678,23 @@ function renderTrend(){
     el.addEventListener("mouseleave",()=>{hover=null; apply();});
   }
   apply();
-  $("trend-caption").textContent=(trendCap(top.length,cand.length)+extraCap).trim();
+  $("trend-caption").textContent=(groupsCap+extraCap).trim();
 }
-function trendCap(shown,ofN){
+function trendCap(shown,ofN,none,at){
   // the group cap, stated like the Overview's (2026-09-09): 3 of 19 gated
-  // groups went undrawn under the default filters with nothing saying so
-  return ofN>shown?"Showing "+shown+" of "+ofN+" groups.":"";
+  // groups went undrawn under the default filters with nothing saying so.
+  // `shown` is the groups DRAWN (2026-12-21): a group among the first TREND_MAX
+  // that clears the parse floor at no point draws nothing, and the caption
+  // counted it as shown ("Showing 16 of 27 groups." over ten cards).
+  // Indexed, `none` of the groups not shown have no reading at the base `at`, and they are counted inside this one
+  // sentence as part of the rest. A second sentence counting them again read "Showing 3 of 7 groups. 4 groups with no
+  // reading at 333 not shown." of the same four groups (live, by item level, Retention, 2026-12-21)
+  if(!(ofN>shown)) return "";
+  const rest=ofN-shown;
+  return "Showing "+shown+" of "+ofN+" groups"+(none>0
+    ?"; "+(none===rest?(rest===1?"the other has":"the other "+rest+" have")
+                      :none+" of the other "+rest+(none===1?" has":" have"))+" no reading at "+at
+    :"")+".";
 }
 function renderTrendGrid(box,series,weeks,ymin,ymax,mt,vfmt,inv,lastLbl){
   const w=230,h=84,padX=6,padY=7;

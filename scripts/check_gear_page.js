@@ -39,7 +39,7 @@
 //   * on a file without levels the lean reading (where the spec has it) is the item reading: no level printed, a
 //     tile's count the item's, the four fold-outs the item table with its two fixed columns;
 //   * the By-pair reading of the trinkets and of the rings counts items: each pair is listed once, with the
-//     players wearing exactly those two;
+//     players wearing exactly those two; on a file with levels and on one without;
 //   * the layout: no figure on a tile's meta line is cut to an ellipsis; an open fold-out's column heads are
 //     on the screen below the top bar, and a sort click does not move the page.
 // All of it twice: at the lens the page opens with, and with everything kept, every key level and all completed
@@ -49,16 +49,24 @@
 // levels: the page must then print none and draw the item tables, and tiles and fold-outs are held against the
 // item counts. The pooled sockets are named HERE (rings 10 and 11, trinkets 12 and 13), not taken from the page.
 // A spec with ten gear-known parses or more must have its doll. CHROMIUM_ARGS replaces the browser's launch
-// arguments.
+// arguments. CHECK_SRC=<source> opens the page on that source (?src=<source>; "ptr" is the public test realm) and
+// reads that source's own builds.json.gz, <site URL>/<source>/builds.json.gz; unset, the page and the file are live's.
+// The Character screen's two floors are the source's, written here as the page's table of sources has them (FLOORS:
+// 10 gear-known parses for a doll and 3 wearers for a listed item on live, 1 and 1 on the test realm), and the page is
+// held to them. On another source than live what does not apply is SKIPPED, counted and printed, never silent: a
+// spec whose lens window holds no parse (the screen draws its band and no tab), and, on a file with levels, the
+// ten-item cap when no slot of the source's windows lists more than ten items (a payload of a few hundred runs).
 const { chromium } = require('playwright');
 const zlib = require('zlib');
 
 const SITE = (process.argv[2] || '').replace(/\/+$/, '');
 if (!SITE) { console.error('usage: node scripts/check_gear_page.js <site URL>'); process.exit(2); }
+const SRC = process.env.CHECK_SRC || '', SRC_QS = SRC ? 'src=' + encodeURIComponent(SRC) + '&' : '', SRC_DIR = SRC ? SRC + '/' : '';
 const fmt = n => n.toLocaleString('en-US');
 let failures = 0;
 const fail = (where, what) => { failures++; if (failures <= 40) console.log('FAIL ' + where + ': ' + what); };
-const ENTRY_MIN = 3, THIN = 10;
+const FLOORS = { '': { thin: 10, entry: 3 }, ptr: { thin: 1, entry: 1 } };
+const { thin: THIN, entry: ENTRY_MIN } = FLOORS[SRC] || FLOORS[''];
 const POOLS = { ring: [10, 11], trk: [12, 13] };        // the game's slots; the page's own table is held against this
 
 async function getGz(page, name) {
@@ -127,10 +135,10 @@ const readFoldAny = () => {
   const errs = [];
   page.on('pageerror', e => errs.push('page error: ' + String(e.message || e).slice(0, 200)));
   page.on('console', m => { if (m.type() === 'warning') errs.push('console warning: ' + m.text().slice(0, 200)); });
-  await page.goto(SITE + '/index.html?cb=' + Date.now(), { waitUntil: 'domcontentloaded' });
+  await page.goto(SITE + '/index.html?' + SRC_QS + 'cb=' + Date.now(), { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.querySelectorAll('#tbl tbody tr').length > 0, null, { timeout: 180000 });
 
-  const buf = await getGz(page, 'builds.json.gz');
+  const buf = await getGz(page, SRC_DIR + 'builds.json.gz');
   if (!buf) { console.log('the site has no builds.json.gz'); await browser.close(); process.exit(1); }
   const F = JSON.parse(zlib.gunzipSync(buf).toString('utf8'));
   const N = F.n, dec = b => Buffer.from(b, 'base64');
@@ -148,12 +156,22 @@ const readFoldAny = () => {
     await page.locator('#chart .brow').first().click();
     await page.waitForSelector('#frame-char', { timeout: 20000 });
     await page.locator('#frame-char').click();
-    await page.waitForSelector('#cs-tabs', { timeout: 60000 });
+    // another source: the first spec's window may hold no parse, and its screen then has a band and no tab
+    await page.waitForSelector(SRC ? '#cs-band' : '#cs-tabs', { timeout: 60000 });
     await page.waitForFunction(() => BUILDSC || buildsDead, null, { timeout: 60000 });
+    if (SRC && !(await page.locator('#cs-tabs').count())) {
+      const n = await page.locator('#cs-ladder .cschip').count();
+      for (let c = 0; c < n && !(await page.locator('#cs-tabs').count()); c++) { await page.locator('#cs-ladder .cschip').nth(c).click(); await page.waitForTimeout(200); }
+      if (!(await page.locator('#cs-tabs').count())) return true;      // no spec of the role has a window: each is counted below
+    }
     await page.locator('#cs-tabs button[data-t="gear"]').click();
     await page.waitForTimeout(300);
     return true;
   };
+  // the page's floors are the source's (FLOORS above)
+  const floors = await page.evaluate(() => [CS_THIN, CS_ENTRY_MIN]);
+  if (floors[0] !== THIN || floors[1] !== ENTRY_MIN) fail('floors', 'the page draws a doll from ' + floors[0] + ' gear-known parses and lists an item from ' + floors[1] + ' wearers; the source\'s are ' + THIN + ' and ' + ENTRY_MIN);
+  let noWindow = 0; const noWindowSpecs = [];
   const nameOf = e => (e && e.n != null) ? e.n : 'unnamed item';
   const pct0 = (n, t) => (100 * n / t).toFixed(0) + '%', pct1 = (n, t) => (100 * n / t).toFixed(1) + '%';
   const lvKey = x => x == null ? null : x;
@@ -178,7 +196,10 @@ const readFoldAny = () => {
       const where = st.sk + ' (' + role + (widen ? ', wide lens' : '') + ')';
       const V = (F.specs[st.sk] || {}).items || [];
       const total = st.idx.length || 1;
-      if (!(await page.locator('#cs-doll').count())) {                    // a spec too thin for the doll: under ten gear-known parses
+      if (SRC && !(await page.locator('#cs-tabs').count()) && !(await page.evaluate(() => screenData(frameCtx()).win.length))) {
+        noWindow++; noWindowSpecs.push(where); continue;                   // no parse in the lens window: no tab, no doll to read
+      }
+      if (!(await page.locator('#cs-doll').count())) {                    // a spec too thin for the doll: under the floor of gear-known parses
         if (st.idx.length >= THIN && V.length) fail(where, st.idx.length + ' gear-known parses and no doll');
         continue;
       }
@@ -239,6 +260,28 @@ const readFoldAny = () => {
         const two = l => { const a = l[0] || null; return [a, a ? (l.find(y => y !== a && idOf(y) !== idOf(a)) || null) : null]; };
         return { cnt, icnt, lvT, rows, items, top, listed, ranked, tiles: two(ranked), itemTiles: two(items), other, tailRows, tailItems: tailSeen.size, pairs };
       };
+      // ---- By pair counts items: each pair once, with the players wearing exactly those two. Read on a pooled fold-out
+      // open on its By-item reading, by level and in the item table alike: a file without levels has only the item table
+      const pairFold = async (fid, kind) => {
+        if (!(kind === 'pool' && await page.locator('#cs-poolview button[data-pv="pair"]').count())) return;
+        await page.locator('#cs-poolview button[data-pv="pair"]').click(); await page.waitForTimeout(150);
+        const pf = await page.evaluate(readFoldAny), pm = poolModel(st.pool[fid][0], st.pool[fid][1]);
+        if (!pf || !pf.pair || pf.sid !== 'cs:pair' || pf.th.includes('level') || pf.heads) fail(where, fid + ', By pair: not the pair table, or a level in it');
+        else {
+          const seenPair = new Set(), sum = new Map();
+          for (const r of pf.rows) {
+            if (r.ids.length !== 2 || r.ids.some(x => !x)) continue;
+            pairRows++;
+            const k = r.ids.slice().sort().join('+'), full = k + '|' + r.names.join('+') + '|' + r.sub;
+            if (seenPair.has(full)) fail(where, fid + ', By pair: ' + r.names.join(' + ') + ' is listed twice');
+            seenPair.add(full); sum.set(k, (sum.get(k) || 0) + +r.n.replace(/[^\d]/g, ''));
+          }
+          for (const [k, n] of sum) if (n > (pm.pairs.get(k) || 0)) fail(where, fid + ', By pair: the pair ' + k + ' reads n=' + n + ', the file has ' + (pm.pairs.get(k) || 0) + ' wearing exactly those two');
+          const one = pf.rows.find(r => r.ids.length === 2 && !r.sub && [...sum.keys()].filter(k => k === r.ids.slice().sort().join('+')).length === 1 && pf.rows.filter(q => q.ids.slice().sort().join('+') === r.ids.slice().sort().join('+')).length === 1);
+          if (one && +one.n.replace(/[^\d]/g, '') !== (pm.pairs.get(one.ids.slice().sort().join('+')) || 0)) fail(where, fid + ', By pair: ' + one.names.join(' + ') + ' reads ' + one.n + ', the file has ' + (pm.pairs.get(one.ids.slice().sort().join('+')) || 0));
+        }
+        await page.locator('#cs-poolview button[data-pv="each"]').click(); await page.waitForTimeout(120);
+      };
       // ---- the item table: what a fold-out reads when nothing is split by level (the lean reading; a file without levels)
       const itemFold = async (fid, kind, mode) => {
         const tl = page.locator('#cs-doll .gtile[data-fold="' + fid + '"]').first();
@@ -256,6 +299,7 @@ const readFoldAny = () => {
         const got = fo.rows.filter(r => !/more listed|other \/ none/.test(r.name)).map(r => r.name + '|' + r.n);
         itemRows += got.length;
         if (!tie && JSON.stringify(got.slice().sort()) !== JSON.stringify(want.slice().sort())) fail(where, mode + ', ' + fid + ': page ' + JSON.stringify(got).slice(0, 240) + ', the item counts ' + JSON.stringify(want).slice(0, 240));
+        if (mode === 'no levels') await pairFold(fid, kind);
         await tl.click(); await page.waitForTimeout(120);
       };
       if (!il) {
@@ -411,26 +455,7 @@ const readFoldAny = () => {
           if (JSON.stringify(fo.rows.filter(r => r.head).map(r => r.lv === '' ? null : +r.lv)) !== JSON.stringify(up)) fail(where, fid + ': a second click on Level does not turn the clusters round');
           await page.locator('#cs-fold table.cs-fold th[data-c="level"]').click(); await page.waitForTimeout(150);   // back to how it opens
         }
-        // ---- By pair counts items: each pair once, with the players wearing exactly those two
-        if (kind === 'pool' && await page.locator('#cs-poolview button[data-pv="pair"]').count()) {
-          await page.locator('#cs-poolview button[data-pv="pair"]').click(); await page.waitForTimeout(150);
-          const pf = await page.evaluate(readFoldAny), pm = poolModel(st.pool[fid][0], st.pool[fid][1]);
-          if (!pf || !pf.pair || pf.sid !== 'cs:pair' || pf.th.includes('level') || pf.heads) fail(where, fid + ', By pair: not the pair table, or a level in it');
-          else {
-            const seenPair = new Set(), sum = new Map();
-            for (const r of pf.rows) {
-              if (r.ids.length !== 2 || r.ids.some(x => !x)) continue;
-              pairRows++;
-              const k = r.ids.slice().sort().join('+'), full = k + '|' + r.names.join('+') + '|' + r.sub;
-              if (seenPair.has(full)) fail(where, fid + ', By pair: ' + r.names.join(' + ') + ' is listed twice');
-              seenPair.add(full); sum.set(k, (sum.get(k) || 0) + +r.n.replace(/[^\d]/g, ''));
-            }
-            for (const [k, n] of sum) if (n > (pm.pairs.get(k) || 0)) fail(where, fid + ', By pair: the pair ' + k + ' reads n=' + n + ', the file has ' + (pm.pairs.get(k) || 0) + ' wearing exactly those two');
-            const one = pf.rows.find(r => r.ids.length === 2 && !r.sub && [...sum.keys()].filter(k => k === r.ids.slice().sort().join('+')).length === 1 && pf.rows.filter(q => q.ids.slice().sort().join('+') === r.ids.slice().sort().join('+')).length === 1);
-            if (one && +one.n.replace(/[^\d]/g, '') !== (pm.pairs.get(one.ids.slice().sort().join('+')) || 0)) fail(where, fid + ', By pair: ' + one.names.join(' + ') + ' reads ' + one.n + ', the file has ' + (pm.pairs.get(one.ids.slice().sort().join('+')) || 0));
-          }
-          await page.locator('#cs-poolview button[data-pv="each"]').click(); await page.waitForTimeout(120);
-        }
+        await pairFold(fid, kind);
         await tl.click(); await page.waitForTimeout(120);                  // close it again
       }
       // ---- the lean reading: Share's tiles with a tint, the ranking counted from the levels, the fold-outs by level with their marks
@@ -517,7 +542,9 @@ const readFoldAny = () => {
   if (!il && !itemRows) fail('coverage', 'the file ships no levels and no item table was read');
   if (il && (!leanSeen || !leanRows || !leanMarks || !leanFlat)) fail('coverage', 'the file ships levels and the lean reading was not read (' + leanSeen + ' specs, ' + leanRows + ' rows, ' + leanMarks + ' level cells, ' + leanFlat + ' flat lists)');
   console.log('seen on the way: ' + emptyHeads + ' levels with a head and no listed row, ' + skipped + ' second pooled tiles that passed over the first tile\'s item, ' + noSecond + ' with no other item to name, ' + moreRows + ' fold-outs past the ten-item cap, ' + capTies + ' checks left out for a tie at the cap; in the lean reading ' + noBase + ' rows without a baseline and ' + twoBase + ' pooled rows with two different baselines');
-  if (il && !moreRows) fail('coverage', 'no fold-out with more than ten listed items was met at either lens: the cap and the "more listed" row were not held against the file');
+  if (SRC) console.log(noWindow + ' specs SKIPPED on ' + SRC + ': no parse in the lens window, so no tab to read' + (noWindow ? ' (' + noWindowSpecs.join(', ') + ')' : '') + '; floors ' + THIN + ' gear-known for a doll, ' + ENTRY_MIN + ' wearers for a listed item');
+  if (il && !moreRows && SRC) console.log('the ten-item cap SKIPPED on ' + SRC + ': no fold-out of its windows lists more than ten items, so the cap and the "more listed" row were not held against the file');
+  else if (il && !moreRows) fail('coverage', 'no fold-out with more than ten listed items was met at either lens: the cap and the "more listed" row were not held against the file');
   console.log(failures ? failures + ' FAILED' : 'every check passed');
   await browser.close();
   process.exit(failures ? 1 : (il ? 0 : 3));

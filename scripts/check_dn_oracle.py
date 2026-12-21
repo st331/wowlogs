@@ -15,7 +15,10 @@ either side by closeness, or to the last level past the end of the ladder; weigh
 percentile), with deaths, the deathless share and the key it is read at, and so is the Pulse board: this
 reset, last reset at this reset's key mix, the change, what last reset's parses count as and the thin mark
 decided on it, both ranks and the word. No page code is used.
-Exits 1 on any mismatch.
+Exits 1 on any mismatch. A dump written on another source than live (CHECK_SRC in step 1) lists the views step 1
+skipped there for want of what they read (a second reset, a second region, key +22, item levels, the Archon replica):
+each is printed and counted on the last line, never checked as if it held nothing. On such a source a time compare
+whose payload leaves no B spec to re-read at A's key mix is printed and counted the same way (on live it fails).
 """
 import collections, gzip, json, math, sys
 if len(sys.argv) != 3: sys.exit("usage: python3 scripts/check_dn_oracle.py <data.json.gz | data.json> <dump.json>")
@@ -89,6 +92,7 @@ def factors(S0):
             for d in S: F[(r, k, d)] = bar / par[(r, use, d)]
     return S, F, anyr
 bad = 0; checked = 0
+unexercised = []   # on another source: time compares whose payload left no B spec to re-read (see the COVERAGE line)
 def chk(view, who, name, page, exp, tol):
     global bad, checked
     checked += 1
@@ -232,8 +236,19 @@ for v in X["views"]:
             chk(v["name"], who, "rank this reset", e["rn"], rn[e["k"]], 0); chk(v["name"], who, "rank last reset", e["rp"], rp.get(e["k"]), 0)
             checked += 1
         print(f'   Pulse: {len(P["entries"])} specs, {sum(1 for e in P["entries"] if e["prevMed"] is not None)} with a last reset, {nthin} marked thin with {PULSE_THIN} parses or more')
-    # a time compare that re-reads nothing checks nothing of the rule: only the one-level view may (one level has one mix)
-    if v.get("kmix") and not nstd and "one key level" not in v["name"]: bad += 1; print(f'   COVERAGE [{v["name"]}] no period B spec was re-read at period A\'s key mix: the view no longer exercises the rule on this payload')
+    # a time compare that re-reads nothing checks nothing of the rule: only the one-level view may (one level has one mix).
+    # On live that is a view gone vacuous, and fails. On another source (a dump that lists its skipped views) the payload
+    # can hold too little for it: the test realm's first read has 3 parses this reset and 9 last reset in its first
+    # dungeon, one spec on both sides at one key level each, so nothing is re-read. That is printed and counted on the
+    # last line, as a skipped view is, never passed in silence and never failed as a mismatch of the page's
+    if v.get("kmix") and not nstd and "one key level" not in v["name"]:
+        if "skipped" in X: unexercised.append(v["name"]); print(f'   NOT EXERCISED [{v["name"]}] no period B spec was re-read at period A\'s key mix: this payload holds nothing to re-read in this view')
+        else: bad += 1; print(f'   COVERAGE [{v["name"]}] no period B spec was re-read at period A\'s key mix: the view no longer exercises the rule on this payload')
     print(f'{v["name"]}: {len(S)} dungeons in the average, adjusting {dn_on}; {nspec} specs, {nhot} flagged, {nsplit} with a split' + (f', {nstd} B specs read at A\'s key mix' if v.get("kmix") else ''))
-print(f"ORACLE: {checked} values checked, {bad} mismatches (payload built {D.get('built')}, {N} rows)")
+# a dump written on another source than live names the views step 1 did not walk there, and why (check_dn_oracle.js)
+for s in X.get("skipped", []):
+    print(f'{s["name"]}: SKIPPED ({s["why"]})')
+print(f"ORACLE: {checked} values checked, {bad} mismatches (payload built {D.get('built')}, {N} rows)"
+      + (f'; {len(X["skipped"])} views skipped on this source, {len(X["views"])} walked' if "skipped" in X else "")
+      + (f'; {len(unexercised)} walked without exercising the key-mix rule ({", ".join(unexercised)})' if unexercised else ""))
 sys.exit(1 if bad else 0)

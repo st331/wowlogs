@@ -641,7 +641,7 @@ no live file is written by its code.
 | the switch | **`data/ptr.json`**: `enabled`, the zones and the eight dungeons, the collection's `minutes` and `reserve`, whether the Omnium Folio is asked, the game-data `product` and wowhead's test environment. `enabled: false` retires the source: nothing is read, nothing is built, its files leave the site. `scripts/ptr_source.py` reads it (`read_switch`, never raises; minutes 1 to 45, a missing reserve is 5,500) |
 | the paths | **`scripts/ptr_source.py`**, and nowhere else. `data/processed/ptr/` holds everything and rides the journals cache; it mirrors the repository's layout. `data/ptr/` is the committed recovery seed, six small gzip files. `site/ptr/` is what a run publishes |
 | the collector | **`scripts/fetch_ptr.py`**. Warcraft Logs keeps no leaderboard for a test zone, so runs are found by listing the zones' reports (64 "Mythic+ Season 3 (PTR)" and 66 "Calibration Chamber (PTR)", which also holds keys of the same dungeons), reading the fight list of every new or grown report, and asking the Summary of every completed key **once**, with the Folio |
-| the builder | **`scripts/build_ptr.py`**: the unchanged `build_site_data.build()`, with every module-level path moved onto `data/processed/ptr`. It writes `data.json.gz`, the `stats`, `builds` and `folio` sidecars, `build_health.txt` and, last, `meta.json` |
+| the builder | **`scripts/build_ptr.py`**: the unchanged `build_site_data.build()`, with every module-level path moved onto `data/processed/ptr`. It writes `data.json.gz`, the `stats`, `builds` and `folio` sidecars, `talents.json.gz` (the test realm's own trees, read at its game build by **`scripts/fetch_ptr_traits.py`**), `icons/` (the images only the test realm has), `build_health.txt` and, last, `meta.json`. It withholds every item level and leaves out runs played on the players' own gear |
 | the workflow | two steps of `refresh.yml`: **"Carry the test realm's files into the site"** before the upload, and **"Test realm (collect and build)"** after the deploy |
 
 **Live first.** The test realm is collected and built AFTER the run's live site is published,
@@ -689,6 +689,25 @@ player's, and the same key is filed under US and EU by two uploaders. Every row 
 region `PTR` and falls into a reset by one instant, Tuesday 15:00 UTC. The page keeps the same
 three resets and the disk the same 24 days as live (owner, 2026-12-21: "you should open on
 this reset, but keep older resets available.").
+
+**On the page.** A `Live | PTR` switch in the top bar, between the stretch spacer and Compare. On live it is
+drawn only after `ptr/meta.json` answers with rows (one request, after the first render); on the test realm it
+is drawn at once. The source is a place in the address, `?src=ptr`, never stored: a click is a full page load,
+a reload or Reset filters keeps the source, and the Character screen's `#cs=` place crosses by class and spec
+name (each payload numbers its specs its own way). A test-realm payload that cannot be loaded sends the page to
+live. Every data file of the test realm is asked for under `ptr/`; its own icons under `ptr/icons/`, links in
+wowhead's test environment. The browser tab says `PTR · ` first.
+
+What the test realm opens on, and why (SOURCES in `site/index.html`, measured on the first read): This reset,
+the top band of keys as on live (items follow the key level there, so all keys at once rank specs by their key
+mix), a trust gate of 5 characters with the slider's top at 50 (above it every view is empty), Top Comps from
+1 run with the slider to 5 (no comp had more than 3 runs), the late-run line at 12 h (twice the longest quiet
+spell), a lens window of ±25 percentile points (±10 left most specs an empty or one-player window) and the
+Character screen's floors at 1, every share with its n beside it. No untimed-runs hint (that sentence is about
+live's collection), no Region filter (one region), no Archon replica (archon.gg has no test realm), no item
+level anywhere. Compare: Time and Pulse print each period's leading dungeons when the two periods' mixes
+differ (the test realm rotates its dungeons weekly), and the dungeon adjustment names the dungeons it leaves as
+logged.
 
 **What it does not have.** No Raider.IO rating, no execution bundle, no tuning pass, no
 baselines. The watchdog, the timer and `diagnose.yml` do not know it: a stopped collection is
@@ -835,7 +854,7 @@ off the ratings, the export, the seed and its restore, and the collector as a pr
 files of known bytes), `test_ptr_build.py` (the test realm's build wrapper in a temporary copy, every file
 outside `data/processed/ptr` hashed before and after) and `test_ptr_workflow.py` (the test realm's two steps
 of `refresh.yml` run under bash against stand-ins on fast clocks, the daily commit's lines and the UI-only
-deploy in throwaway repositories, and where the steps sit pinned). The workflow tests need PyYAML, the
+deploy in throwaway repositories, and where the steps sit pinned), `test_ptr_traits.py` (the test realm's talent trees read from recorded real answers, no network) and `test_ptr_page.py`, `test_ptr_page_character.py`, `test_ptr_page_overview.py` (the page's source mechanics and its test-realm settings, cut out of `site/index.html` and run under node). The workflow tests need PyYAML, the
 builder's need pandas and numpy.
 `test_dn_math.py`, `test_kmix_math.py`, `test_gear_levels.py`, `test_chart_order.py` and `test_retention_warn.py` need node and `test_dps_clock.py` the export: without them they print SKIP and
 exit with status 3, which the loop above reports as SKIP, not ok.

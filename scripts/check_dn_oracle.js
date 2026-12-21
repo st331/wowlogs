@@ -19,6 +19,20 @@
 // `python3 -m http.server` over a folder holding index.html and the published data files (the payload is data.json.gz, or plain
 // data.json while it is under 8 MB).
 // PAGE=<file>: serve this local index.html in place of the site's, to check a page before it is deployed.
+// CHECK_SRC=<source>: open the page on that source (?src=<source>; "ptr" is the public test realm) in place of
+// live. The payload for step 2 is then that source's own: <site>/<source>/data.json(.gz). The views below were
+// written for live, and on another source a view that needs what that source does not hold is SKIPPED, counted and
+// printed here and in step 2 (it is written into the dump), never walked to check nothing:
+//   * every time compare, on a payload with fewer than two resets of data;
+//   * "time compare, one region, deaths tab, 5 characters", on a one-region payload (it reads the second region);
+//   * "time compare, one key level" (+22), on a payload with no parse at +22 in this reset or the last;
+//   * "gear compare", on a payload without item levels (the test realm's builder withholds them);
+//   * the four Archon replica views, on a source that does not offer the replica (archon.gg has no test realm).
+// And on another source the views of one to seven dungeons take the first dungeons of the payload that hold a timed
+// parse: a dungeon whose every run lacks a timer verdict (no timer known to its builder) holds nothing under Timed
+// only, and taken first it left "one dungeon" empty and "two dungeons" one. The dungeons passed over are printed. The
+// page counts as loaded there once it shows its count of groups: a small payload opens on fewer than six, or none.
+// Unset, every view is walked as it always was and the output is what it was.
 // Needs Playwright with Chromium (PLAYWRIGHT=<module path> if it is not resolvable as "playwright").
 const fs = require('fs');
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
@@ -58,13 +72,37 @@ const VIEWS = [
     const body = fs.readFileSync(process.env.PAGE);
     await page.route(u => /\/(index\.html)?(\?.*)?$/.test(u.pathname + u.search), r => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body }));
   }
-  await page.goto(url.replace(/\/?$/, '/') + 'index.html', { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => document.querySelectorAll('#tbl tbody tr').length > 5, null, { timeout: 120000 });
-  const run = js => page.evaluate(js => { new Function('DU', js)(k => new Set(D.dungeons.slice(0, k))); }, js);
+  const src = process.env.CHECK_SRC || '';
+  await page.goto(url.replace(/\/?$/, '/') + 'index.html' + (src ? '?src=' + encodeURIComponent(src) : ''), { waitUntil: 'domcontentloaded' });
+  // loaded: the Data Table drawn; on another source, whose opening view may list fewer than six groups (or none), the
+  // app shown with its count of groups
+  await page.waitForFunction(src => src ? document.getElementById('app').style.display !== 'none' && !!document.getElementById('showncount').textContent
+    : document.querySelectorAll('#tbl tbody tr').length > 5, src, { timeout: 120000 });
+  // DU(k): the first k dungeons of the payload; on another source, of those that hold a timed parse
+  const run = js => page.evaluate(([js, src]) => {
+    const has = src ? D.dungeons.map((_, d) => { for (let i = 0; i < N; i++) if (R.dun[i] === d && R.timed[i] === 1) return true; return false; }) : null;
+    new Function('DU', js)(k => new Set((has ? D.dungeons.filter((_, d) => has[d]) : D.dungeons).slice(0, k))); }, [js, src]);
   const dump = await page.evaluate(() => ({ built: D.built, n: N, outw: [...Array(N).keys()].filter(i => R.rbucket[i] === OUTW),
     elite: { days: ELITE_DAYS, keep: ELITE_KEEP, pctl: ELITE_PCTL, min: ELITE_MIN }, pulseThin: PULSE_THIN, views: [] }));
   let drawn = 0;
+  // on another source than live: what each view needs that a one-region, small or level-less payload may not hold
+  const skipped = [];
+  const lacks = src ? await page.evaluate(() => {
+    const at22 = [...Array(N).keys()].some(i => R.key[i] === 22 && (R.rbucket[i] === 0 || R.rbucket[i] === 1));
+    const untimed = D.dungeons.filter((_, d) => { for (let i = 0; i < N; i++) if (R.dun[i] === d && R.timed[i] === 1) return false; return true; });
+    return { resets: availWeeks.length, regions: D.regions.length, at22, levels: ILVL.has, archon: !!SRC.archon, untimed };
+  }) : null;
+  if (lacks && lacks.untimed.length) console.log('dungeons passed over by the views of one to seven dungeons on ' + src + ', no timed parse there: ' + lacks.untimed.join(', '));
+  const why = name => !lacks ? null
+    : (/^time compare/.test(name) && lacks.resets < 2) ? 'needs two resets of data; this payload holds ' + lacks.resets
+    : (/one region/.test(name) && /^time compare/.test(name) && lacks.regions < 2) ? 'reads a second region; this payload holds ' + lacks.regions
+    : (name === 'time compare, one key level' && !lacks.at22) ? 'reads key +22; this payload holds no parse there in this reset or the last'
+    : (name === 'gear compare' && !lacks.levels) ? 'needs item levels; this payload carries none'
+    : (/^Archon replica/.test(name) && !lacks.archon) ? 'the replica is not offered on this source'
+    : null;
   for (const [name, js] of VIEWS) {
+    const w = why(name);
+    if (w) { skipped.push({ name, why: w }); console.log(name + ': SKIPPED on ' + src + ' (' + w + ')'); continue; }
     if (await page.evaluate(() => state.elite)) { await page.evaluate(() => document.getElementById('archon').click()); await page.waitForTimeout(300); }
     await page.evaluate(() => { if (state.gear) setGear(false); if (state.skill) setSkill(false); if (state.compare) setCompare(false);
       Object.assign(state, { dnorm: true, pctl: 50, klo: DEF.klo, khi: DEF.khi, timedOnly: DEF.timedOnly, minchars: 1, dun: new Set(), reg: new Set(),
@@ -123,9 +161,12 @@ const VIEWS = [
     console.log(name + ': ' + Object.entries(d.sides).map(([s, v]) => s + ' ' + v.groups.length + ' specs' + (d.elite ? '' : ', ' + v.rows.length + ' rows')).join(' | '));
     dump.views.push(d);
   }
+  // the views not walked on another source go into the dump, so step 2 says them too (on live there is no such key)
+  if (src) dump.skipped = skipped;
   // a NaN must not pass for "no figure": JSON would write both as null
   fs.writeFileSync(out, JSON.stringify(dump, (k, x) => typeof x === 'number' && Number.isNaN(x) ? 'NaN' : x));
   console.log(drawn + ' drawn cells (Pulse changes and their titles, the Data Table\'s B column) equal what the page holds');
+  if (src) console.log(skipped.length + ' of ' + VIEWS.length + ' views skipped on ' + src + (skipped.length ? ': ' + skipped.map(s => s.name).join('; ') : '') + '; ' + (VIEWS.length - skipped.length) + ' walked');
   console.log('page errors: ' + JSON.stringify(errs) + ' | payload built ' + dump.built + ', ' + dump.n + ' rows -> ' + out);
   await browser.close();
   process.exit(errs.length ? 1 : 0);

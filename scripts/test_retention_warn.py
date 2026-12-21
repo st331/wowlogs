@@ -78,6 +78,13 @@ def line(name):
     return m.group(0)
 
 
+# The hours a newest run may lag the build before the note says so are the SOURCE's since 2026-12-21 (3 for live,
+# more for the test realm): the harness takes the page's own table of sources and runs as live, as the page does
+# with no ?src= in its address. scripts/test_ptr_page.py runs the same sentence as the test realm.
+m = re.search(r"^const SOURCES=\{.*?^\};\n", html, re.S | re.M)
+assert m, "the table of sources not found in the page"
+SOURCES_JS = m.group(0)
+
 # the lines of initData() that open the two periods on a new payload, as they stand in the page
 m = re.search(r"^  state\.weeksA\.clear\(\);\n.*?^  if\(wa===0&&weekCounts\.has\(1\)\) state\.weeksB\.add\(1\);\n", html, re.S | re.M)
 assert m, "initData()'s period defaults not found in the page"
@@ -194,7 +201,8 @@ for(const bk of P.shapes){
   out.walk.push({bk, seqs, onStates, bad});
 }
 console.log(JSON.stringify(out));
-""" % ("".join([line("retInfo"), line("fmtInt"), line("setsEqual"), block("retentionShort"), block("retentionWarnHTML"),
+""" % ("".join([SOURCES_JS, block("srcRecord"), 'const SRC=srcRecord("live");\n',
+                line("retInfo"), line("fmtInt"), line("setsEqual"), block("retentionShort"), block("retentionWarnHTML"),
                 block("nextToA"), block("settleB"), block("periodChipClick"), block("setCompare")]), INIT_PERIODS)
 
 

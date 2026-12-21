@@ -110,7 +110,7 @@ assert "A and B overlap on ilvl" in html, "period note: an overlap of A and B is
 assert 'scopeChip(box,"compare: gear vs "+ilvlBText(),"blockG")' in html and "'<b>A</b><br><span style=\"white-space:nowrap\">'+esc(ilvlAText())+'</span>'" in html, "scope chip and tooltip header name the ranges"
 assert "(gearOn()?'no B':'new')" in html and 'gearOn()?" · item-level cohort A":""' in html, "no time words under the Gear axis"
 assert 'state.gear=("gear" in st)?!!st.gear:false;' in html and 'if("ilob" in st){state.ilob=st.ilob; state.ihib=st.ihib;}' in html and "gear:state.gear, ilob:state.ilob, ihib:state.ihib," in html and "&& state.merge && !state.compare && !state.gear" in html and "function setGear(on){\n  if(state.elite) return;" in html, "Archon parks the Gear axis and restores it with both cohorts; the axis cannot be turned on inside the replica"
-assert '$("axis-gear-btn").style.display=ILVL.has?"":"none";' in html and "state.gear=false; state.ilob=0; state.ihib=0;" in html and "const any=state.compare||state.skill||state.gear;" in html and 'gear?(band?"Item Level A":"Item Level split"):"Item Level"' in html and '$("axis-gear-chip").textContent="B: "+ilvlBText();' in html, "hidden without rows.ilvl; opens off; gain/loss sorts, the A label and the B chip follow the axis"
+assert 'srcGearButton(SRC,$("axis-gear-btn"),ILVL.has);' in html and "state.gear=false; state.ilob=0; state.ihib=0;" in html and "const any=state.compare||state.skill||state.gear;" in html and 'gear?(band?"Item Level A":"Item Level split"):"Item Level"' in html and '$("axis-gear-chip").textContent="B: "+ilvlBText();' in html, "hidden without rows.ilvl; opens off; gain/loss sorts, the A label and the B chip follow the axis"
 # review follow-up (2026-09-18): the split is tried before the other axis is switched off; the
 # degenerate case is "nothing below the median"; the restore memory rides the Archon snapshot;
 # leaving the axis always says where A stands; the selection-scoped unknown count; shared
@@ -214,7 +214,7 @@ assert "{const rv=R.dps[i]*dnMul(i); g.rsum+=rv; g.rdps.push(rv)}" in html and h
 # doubled the box), the box is clamped on its measured height, and a tag under a Spec name never sizes its column
 assert 'tip.style.top=Math.max(8,Math.min(y+14,innerHeight-tip.offsetHeight-8))+"px";' in html and '<tr><td class="tmix" colspan="' in html and "#tip td.tmix{" in html, "the tooltip is clamped on its measured height and the dungeon mix sits on a full-width line"
 assert ".dmxtag.in{margin-left:0; display:inline-block; max-width:132px; overflow:hidden; text-overflow:ellipsis;" in html, "a long dungeon name in the tag cannot push a column off a 1920 screen, and the headline tag (63% in Ruby Life Pools, 127.05px) is not cut"
-assert '+(DNI&&DNI.on?" · "+(dnOn()?"⚖ adjusted DPS":"DPS as logged"):"")+labStamp("pulse");' in html and '["dps","DPS @ p"+state.pctl+dsfx()]' in html, "Pulse says which DPS its figures, deltas and verdicts stand on"
+assert '+(DNI&&DNI.on?" ·&nbsp;"+(dnOn()?"⚖&nbsp;adjusted&nbsp;DPS":"DPS&nbsp;as&nbsp;logged"):"")+labStamp("pulse");' in html and '["dps","DPS @ p"+state.pctl+dsfx()]' in html, "Pulse says which DPS its figures, deltas and verdicts stand on, the label on one line"
 assert "const dnFewPars=()=>!!DNI&&!DNI.on&&DNI.thin.length>0&&DNI.S.length+DNI.thin.length>1;" in html, "dungeons without a par are never reported as 'one dungeon in view'"
 # the Archon replica is compared with archon.gg on LEVEL, and a percentile read in the average dungeon sits about 5% under the
 # pooled one for 23 of 25 specs. So the replica reads its percentiles off each kept parse counted once in EVERY dungeon
@@ -326,7 +326,7 @@ for _gone, _what in (
     assert _gone not in html, "this explanatory text was removed on the owner's word and must not return: " + _what
 assert '<footer>Data from Warcraft Logs · <span id="built"></span> · <a id="rawlink" href="data.json">data.json</a></footer>' in html and '$("built").textContent="built "+d.built;' in html, "the footer is one line: the source, the build time, the payload"
 assert 'if(gz.ok){ PAYLOAD_FILE=file+".gz"; return new Response(' in html and 'if(a&&PAYLOAD_FILE){ a.href=PAYLOAD_FILE; a.textContent=PAYLOAD_FILE; }' in html, "the payload link names the file that was loaded: the builder ships it plain under 8 MB and gzipped above, and the link used to be dead in the first days of a reset"
-assert 'sub:"Midnight Season 2",' in html and '<div class="hero-sub" id="hero-sub">Midnight Season 2</div>' in html, "the page is titled with the season and nothing else"
+assert 'sub:"Midnight Season 2",' in html and '<div class="hero-sub" id="hero-sub">Midnight Season 2</div>' in html and '$("hero-sub").textContent=srcTitle(cfg,d);' in html and 'return rec.sub||(payload&&typeof payload.season==="string"&&payload.season)||rec.label;' in html, "the page is titled with the season and nothing else: live's own, and on another source the season label its payload carries (2026-12-21)"
 assert ".hint:empty,.caption:empty,.kpi-note:empty,.cs-foot:empty{display:none}" in html, "a note element with nothing to say takes no room"
 # what still speaks: numbers beside the figures they qualify, and abnormal states
 assert "function retentionWarnHTML(){" in html and '+" "+retentionWarnHTML()).replace(/ {2,}/g," ").trim();' in html and "⚠ Stale: the newest run held is older than " in html, "stale data and a late newest run are still said, in the period note, only when they happen"
@@ -355,7 +355,8 @@ class _Static(_HTMLParser):
     def handle_data(self, data):
         t = _re.sub(r"\s+", " ", data).strip()
         if t: self.texts.append(t)
-_sp = _Static(); _sp.feed(html[html.index("<body"):html.index("<script")])
+# (the script meant is the body's: since 2026-12-21 the head holds one line of script of its own, see "sources" below)
+_sp = _Static(); _sp.feed(html[html.index("<body"):html.index("<script", html.index("<body"))])
 assert len(_sp.texts) > 80 and max(map(len, _sp.texts)) <= 60, "static text is a label, never a paragraph: " + repr(max(_sp.texts, key=len))
 assert _sp.titles and max(map(len, _sp.titles)) <= 120, "a static hover title stays short: " + repr(max(_sp.titles, key=len))
 # EVERYTHING THAT WAS REMOVED STAYS REMOVED: the fixture lists each prose fragment that sat in a string or a text node
@@ -380,7 +381,7 @@ assert 'id="comps-caption"' not in html and "function dnNote(){" in html, "what 
 for _kept, _what in (
         ('+(rows.length>COMPS_MAX?" · top "+COMPS_MAX+" shown":""))', "Top Comps says when it lists the top N only"),
         ('" distinct field it, top "+sorted.length+" shown"', "Top Comps, With a spec: how many comps field it and how many are listed"),
-        ('return ofN>shown?"Showing "+shown+" of "+ofN+" groups.":"";', "Trajectory says when it draws fewer groups than qualify"),
+        ('  if(!(ofN>shown)) return "";\n  const rest=ofN-shown;\n  return "Showing "+shown+" of "+ofN+" groups"+(none>0', "Trajectory says when it draws fewer groups than qualify"),
         ('if(ranked.length>CHART_MAX) cap+=" Showing "+CHART_CUT+" of "+ranked.length+" groups.";', "the Overview chart says when it draws fewer groups than qualify"),
         ('$("showncount").textContent=fmtInt(rows.length)+" of "+fmtInt(A.groups.size)+" shown";', "the strip counts the groups shown of those in view"),
         ('setNotice("Gear compare: key held at +"+gc.kAll', "Hold key prints what the hold costs in parses"),
@@ -423,7 +424,7 @@ print("retention   : %d resets kept, each with its own period chip; a part-fille
 # when the node says its residual is a choice of its own and it leads. Names come from the sidecar, never from the page.
 _fo = html[html.index("function csFolioHTML"):html.index("/* crafted & embellishments", html.index("function csFolioHTML"))]
 _fm = html[html.index("function csFolioModel"):html.index("function csFolioHTML")]
-assert "let FOLIOC=null, folioCP=null, folioGone=false;" in html and 'fetch("folio.json.gz",{cache:"no-cache",signal:sig})' in html and "AbortSignal.timeout(30000)" in html and "function decodeFolioSidecar(j){" in html, "the Folio sidecar is its own lazy document, and a request that never answers ends"
+assert "let FOLIOC=null, folioCP=null, folioGone=false;" in html and 'fetch(srcFile(SRC,"folio.json.gz"),{cache:"no-cache",signal:sig})' in html and "AbortSignal.timeout(30000)" in html and "function decodeFolioSidecar(j){" in html, "the Folio sidecar is its own lazy document, read from its source's folder (2026-12-21), and a request that never answers ends"
 _fd = html[html.index("function decodeFolioSidecar"):html.index("/* ---- talent-tree document", html.index("function decodeFolioSidecar"))]
 assert "if(j.n!==N){" in _fd and 'if(typeof j.built==="string"&&D&&typeof D.built==="string"&&j.built!==D.built){' in _fd and 'console.warn("folio sidecar ignored: n="' in _fd and "j.v!==1" in _fd and "if(fl.length<N) return null;" in _fd and "if(bb.length<2*N) return null;" in _fd and "if(col.length<N) return null;" in _fd, "the Folio decoder refuses a document that is not row-aligned, whole, of its version and of the payload's own build"
 assert "if(dec) FOLIOC=dec; else folioGone=true;\n    if(state.screen) renderScreen();" in html and "loadFolioSidecar();" in html[html.index("function enterScreen("):html.index("function exitScreen(")], "kicked on screen entry; an absent document is remembered; the answer, either way, redraws the screen"
@@ -434,7 +435,7 @@ assert (_rs.index('waiting=screenTab==="folio"&&!FOLIOC;') < _rs.index('if(waiti
         < _rs.index('if(waiting) screenTab="folio";') < _rs.rindex("wireScreen(host,ctx,d);")), "while the sidecar is on its way a restored Folio tab draws Gear with its tab lit, and the place is kept in the URL"
 assert "let screenFolioOpen=new Set();" in html and html.index("screenFolioOpen=new Set();", html.index("function resetScreenPerSpec(")) < html.index("function setScreenSpec("), "open Folio rows are a per-spec reading"
 assert 'data-sid="cs:folio"' in _fo and 'sortState("cs:folio","node",cols,1)' in _fo, "the Folio table sorts under its own registry id, tree order by default"
-assert """'<a class="whico" href="https://www.wowhead.com/spell='+(+r.s)""" in html and "esc(r.n)" in html[html.index("function folioRuneHTML"):html.index("function csFolioModel")], "the icon is the one wowhead surface; the name is plain text"
+assert """'<a class="whico" href="'+whURL(WH_ENV,"spell",r.s)""" in html and "esc(r.n)" in html[html.index("function folioRuneHTML"):html.index("function csFolioModel")], "the icon is the one wowhead surface; the name is plain text"
 _fh = html[html.index("function csFolioHead"):html.index("function csFolioHTML")]
 assert '" Folio-known of "+fmtInt(wN)+" in window"' in _fh and '"% of damage, median"' in _fh and '(b.length!==known?" (n="+fmtInt(b.length)+")":"")' in _fh and "n=0 Folio known of '" in _fo, "known of in-window, the damage median with its n when smaller, and the empty window, all with their numbers"
 assert "const fs=FOLIOC?csFolioSlice(win,FOLIOC.fl,FOLIOC.bp):{idx:[],bps:[]};" in html and "folIdx:fs.idx, folBp:fs.bps" in html and "csFolioModel(FOLIOC.nodes,d.folIdx)" in _fo and "csFolioHead(total,wN,d.folBp,!healer)" in _fo and 'const healer=D.roles[R.role[d.win[0]]]==="Healer";' in _fo, "the pane is fed by the pure slice, model and head that test_folio_sidecar.py runs; no damage clause for a healer"
@@ -526,5 +527,172 @@ assert "b.akey=ks/sw; if(Math.abs(b.akey-a.akey)<1e-9) b.akey=a.akey;" in _ks, "
 assert html.count("kmixW(") == 3 and html.count("kmixStd(") == 2 and html.count("kmixPrev(") == 2 and html.count("kmixHist(") == 5 and html.count("kmixRead(") == 6, "the re-read has exactly two readers (Compare: Time through kmixStd, Pulse through kmixPrev): a third must be decided, not picked up"
 assert "const wt=i=>W[Math.min(R.key[i],DN_K-1)];" in _ks and _ks.count("continue;") == 2 and "return B;\n" not in _ks[:-10] and _ks.count("\n") == 19, "kmixStd skips a spec for two reasons only (no period A counterpart, nothing to weight) and returns once, at its end: no filter, tab or gate switches the re-read off"
 print("key mix     : Compare: Time reads period B at period A's key mix, Pulse reads last reset at this reset's; counts and ratings stay the period's own; B's average key is the key it is read at; Pulse's thin mark counts weight; Gear, Skill, the replica and Trajectory are not re-read")
+
+# 2026-12-21 (owner: "add back in a PTR toggle and start reading reports from PTR. ... don't leave anything in a
+# broken state."). The test realm is a second SOURCE: its own payload and sidecars in a folder of their own
+# (ptr/), read by the same page. One source per page load, named in the query string (?src=ptr), so nothing one
+# payload left in memory is read against the other's rows; a switch is a full page load. test_ptr_page.py runs the
+# source logic under node; these hold the wiring.
+_src = html[html.index("const SOURCES={"):html.index("srcBoot();\n")]
+assert 'live:{id:"live", label:"Live", base:"", file:"data.json",\n' in _src and 'ptr:{id:"ptr", label:"PTR", base:"ptr/", file:"data.json",\n' in _src and "const SRC=srcRecord(srcFromQuery(location.search));" in _src, "the table of sources: live at the site root, the test realm under ptr/; the source is read from the query string"
+assert html.index("const SRC=srcRecord(srcFromQuery(location.search));") < html.index("\nloadSource();\n") and html.count("loadSource(") == 2 and "loadSeason" not in html and "const SEASON" not in html, "the source is known before the first data request, and there is one load"
+assert "const got=loadJSON(srcFile(cfg,cfg.file));" in html and all('fetch(srcFile(SRC,"%s"),{cache:"no-cache"' % f in html for f in ("stats.json.gz", "builds.json.gz", "folio.json.gz", "talents.json.gz")), "the payload and the four sidecars are asked for in the source's folder"
+assert html.count('fetch("') == 1 and 'fetch("index.html",{method:"HEAD",cache:"no-cache"})' in html and len(_re.findall(r"""fetch\((?!file|srcFile\()""", html)) == 1, "no data file is asked for by a bare name: every request but the page's own version check goes through the source"
+assert 'const byId=e&&e.id?"icons/i"+(+e.id)+".jpg":"";' in html and 'const byName=e&&e.ic?"icons/"+encodeURIComponent(String(e.ic))+".jpg":"";' in html and "srcFile(SRC,\"icons" not in html, "the icons are the site root's one folder, plus what a source lists as its own (srcIconURL, pinned below)"
+assert 'if(a&&PAYLOAD_FILE){ a.href=PAYLOAD_FILE; a.textContent=PAYLOAD_FILE; }' in html, "the footer's payload link follows the file that was loaded, in whichever folder"
+# the control: a two-button .seg, static, hidden, after the stretch spacer and before the Compare group
+_bar = html[html.index('<header id="lensbar">'):html.index("</header>")]
+assert _bar.index('<span class="lspace"></span>') < _bar.index('<div class="seg" id="srcseg" hidden>') < _bar.index('<div class="lens-group" id="cmp-grp">') and '<button data-src="live" data-l="Live" class="on">Live</button>' in _bar and '<button data-src="ptr" data-l="PTR">PTR</button>' in _bar and _bar.count("data-src=") == 2, "the switch sits between the spacer and Compare, so the spacer alone gives way when it is drawn; it ships hidden"
+assert "#srcseg[hidden]{display:none}" in html and "#cmpseg button::after,#srcseg button::after{content:attr(data-l); font-weight:600; height:0;" in html and "#srcseg{flex:none; flex-wrap:nowrap}" in html, "hidden means not drawn (a .seg is inline-flex); one width whichever side is lit; one row"
+# when it is drawn: on live only after ptr/meta.json answered with rows > 0, asked once, after the first render
+_ask = html[html.index("function srcAskOther(){"):html.index("\n}\n", html.index("function srcAskOther(){"))]
+assert 'if(SRC.id!=="live") return;' in _ask and 'fetch(srcFile(SOURCES.ptr,"meta.json"),{cache:"no-cache"})' in _ask and 'if(srcMetaOffers(m)) $("srcseg").hidden=false;' in _ask and ".catch(()=>{});" in _ask and html.count('"meta.json"') == 1, "live asks one thing of the test realm, with no-cache; rows above zero draw the switch, any failure draws nothing"
+assert html.count("srcAskOther(") == 2 and "  setCompare(false);   // also resets gain/loss sort state, then renders\n  csRestoreFromHash(); // #cs=… survives refresh AND the reload-based reset\n  srcAskOther(); " in html, "the question is asked once, at the end of initData: after the first render, never before the payload"
+assert "console." not in _src, "nothing in the source's code prints: a test realm that is not there is not an error of the page (check_gear_page.js and check_folio_page.js count a console warning as a failure)"
+assert 'if(SRC.id!=="live"){ seg.hidden=false; $("hero-sub").textContent="\\u00a0"; }' in _src and 'if(!SRC.archon) $("archon-chip").style.visibility="hidden";' in _src, "on the test realm the switch is drawn before any data (it is the way back), live's season leaves the title line, and the Archon chip is not drawn (its box stays, so no control of the bar changes place between the sources)"
+assert "if(b.dataset.src!==SRC.id) location.assign(srcHref(b.dataset.src,location.pathname,srcPlace()));" in _src, "a click on the other source is a full page load on the same path"
+# before the script: live's title and its Archon chip are static markup, painted before the page's script runs. On a
+# slow line the test realm's page stood under live's season (2.1 s at 1.6 Mbit/s, measured). One line in the head
+# holds both back when the address names a source; the boot, which has the table, sets them right and releases them
+assert '</style>\n<script>if(/[?&]src=/.test(location.search)) document.documentElement.classList.add("src-wait");</script>\n</head>\n<body>\n' in html and html[:html.index("<body")].count("<script") == 1 and html.count("<script") == 5, "one line of script in the head and nothing else there; the body's three scripts and the tooltip script as they were"
+assert ".src-wait #hero-sub,.src-wait #archon-chip,.src-wait #axis-gear-btn{visibility:hidden}" in html and html.count("src-wait") == 5 and '  if(!SRC.archon) $("archon-chip").style.visibility="hidden";\n  if(SRC.gearHeld) $("axis-gear-btn").style.visibility="hidden";\n  // the title and the chip are now this source\'s own: what the head held back while the page loaded is released\n  document.documentElement.classList.remove("src-wait");\n}\n' in _src, "held back means unseen with its place kept, and the boot's last line releases it on every source: a title is never left unseen; the Compare: Gear button stays unseen past the boot only where the source holds it (gearHeld) until the payload shows item levels"
+# a test realm with nothing to show sends the page to live, once, with the query dropped and nothing said
+assert "    if(srcFallsBack(cfg.id,d)){ srcGoLive(); return; }\n    initData(d,cfg);" in html and '    if(cfg.id!=="live"){ srcGoLive(); return; }\n    $("loading").textContent="Failed to load data: "+e;' in html and 'location.replace(srcHref("live",location.pathname,""));' in html and "return id!==\"live\"&&srcRows(payload)<1;" in html, "no payload, or one with no rows: to live by location.replace, the query dropped; live itself stays and says what failed"
+# the place: a #cs= number indexes one payload's lists, so a switch hands the Character screen's spec over BY NAME
+assert "function csNameHash(cls,spec,tab,lean){" in html and "function csParseHash(h){" in html and "function csPlacePk(p,classes,specs,pairs){" in html and "const pk=csPlacePk(p,D.classes,D.specs,clsSpecs);" in html and "const p=csParseHash(location.hash);" in html, "a place crosses sources by class and spec name and is looked up in the lists of the payload it lands on"
+assert "      if(state.merge) k=pk;\n      else for(let i=0;i<N;i++) if(R.cls[i]*100+R.spec[i]===pk){ k=pk*200+R.hero[i]; break }" in html and "if(k==null) return;                      // spec not in the default view" not in html, "a fresh load with #cs= returns to the spec even when the opening chart does not list it (an empty opening view listed none)"
+assert '  if(k==null){\n    // a place this payload does not hold: the address must not go on naming it\n    try{ history.replaceState(null,"",location.pathname+location.search); }catch(e){}\n    return;\n  }\n  state.frameKey=k;' in html, "a #cs= that names nothing in this payload (a number written on the other source, a spec nobody logged here) is taken out of the address, query kept: it would otherwise be handed back on the next switch and on every copy of the link"
+assert 'history.replaceState(null,"",h||location.pathname+location.search);' in html and 'onclick="location.reload()">↺ Reset filters</button>' in html, "leaving the Character screen keeps the query, and Reset filters is a reload: both keep the source"
+# per source: the gate, its slider, the key range, the Top Comps minimum, the late-run hours, the Archon replica
+assert 'minchars:250, maxchars:1200, keys:"top", compMin:20, compMax:100, lagH:3, archon:true, gearHeld:false,\n    untimedHint:true, csThin:10, csEntryMin:3, csShareN:false, lensHalf:10, lensFit:false},' in _src and 'minchars:5, maxchars:50, keys:"top", compMin:1, compMax:5, lagH:12, archon:false, gearHeld:true,\n    untimedHint:false, csThin:1, csEntryMin:1, csShareN:true, lensHalf:25, lensFit:true},' in _src, "live's values as they were, its Top Comps slider's top and lens half-width the ones it always had and no widening; the test realm's settled on its first read (the gate's slider top 50, the opening keys, the Top Comps slider's top 5, the late-run hours 12, a lens of +-25 that widens an empty window), with the Gear button held, no untimed-runs hint, the Character screen's floors at 1 and each share there beside its n (2026-12-21)"
+assert "{ const kd=srcKeyDefault(cfg,kmin,kmax); state.klo=kd.klo; state.khi=kd.khi; }" in html and "state.compMin=cfg.compMin;" in html and "r.lag_h>SRC.lagH" in html and "r.lag_h>3" not in html, "the opening key range, the Top Comps minimum and the late-run threshold are the source's"
+# safety on a small or odd payload, for both sources
+assert html.count("const kmin=keys.length?keys[0]:0, kmax=keys.length?keys[keys.length-1]:0;") == 2 and '$("key-box").hidden=!keys.length;' in html and 'return {kmin:keys.length?Math.min(...keys):0, kmax:keys.length?Math.max(...keys):0,' in html and '    if(N) p.push("keys +"+state.klo+"–+"+state.khi);' in html, "a payload with no row has no key level: nothing reads NaN, the Key Level control is not drawn and no head names a range"
+assert "function effMinFor(pool){\n  if(state.minchars<=1) return 1;\n" in html, "the minimum-characters slider at 1 is 1 in every view: its lowest setting hides nothing"
+assert "const w=ilvlWindow(), v=Math.max(+e.target.min,Math.min(+e.target.value,w.top));" in html and "  ILW.top=hi;" in html and html.index("  ILW.top=hi;") < html.index("  if(hi<=lo) hi=lo+1;\n"), "the one-thumb item-level control cannot be set past the top level the window holds"
+assert "      if(d.win.length) h+='<div class=\"cs-thin\">no builds data for this spec yet</div>';" in html and html.count("no builds data for this spec yet</div>") == 1, "a lens window that holds no parse (a spec of two or four parses has none within ten points of p50) is said by the band, with its numbers; the sentence about missing records is for a window that holds parses and no record of them"
+assert '    $("keys-v").textContent=keys.length?"+"+state.klo+" – +"+state.khi:"";' in html, "no key range is named when the payload holds no key level"
+# the switch of 2026-07-27 to 2026-08-19 swapped a second payload into the page in place; none of it is back
+for _gone in ("DATA_CACHE", "data_ptr", '"#ptr"', "loadSource(src)", "PTR data isn", "self-selected tester population"):
+    assert _gone not in html, "the in-page switch of August 2026 and its texts must not return: " + _gone
+print("sources     : one source per page load, from ?src=; five data files from the source's folder, icons shared; the switch between the spacer and Compare, drawn on live only after ptr/meta.json says rows > 0; nothing to show on the test realm goes to live; a place crosses by name")
+
+# 2026-12-21, what the test realm's files are (the decisions of 2026-12-21, A to H; test_ptr_page.py runs the logic,
+# these hold the wiring). A: the payload is asked for gzipped first on every source, so a load of what the test realm's
+# builder writes (always data.json.gz) never begins with a request that answers 404.
+_lj = html[html.index("async function loadJSON(file){"):html.index("function loadSource(){")]
+assert "plainFirst" not in html and _lj.index('const gz=await fetch(file+".gz",{cache:"no-cache"});') < _lj.index('const r=await fetch(file,{cache:"no-cache"});') and _lj.count("fetch(") == 2, "A: gzipped first, plain second, each once, on every source"
+# B: item levels are withheld on the test realm. Without them the Compare: Gear button is not drawn on live (the bar
+# closes up, as it always has) and is held unseen IN ITS PLACE where the source says so, so the switch beside it sits
+# where it sits on live (out of the flow it moved 60.09 px, measured). One function decides it, from one call.
+assert 'function srcGearButton(rec,btn,has){\n  if(rec.gearHeld) btn.style.visibility=has?"":"hidden";\n  else btn.style.display=has?"":"none";\n}\n' in html and html.count("srcGearButton(") == 2 and '$("axis-gear-btn").style.display' not in html and html.count('$("axis-gear-btn").style.visibility') == 1, "B: the Gear button without item levels: not drawn on live, unseen in its place on the test realm, set in one place"
+assert '$("trendaxis-ilvl").style.display=ILVL.has?"":"none";' in html and "ibox.hidden=true; paintIlvl=null;" in html and 'if(on&&!ILVL.has){ setNotice("Gear compare needs item levels — this build carries none."); syncAxisUI(); return; }' in html, "B: no item-level axis on Trajectory, no Item Level box and no Gear axis on a payload without item levels"
+# C: the test realm's own icons. A name the payload lists (own_icons) is asked for in the source's folder, every other
+# name at the site root; with the list present no image is asked by item id or a second time after a miss. Live, and
+# a payload without the list, find icons as they always did.
+assert 'function srcOwnIcons(rec,payload){\n  if(rec.id==="live"||!payload||!Array.isArray(payload.own_icons)) return null;\n' in html and 'return ((own&&own.has(String(name)))?rec.base:"")+"icons/"+encodeURIComponent(String(name))+".jpg";' in html, "C: own icons are the payload's list, never live's; a listed name is in the source's folder"
+assert 'if(OWN_ICONS){ first=(e&&e.ic)?srcIconURL(SRC,OWN_ICONS,e.ic):""; second=""; }' in html and html.count("srcIconURL(SRC,OWN_ICONS,") == 5 and html.count('src="icons/') == 0 and html.count('"icons/') == 3, "C: every icon address the page writes goes through srcIconURL (items with a list, Folio runes, talent nodes, the change strip, the ledger) or csIcoHTML's two stores of live"
+assert "  OWN_ICONS=srcOwnIcons(cfg,d); WH_ENV=srcWhEnv(d);\n" in html and html.index("OWN_ICONS=srcOwnIcons(cfg,d);") > html.index("function initData(d,cfg){"), "C, D: the icon list and wowhead's environment are the payload's, set with it"
+# D: wowhead's test environment. Every wowhead address the page writes is built by whURL, with the payload's
+# environment as a path segment when it is a plain one; the links carry the attributes they carried (no data-wowhead:
+# the tooltip script reads the segment off the href).
+assert 'return (typeof e==="string"&&/^[a-z0-9-]{1,16}$/.test(e))?e:"";' in html and 'return "https://www.wowhead.com/"+(env?env+"/":"")+kind+"="+(+id);' in html and html.count("https://www.wowhead.com/") == 1 and html.count("whURL(WH_ENV,") == 3 and "data-wowhead" not in html, "D: one builder of wowhead addresses (items, Folio runes, talent nodes), the environment used only as a plain segment"
+assert 'var whTooltips={colorLinks:false,iconizeLinks:false,renameLinks:false};' in html and '\'" target="_blank" rel="noopener">\'+h+\'</a>\':h;' in html, "D: the tooltip script's settings and the link's attributes as they were"
+# E: the untimed-runs hint reports a hole in live's collection; the test realm reads every completed key
+assert "  if(SRC.untimedHint&&hasTimed&&R.timed){\n" in html and html.count("SRC.untimedHint") == 1, "E: the hint is computed only on a source collected the way that loses over-time runs"
+# F: a run with no timer verdict (timed -1) leaves under Timed only; the period note under the KPIs counts the runs of
+# period A that All completed would hold and Timed only leaves out, beside period A's figures and before B is named.
+assert "  if(state.timedOnly&&!m.anyClock&&R.timed[i]!==1) return false;" in html and html.count("anyClock") == 3 and "  m.anyClock=true;\n" in html[html.index("function noVerdictRuns("):html.index("function noVerdictNote(")], "F: only the no-verdict count reads the selection as All completed"
+assert '    +dnNote()+" "\n    // the runs period A\'s figures above leave out for want of a timer verdict: said beside them, before B is named\n    +noVerdictNote(noVerdictRuns(state.weeksA))+" "\n    +(state.compare\n' in html and html.count("noVerdictRuns(") == 2 and html.count("noVerdictNote(") == 2, "F: said once, in the period note, beside the figures it qualifies"
+# G: the Character screen's floors are the source's: 10 known parses and 3 wearers on live, 1 and 1 on the test realm,
+# where every tab prints what the window holds with its n. A sentence names a floor only where there is one to be under.
+assert "const CS_THIN=SRC.csThin;" in html and "const CS_ENTRY_MIN=SRC.csEntryMin;" in html and "+' known in window'+(CS_THIN>1?' · under '+CS_THIN:'')+'</div>';" in html, "G: the floors are the source's; 'under 1' is never printed"
+assert "        h+=(eh||ch)?eh+ch:csNoEnchHTML(gN);" in html and '(CS_ENTRY_MIN>1?lab.toLowerCase()+" above the n≥"\n        +CS_ENTRY_MIN+" floor":"listed "+lab.toLowerCase())' in html and '(CS_ENTRY_MIN>1?" below the n≥"+CS_ENTRY_MIN+" floor or":"")+" outside the top "+CS_EMB_CAP' in html, "G: a window at or above the floor with nothing to list says so with its n; no floor is named that is not there"
+assert "  if(!show.length&&!rest.length&&!M.unN) return h+'</div></div></div>';" in html, "G: nobody in the window carries an embellishment: the line says so with its n, and no table of headers over no row is drawn"
+assert """rows+='<tr'+(r.alts.length?' class="erow" data-es="'+r.slot+'"':'')+'><td class="txt gsl">'+r.lab""" in html and html.count("""'<td class="expm">'+(r.alts.length?(open?"−":"+"):"")+'</td></tr>';""") == 2, "G: an Enchants row with nothing behind it has no expander (a window of one player is every row; on live a slot the whole window enchants alike)"
+# H: Trajectory's caption counts the cards DRAWN of the candidates, and a sentence names its bucket by date, never "now"
+assert html.count('$("trend-caption").textContent=(groupsCap+extraCap).trim();') == 2 and "  const groupsCap=trendCap(series.length,cand.length,retNone,bWhen(retAt));\n" in html and html.count("trendCap(") == 2 and "trendCap(top.length" not in html, "H: the caption is cards drawn of candidates, on both views, written once"
+assert "?'No group has a reading to index against.'" in html and "bWhen(buckets[0])" not in html and "bLabel(buckets[0])" not in html and "bWhen=b=>fmtDay(daily?b:bucketLo(b));" in html, "H: the indexed view's caption names its base, the first bucket where any candidate has a reading, by its date; with no reading anywhere it names none (test_ptr_page_overview.py runs it)"
+assert '  const retNone=norm==="ret"?cand.filter(([k])=>{const g=store.get(k*1000+retAt); return !g||g.length<MINP}).length:0;\n' in html and """    ?"; "+(none===rest?(rest===1?"the other has":"the other "+rest+" have")\n                      :none+" of the other "+rest+(none===1?" has":" have"))+" no reading at "+at\n""" in html and "retDropped" not in html and '" with no reading at "' not in html and '" not shown.";' not in html, "H: one caption, every number true: indexed, the groups with no reading at the base are counted inside the sentence that counts the cards, as the rest or a part of it, never again in a second sentence (live's item-level Retention read 'Showing 3 of 7 groups. 4 groups with no reading at 333 not shown.' of the same four groups; test_ptr_page.py and test_ptr_page_overview.py run it)"
+print("ptr files   : payload gzipped first; Gear button held in place without levels; own icons and wowhead's environment from the payload; no untimed hint, a no-verdict count, floors of 1 on the test realm; Trajectory counts cards drawn")
+
+# 2026-12-21 (I): the four browser checks were written for live's views. With CHECK_SRC naming another source each one
+# either holds the page for the right reason there or says, in its header and its output, which views do not apply
+# and are skipped (counted and printed, never silent); unset, each walks what it always walked and prints what it
+# printed. These hold the parts a later edit could quietly undo.
+_ck = {n: (ROOT / "scripts" / n).read_text() for n in ("check_dn_oracle.js", "check_dn_oracle.py", "check_folio_page.js", "check_gear_page.js", "check_talent_page.js")}
+assert "SKIPPED" in _ck["check_dn_oracle.js"] and "const lacks = src ? await page.evaluate(" in _ck["check_dn_oracle.js"] and "if (src) dump.skipped = skipped;" in _ck["check_dn_oracle.js"] and 'for s in X.get("skipped", []):' in _ck["check_dn_oracle.py"], "I: the oracle skips, on another source only, the views that read what the payload lacks, writes them into the dump and step 2 prints them"
+assert all(w in _ck["check_dn_oracle.js"][:_ck["check_dn_oracle.js"].index("const fs = require")] for w in ("fewer than two resets", "one-region payload", "+22", "without item levels", "does not offer the replica", "hold a timed\n// parse")), "I: the oracle's header names each view it may skip and why, and the dungeons its views of one to seven dungeons pass over"
+assert """        if "skipped" in X: unexercised.append(v["name"]); print(f'   NOT EXERCISED [{v["name"]}]""" in _ck["check_dn_oracle.py"] and """        else: bad += 1; print(f'   COVERAGE [{v["name"]}] no period B spec was re-read at period A\\'s key mix: the view no longer exercises the rule on this payload')""" in _ck["check_dn_oracle.py"] and "walked without exercising the key-mix rule" in _ck["check_dn_oracle.py"], "I: a time compare that re-reads nothing fails on live; on another source (its dump lists the views it skipped) it is printed and counted on the last line"
+assert "new Function('DU', js)(k => new Set((has ? D.dungeons.filter((_, d) => has[d]) : D.dungeons).slice(0, k)));" in _ck["check_dn_oracle.js"] and "const has = src ? D.dungeons.map(" in _ck["check_dn_oracle.js"], "I: on another source a dungeon with no timed parse is passed over by the views of k dungeons; on live DU(k) is the payload's first k"
+_fl = _re.search(r"const FLOORS = \{ '': \{ thin: (\d+), entry: (\d+) \}, ptr: \{ thin: (\d+), entry: (\d+) \} \};", _ck["check_gear_page.js"])
+_recs = {m.group(1): (m.group(2), m.group(3)) for m in _re.finditer(r'(live|ptr):\{id:"\w+".*?csThin:(\d+), csEntryMin:(\d+)[,}]', _src, _re.S)}
+assert _fl and _recs == {"live": _fl.group(1, 2), "ptr": _fl.group(3, 4)} and "if (floors[0] !== THIN || floors[1] !== ENTRY_MIN) fail(" in _ck["check_gear_page.js"], "I: the gear check holds the page to the source's floors, written in the check as the page's table of sources has them, source by source"
+assert all("SKIPPED on ' + SRC" in _ck[n] and "await page.waitForSelector(SRC ? '#cs-band' : '#cs-tabs', { timeout: 60000 });" in _ck[n] for n in ("check_folio_page.js", "check_gear_page.js")) and "const spellURL = s => 'https://www.wowhead.com/' + (whEnv ? whEnv + '/' : '') + 'spell=' + s;" in _ck["check_folio_page.js"], "I: the Folio and gear checks count a spec with no parse in its window as skipped on another source, and the Folio link is held against the payload's wowhead environment"
+assert "    if (SRC) await page.evaluate(async () => { if (taldocCP) await taldocCP; });\n    try { await page.waitForFunction(() => !!document.querySelector('#cs-trees .ttpane'), null, { timeout: SRC ? 5000 : 60000 }); }\n    catch (e) {\n      if (!SRC) return false;\n" in _ck["check_talent_page.js"] and _ck["check_talent_page.js"].count("timeout: SRC ? 5000 : 60000") == 1 and "process.exit(bad ? 1 : 3);" in _ck["check_talent_page.js"], "I: on another source the talent check waits for the lazy document, not a minute per spec; on live each spec has the minute it always had, and a spec whose trees never come is the skip it always was"
+assert all("src ? document.getElementById('app').style.display !== 'none' && !!document.getElementById('showncount').textContent" in _ck[n] and ": document.querySelectorAll('#tbl tbody tr').length > 5, " in _ck[n] for n in ("check_dn_oracle.js", "check_talent_page.js")), "I: on another source the page counts as loaded once it shows its count of groups (a small payload opens on fewer than six); on live, six rows of the Data Table as before"
+print("checks      : on another source the four browser checks skip, count and print what does not apply there; the gear check's floors are the page's")
+
+# 2026-12-21, after the review of the test realm's page. Each pin holds one repair; test_ptr_page.py runs what it can.
+# (1) Every share on the Character screen beside its n on the test realm (#27): at its floor of 1 a share can stand on one
+# parse. The band's coverage and digest, the Talents head's hero shares, a slot tile's "other", the off hand's two-handed
+# share, the pooled tile's "with #1" and the crafted head printed their percent with the n in the line's head, the foot
+# or a hover; live keeps that format (SOURCES csShareN), and its tiles keep the n they always printed beside the share.
+assert 'function csNBeside(n){\n  return SRC.csShareN?" n="+fmtInt(n):"";\n}\n' in html and html.count("csNBeside(") == 11 and html.count("SRC.csShareN") == 1, "one helper prints a share's n, where the source asks, at ten places"
+for _site in ('.map(([h,c])=>({name:D.heroes[h]||"?", share:100*c/d.win.length, n:c}));',
+              'seg=" · "+hd.map(e=>esc(e.name)+" "+e.share.toFixed(0)+"%"+csNBeside(e.n)).join(" / ");',
+              "+'%'+csNBeside(top.n)+' · median '+fmtDpsM(top.med)+seg+'</span>'",
+              'if(tn) timed=" · "+(100*t/tn).toFixed(0)+"% timed"+csNBeside(t);',
+              '?" · gear known "+Math.round(100*d.gearIdx.length/wN)+"%"+csNBeside(d.gearIdx.length)\n        +" · builds known "+Math.round(100*d.bldIdx.length/wN)+"%"+csNBeside(d.bldIdx.length):"";',
+              "+'</span> <b>'+e.share.toFixed(0)+'%</b>'+csNBeside(e.n)).join(' · ')+'</span>';",
+              "+(p.otherN>0?'<i>other '+(100*p.otherN/total).toFixed(0)+'%'+csNBeside(p.otherN)+'</i>':''),",
+              "+(100*per[ohSi].otherN/total).toFixed(0)+'%'+csNBeside(per[ohSi].otherN)+'</div>':''});",
+              "+'\">with #1 '+pct.toFixed(0)+'%'+csNBeside(c12)+'</i>';",
+              '+(100*M.anyN/total).toFixed(0)+"% of players embellished"+csNBeside(M.anyN)'):
+    assert _site in html, "a share on the Character screen without its n on the test realm: " + _site[:70]
+assert "meta:'<b>'+share.toFixed(0)+'%</b><i>n='+fmtInt(winN)+'</i>'" in html and "meta:(e?('<b>'+share.toFixed(0)+'%</b><i>n='+fmtInt(c)+'</i>'" in html, "a slot tile's and a pooled tile's share print their n beside them, on every source (#27)"
+# (2) The floors are the source's where they are applied, not only where they are declared
+for _fn in ("csTalentRows", "csGearPaneHTML", "csEnchHTML", "csCraftedHTML"):
+    _b = html[html.index("function %s(" % _fn):html.index("\n}\n", html.index("function %s(" % _fn))]
+    assert "length<CS_THIN" in _b and not _re.search(r"length\s*<\s*\d", _b), "G: %s applies the source's floor (CS_THIN), never a number of its own" % _fn
+# (3) No dormant control on a small payload: a Region box of one chip, and an empty row of quick comparisons
+assert '<details id="reg-box" style="margin-top:.4rem"><summary>Region <span class="cnt" id="cnt-reg"></span></summary><div class="chips" id="f-reg"></div></details>' in html and '  $("f-reg").closest("details").hidden=D.regions.filter(r=>r!=="Unknown").length<2;\n' in html and html.count("reg-box") == 1, "a payload of one region other than Unknown (the test realm's) draws no Region box: a filter of one chip changes no figure; live's regions draw it"
+assert "#quickcmp[hidden]{display:none}" in html and "  qbox.hidden=!qbox.children.length;\n" in html and html.index("  qbox.hidden=!qbox.children.length;\n") > html.index('const qbox=$("quickcmp");'), "a payload of one reset has no 'This vs last reset' chip, and the row it sits in is not drawn"
+# (4) The source is the address's alone: nothing of the source's code stores anything in the browser
+_srcall = html[html.index("/* ---------------- data sources"):html.index("/* Known collection outages")]
+assert "Storage" not in _srcall and "indexedDB" not in _srcall and "cookie" not in _srcall and "function loadSource(){" in _srcall, "the source's code keeps nothing in the browser: the address is the only state"
+# (5) The switch is drawn by these rules and no other: one width whichever side is lit, nothing keyed on the lit side
+_sw = [l for l in html[:html.index("</style>")].split("\n") if "srcseg" in l]
+assert _sw == ["#cmpseg,#srcseg{margin:0}", "#cmpseg button,#srcseg button{display:inline-flex; flex-direction:column; align-items:center}",
+               "#cmpseg button::after,#srcseg button::after{content:attr(data-l); font-weight:600; height:0;", "#srcseg{flex:none; flex-wrap:nowrap}",
+               "#srcseg[hidden]{display:none}"], "the switch's own rules: " + repr(_sw)
+# (6) Calm, never purple: the one purple the page holds is the game's own class colour of the Demon Hunter
+import colorsys as _cs
+_purple = []
+for _m in _re.finditer(r"#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)", html):
+    if _m.group(1):
+        _x = _m.group(1) if len(_m.group(1)) == 6 else "".join(c * 2 for c in _m.group(1))
+        _rgb = [int(_x[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    else:
+        _rgb = [int(_m.group(i)) / 255 for i in (2, 3, 4)]
+    _h, _l, _s = _cs.rgb_to_hls(*_rgb)
+    if 250 / 360 <= _h <= 330 / 360 and _s > 0.2 and 0.15 < _l < 0.9:
+        _purple.append(_m.group(0))
+assert _purple == ["#A330C9"] and 'DemonHunter:"#A330C9"' in html, "no purple in the page but the Demon Hunter's class colour: " + repr(_purple)
+# (7) The talent check on a source whose builds carry no node selections: nothing of it applies there, whatever document
+# is served (it failed after 40 specs and four minutes); and the page must not have asked for the document
+_tk = _ck["check_talent_page.js"]
+assert "if (SRC && builds && (!talents || !nSel)) {" in _tk and "(s.builds || []).filter((b) => b && Array.isArray(b.sel) && b.sel.length).length" in _tk and "if (await page.evaluate(() => !!taldocCP)) fail('the page asked for the talents document: ' + why);" in _tk and "'SKIP  the Talents tab\\'s trees and export: ' + why + ' on this source'" in _tk, "I: no talents document or no node selections: the talent check says so, holds that no tree is drawn and nothing was asked, and exits 3"
+# (8) The gear check holds the By-pair reading on a file without item levels too (the test realm's files have none)
+_gk = _ck["check_gear_page.js"]
+assert _gk.count("const pairFold = async (fid, kind) => {") == 1 and _gk.count("await pairFold(fid, kind);") == 2 and "        if (mode === 'no levels') await pairFold(fid, kind);\n" in _gk and _gk.index("const pairFold = async") < _gk.index("const itemFold = async"), "I: the By-pair reading is held against the file by level and in the item table alike"
+# (9) Comments say why in plain words and name no one (the owner's rule for comments): no workflow role, no model, no
+# session in the files this feature touches (the words are spelt in pieces so this pin does not find itself)
+_who = [w for w in ("coord" + "inator", "cla" + "ude", "op" + "us", "son" + "net", "anthr" + "opic", "sess" + "ion_0")]
+for _f in ("site/index.html", "scripts/test_ptr_page.py", "scripts/test_site_contract.py", "scripts/check_gear_page.js", "scripts/check_talent_page.js",
+           "scripts/check_folio_page.js", "scripts/check_dn_oracle.js", "scripts/check_dn_oracle.py"):
+    _t = (ROOT / _f).read_text(encoding="utf-8").lower()
+    assert not any(w in _t for w in _who), "a comment of %s names a role, a model or a session: %s" % (_f, [w for w in _who if w in _t])
+print("review      : shares beside their n on the test realm; the floors applied where they are read; no Region box of one chip, no empty quick-compare row; the source stores nothing; the switch's own rules; no purple; the talent check skips a source with no node selections; By pair held without levels")
 
 print("\nPASS")

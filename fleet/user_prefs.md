@@ -1236,3 +1236,14 @@
       under that timer.
     - HOW IT ENDS. `data/ptr.json` with `enabled` false: nothing is read, nothing is built,
       the files leave the site and the control with them.
+    - WHAT THE REAL DATA DECIDED, MINE (fleet/checklist.md items 359 to 362): runs played on the
+      players' own gear are left out of the test realm (27 of 870 on the first read, at a quarter
+      of the template's damage; counted in ptr/build_health.txt, said to the owner, shown again on
+      their word); item levels are withheld there; the test realm opens on the top band of keys,
+      a gate of 5 with the slider's top at 50, Top Comps 1 to 5, the late-run line at 12 h, a lens
+      window of ±25 and the Character screen's floors at 1 with every share's n beside it. Each
+      is one value in the page's SOURCES table or the wrapper, measured on the first read.
+    - LEFT AS THE OWNER'S RULES SAY, though the test realm strains them: the dungeon adjustment
+      keeps its 4 % bracket (#43a; on the first read 3 of 7 dungeons get no par and stay as
+      logged, which the page now names) and the dungeon tag on a bar keeps its rule (#43d; this
+      reset is 87 % one dungeon, so every bar carries it).
