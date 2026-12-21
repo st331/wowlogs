@@ -627,12 +627,15 @@ jobs:
             [ "$RC" = "0" ] || echo "::warning::background collector $n ended with '$RC'; building with the existing journal"
           done
 
-      # THE TEST REALM: COLLECT, THEN BUILD (owner, 2026-12-21; the switch is
-      # data/ptr.json, the paths scripts/ptr_source.py). scripts/fetch_ptr.py
-      # lists the test zones' reports and reads the runs it has not read;
-      # scripts/build_ptr.py runs the unchanged builder against them. Each
-      # reads the switch itself: with it off nothing is asked of Warcraft
-      # Logs and nothing is built.
+      # THE TEST REALM: COLLECT, READ ITS TALENT TREES, THEN BUILD (owner,
+      # 2026-12-21; the switch is data/ptr.json, the paths
+      # scripts/ptr_source.py). scripts/fetch_ptr.py lists the test zones'
+      # reports and reads the runs it has not read; scripts/fetch_ptr_traits.py
+      # reads the talent trees of the test realm's own game build (wago.tools,
+      # and wowhead and zamimg for what live does not name; never Warcraft
+      # Logs); scripts/build_ptr.py runs the unchanged builder against them.
+      # Each reads the switch itself: with it off nothing is asked of anyone
+      # and nothing is built.
       #
       # WHERE IT SITS, and why nowhere else:
       #   * after the deploy: this run's live data is already published, so
@@ -658,7 +661,7 @@ jobs:
       #     or backfill_on, which the Chain step reads. The files that carry
       #     outputs and environment to later steps (JOB_START, which the Arm
       #     step reads, is one) are taken out of this step's environment
-      #     before either script starts.
+      #     before any of its scripts starts.
       #
       # WHEN IT RUNS: in an ordinary run that is green so far. success(), not
       # the Arm step's !cancelled(): a run that has already failed wakes the
@@ -682,7 +685,7 @@ jobs:
       # WHAT BOUNDS IT. The collector keeps to its share by itself and sends
       # no request later than eight minutes before the next run's slot (it
       # reads JOB_START and PERIOD_MIN). A script that hangs cannot stop
-      # itself, so the step keeps a clock over both scripts:
+      # itself, so the step keeps a clock over all three scripts:
       #   * the clock ends six minutes after the share (14 minutes at the
       #     standing share, as before), and never later than five minutes
       #     before the next run's slot, JOB_START + the period, the margin
@@ -694,7 +697,7 @@ jobs:
       #     limit is cancelled: the Arm step does not run and the cadence
       #     waits for the watchdog. So a period over 75 minutes (2 h or more,
       #     and the 4 h a missing or unreadable data/cadence.json gives)
-      #     counts as 75 here, and both scripts are handed that PERIOD_MIN:
+      #     counts as 75 here, and the scripts are handed that PERIOD_MIN:
       #     the collector sends nothing after minute 67 and starts nothing
       #     after minute 57, and the ten minutes after the step are the
       #     prune's, the save's, the daily commit's, the chain's and the Arm
@@ -710,7 +713,13 @@ jobs:
       #     With less it is skipped this hour, a plain line says so, and the
       #     build still runs: a healthy collector started with less would be
       #     cut short, and a request cut off is paid for and asked again;
-      #   * a cancel reaches both scripts. GitHub cancels a step by signalling
+      #   * the talent trees run between the two, on what the collector left:
+      #     AVAIL, the clock less the build's last minute, is read after the
+      #     collector. With 60 s or more they are started with a box of AVAIL
+      #     less 30 s, at most 240, which they keep by themselves; `timeout`
+      #     stops them 15 s after it and kills them 10 s later, so the build
+      #     keeps 65 s whatever they do. With less a plain line says so;
+      #   * a cancel reaches each script. GitHub cancels a step by signalling
       #     its shell alone (SIGINT, SIGTERM 7.5 s later, a kill 2.5 s after
       #     that), and `timeout` runs its script in a process group of its
       #     own, so the script would hear neither: it would run on past the
@@ -721,6 +730,7 @@ jobs:
       #     runs in the background, the shell passes INT and TERM on to it
       #     as SIGTERM and waits for it: the collector ends the request in
       #     hand and exports and is killed 10 s later if it has not, the
+      #     talent trees stop and keep the files of their last whole run, the
       #     build stops at once, and nothing is started after a cancel;
       #   * timeout-minutes is GitHub's, and stops the step without being
       #     sure to stop a script. It is only the backstop: 55, over the
@@ -755,9 +765,10 @@ jobs:
           if [ "$SLOT" -lt "$END" ]; then END=$SLOT; fi
           LEFT=$(( END - NOW )); ROOM=$(( LEFT - 60 ))
           echo "test realm: ${LEFT}s on this step's clock (a share of ${SHARE}s, $(( (NOW - JOB_START) / 60 )) min into the job, a run every ${PERIOD_MIN} min)"
-          bounded() {   # bounded <seconds> <script>: under `timeout`, in the background so that a cancel reaches it
+          bounded() {   # bounded <seconds> <script> [args]: under `timeout`, in the background so that a cancel reaches it
             [ -z "$CANCEL" ] || return 0
-            PERIOD_MIN=$P timeout -k 10 "$1" python -u "$2" & C=$!
+            T=$1; shift   # "$@" is then the script and its words; bash's "${@:2}" would make this text bash's alone
+            PERIOD_MIN=$P timeout -k 10 "$T" python -u "$@" & C=$!
             [ -z "$CANCEL" ] || kill -TERM "$C" 2>/dev/null || true
             RC=0; wait "$C" || RC=$?
             while [ -n "$CANCEL" ] && kill -0 "$C" 2>/dev/null; do RC=0; wait "$C" || RC=$?; done
@@ -770,6 +781,24 @@ jobs:
             echo "test realm: the collection is skipped this hour: ${LEFT}s left on the clock, and it is started only with 240 of its own beside the build's 60"
           fi
           if [ -n "$CANCEL" ]; then echo "test realm: this run is being cancelled; what the collector journaled is kept, and the build is not started"; exit 0; fi
+          # The talent trees of the test realm's own game build (scripts/fetch_ptr_traits.py): its trait tables
+          # read at the switch's "product" on wago.tools, and the names and icons of the talents only that build
+          # has, all under data/processed/ptr, so that the build below draws the test realm's trees and writes
+          # import strings the test client reads. Each hour it asks for the list of builds (about 570 KB) and, until
+          # every talent on the trees has its name and image, for those still missing, up to its own limit a run;
+          # 28 table requests (3.1 MB) when the game build moves. AVAIL is what the clock has before the build's
+          # last minute, which is never the trees'. The fetch stops itself at --seconds, which is AVAIL less 30 s
+          # and at most its own 240; `timeout` stops it 15 s after that and kills it 10 s later, so even one that
+          # hangs leaves the build 65 s. With AVAIL under 60 s it is not started; the next hour looks again.
+          AVAIL=$(( END - $(date +%s) - 60 ))
+          if [ "$AVAIL" -ge 60 ]; then
+            BOX=$(( AVAIL - 30 )); if [ "$BOX" -gt 240 ]; then BOX=240; fi
+            bounded "$(( BOX + 15 ))" scripts/fetch_ptr_traits.py --seconds "$BOX" \
+              || echo "::warning::test realm: the talent trees' fetch ended with exit $? (124 and 137 mean this step's clock stopped it); the files of its last whole run stay"
+          else
+            echo "test realm: the talent trees are not looked at this hour: ${AVAIL}s left before the build's minute"
+          fi
+          if [ -n "$CANCEL" ]; then echo "test realm: this run is being cancelled; the build is not started"; exit 0; fi
           LEFT=$(( END - $(date +%s) ))
           if [ "$LEFT" -ge 60 ]; then
             bounded "$LEFT" scripts/build_ptr.py \
