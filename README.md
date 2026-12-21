@@ -629,6 +629,71 @@ separate weapons/trinkets/armor etc. cluster 344s with other 344s, 341s with 341
   and its "with #1", and a ranking row's, which reads "measured against item level N" and no
   more).
 
+## The test realm (PTR)
+
+Since 2026-12-21 (owner: "add back in a PTR toggle and start reading reports from PTR") the
+game's public test realm is a **second source beside live**. It has its own collector, its own
+files and its own folder on the site. Nothing of it is written where the live side reads, and
+no live file is written by its code.
+
+| | |
+|---|---|
+| the switch | **`data/ptr.json`**: `enabled`, the zones and the eight dungeons, the collection's `minutes` and `reserve`, whether the Omnium Folio is asked, the game-data `product` and wowhead's test environment. `enabled: false` retires the source: nothing is read, nothing is built, its files leave the site. `scripts/ptr_source.py` reads it (`read_switch`, never raises; minutes 1 to 45, a missing reserve is 5,500) |
+| the paths | **`scripts/ptr_source.py`**, and nowhere else. `data/processed/ptr/` holds everything and rides the journals cache; it mirrors the repository's layout. `data/ptr/` is the committed recovery seed, six small gzip files. `site/ptr/` is what a run publishes |
+| the collector | **`scripts/fetch_ptr.py`**. Warcraft Logs keeps no leaderboard for a test zone, so runs are found by listing the zones' reports (64 "Mythic+ Season 3 (PTR)" and 66 "Calibration Chamber (PTR)", which also holds keys of the same dungeons), reading the fight list of every new or grown report, and asking the Summary of every completed key **once**, with the Folio |
+| the builder | **`scripts/build_ptr.py`**: the unchanged `build_site_data.build()`, with every module-level path moved onto `data/processed/ptr`. It writes `data.json.gz`, the `stats`, `builds` and `folio` sidecars, `build_health.txt` and, last, `meta.json` |
+| the workflow | two steps of `refresh.yml`: **"Carry the test realm's files into the site"** before the upload, and **"Test realm (collect and build)"** after the deploy |
+
+**Live first.** The test realm is collected and built AFTER the run's live site is published,
+in a step that cannot fail the run (`continue-on-error`, every script ends with exit 0, the
+step keeps a clock of its own). What it builds is carried into `site/ptr/` by the NEXT run, so
+the page's test realm is one hour behind. `site/ptr/meta.json` is always published: with the
+switch off or nothing built it says `rows: 0`.
+
+**The cap, and the live run's share.** The collector runs under the same 70 % cap as every
+client (`WCL_QUOTA_FRACTION`, the governor in `scripts/wcl_client.py`) and, of that, leaves the
+switch's `reserve` under the ceiling for the next live run: 5,500 points standing, with 8
+minutes of wall clock. It never sleeps for a quota window.
+
+**The first read** of everything the zones held was done once, on 2026-12-21, by a one-off
+workflow run apart from the hourly refresh (`ptr-first-read.yml`, deleted with this change), with
+no reserve, on the owner's word that day: "It is fine to completely block live runs to get this
+feature out sooner." It listed 1,886 reports, read their fight lists, found 1,316 uploads of
+877 distinct completed keys and read 874 of them (3 reports were gone) in 241 requests, 5,532
+points and 32 minutes; the live run of that hour waited 21 minutes behind it. It committed its
+recovery seed, and the hourly step restored from it, so no run it read was read again.
+
+**No run twice.** Every answer is written whole to `raw/summaries.jsonl` before it is parsed,
+rows and gear reach disk before the run's marker, and a run whose answer is held is journaled
+from there without a request. Markers (`state/done.txt`) are never pruned. Uploads of one run
+by several members of a group are collapsed before a point is spent (same dungeon, key level
+and keystone clock; a clock logged to the millisecond chains uploads whose starts lie within
+15 minutes, because the uploaders' own clocks differ by up to five minutes on the test realm),
+and the copy already journaled stands for the run. A key whose fight list spans less than a
+minute is a broken log and is marked without a request. A request that fails whole is split:
+each of its runs is asked alone, then once without the Folio; a run that cannot be answered
+goes to the end of the line and never holds the others. The first read's 877 raw answers are
+committed once (`data/ptr/raw.jsonl.gz`) and unpacked only into an empty raw journal.
+The seed in `data/ptr/` is rewritten by every collection and committed with the daily export,
+so a lost cache costs at most the runs fetched since that commit.
+
+**The timer.** Warcraft Logs gives no chest count on a test zone. The in-game rating of a run
+names its dungeon's timer exactly (over time: `320 - 15 x over / 0.4`; in time: the level's
+base plus `15 x under / 0.4`), so the collector reads the timers off the ratings
+(`data/ptr_pars.json` under the test realm's root: a timer stands when four in five of its
+candidates agree within 1.5 s) and a run is in time when its clock is at or under the timer.
+A dungeon with no timer yet has runs with no verdict.
+
+**One region, one reset.** A report's region on the test realm is its uploader's, not a
+player's, and the same key is filed under US and EU by two uploaders. Every row carries the
+region `PTR` and falls into a reset by one instant, Tuesday 15:00 UTC. The page keeps the same
+three resets and the disk the same 24 days as live (owner, 2026-12-21: "you should open on
+this reset, but keep older resets available.").
+
+**What it does not have.** No Raider.IO rating, no execution bundle, no tuning pass, no
+baselines. The watchdog, the timer and `diagnose.yml` do not know it: a stopped collection is
+a warning in the run and lines in `ptr/build_health.txt`, not the issue that emails the owner.
+
 ## Cadence and quota
 
 Since 2026-09-30 (owner: "a cadence of updating the data every 4 hours or so ... never end
@@ -763,7 +828,14 @@ rule, cut out of `site/index.html` and executed under node: the sentence in four
 Compare over every sequence of up to four clicks), `test_talent_string.py` (the game's talent import string: the bit layout by hand, and
 160 strings the game itself exported, four per spec, reproduced character for character from the
 logged talents alone), `test_talent_trees.py` (a spec's talent panes hold what the game shows
-that spec, and every listed build carries its import string). The workflow tests need PyYAML, the
+that spec, and every listed build carries its import string), `test_ptr_fetch.py` (the test realm's
+collector, the real client and the live parser against a fake Warcraft Logs, `scripts/ptr_fake_wcl.py`, in
+temporary trees: the sweep, the fetch, a request that fails whole, the reserve and the clock, the timers read
+off the ratings, the export, the seed and its restore, and the collector as a process in a copy holding live
+files of known bytes), `test_ptr_build.py` (the test realm's build wrapper in a temporary copy, every file
+outside `data/processed/ptr` hashed before and after) and `test_ptr_workflow.py` (the test realm's two steps
+of `refresh.yml` run under bash against stand-ins on fast clocks, the daily commit's lines and the UI-only
+deploy in throwaway repositories, and where the steps sit pinned). The workflow tests need PyYAML, the
 builder's need pandas and numpy.
 `test_dn_math.py`, `test_kmix_math.py`, `test_gear_levels.py`, `test_chart_order.py` and `test_retention_warn.py` need node and `test_dps_clock.py` the export: without them they print SKIP and
 exit with status 3, which the loop above reports as SKIP, not ok.

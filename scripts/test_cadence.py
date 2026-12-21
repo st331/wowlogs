@@ -27,8 +27,9 @@
     outcome short of a cancellation; timer.yml is workflow_dispatch only,
     newest-wins in its own concurrency group, may write actions, and
     dispatches refresh.yml with chain=true; the refresh job and the
-    watchdog job carry no `if:` pause; the Cadence step feeds Fetch and the
-    background collectors; the Chain step runs on success() alone and
+    watchdog job carry no `if:` pause; the Cadence step feeds Fetch, the
+    background collectors and the test realm's step; the Chain step runs
+    on success() alone and
     decides through cadence.py; the watchdog's EVERY_HOURS is the file's,
     its STALE_SUCCESS_MIN is every_hours x 60 + 60 with the alert and data
     thresholds above it, and it arms a timer when none is sleeping;
@@ -343,6 +344,11 @@ check(fetch_frac.strip().endswith("|| steps.cadence.outputs.quota_fraction }}") 
 bg = steps["Start background collectors"]["env"]
 check(bg.get("WCL_QUOTA_FRACTION") == "${{ steps.cadence.outputs.quota_fraction }}",
       "the background collectors run under the Cadence step's fraction")
+# 2026-12-21: a third step runs a Warcraft Logs client, the test realm's (scripts/fetch_ptr.py). Held to the same
+# line as the background collectors: the standing cap alone, never a dispatch's own figure and never a literal.
+ptr_step = steps.get("Test realm (collect and build)", {})
+check((ptr_step.get("env") or {}).get("WCL_QUOTA_FRACTION") == "${{ steps.cadence.outputs.quota_fraction }}",
+      "the test realm's step runs under the Cadence step's fraction")
 check("Drain mode" not in steps, "no Drain mode step: the Lightspire trinket collector and its drain window are gone (2026-09-30)")
 chain = steps["Chain the next run"]
 check(chain["if"].strip() == "success()" and "cadence.py chain" in chain["run"]

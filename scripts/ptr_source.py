@@ -43,6 +43,11 @@ NAMES_FILE = P / "data" / "ptr_names.json"         # item and enchant names as t
 # the test realm's own icon images (<name>.jpg) for items and spells the live icon store does not hold; the
 # builder copies them into its site folder as icons/, so they are published at ptr/icons/ and never mix with live's
 ICONS_DIR = P / "icons"
+ICONS_STATE = P / "icons_state.json"               # which names were asked for and when, so a failed one waits a day
+
+# the talent trees of the test realm's own game build (scripts/fetch_ptr_traits.py) and its health lines, which
+# the builder folds into the test realm's build_health.txt
+TRAITS_HEALTH = P / "data" / "ptr_traits_health.txt"
 
 # what the builder writes, and where the hourly run publishes it
 SITE_DIR = P / "site"

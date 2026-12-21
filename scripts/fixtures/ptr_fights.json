@@ -1,0 +1,1317 @@
+{
+ "note": "Fight lists of 24 public test-realm reports as Warcraft Logs returned them on 2026-12-21 06:27 UTC (scripts/diag_ptr_zone.py, run 50743015273): twelve of zone 64 'Mythic+ Season 3 (PTR)' and twelve of zone 66 'Calibration Chamber (PTR)'. REAL: each report's code, zone, region and start (to the minute), its counts of fights, and for every keystone fight the diagnostic printed (at most six a report) its id, encounterID, keystoneLevel, keystoneAffixes, keystoneTime, keystoneBonus, kill, rating and length in ms. NOT in the log, so not here: a fight's startTime and endTime inside its report, and a report's endTime. other_fights counts a report's fights without a key level, per encounter id (the Calibration Chamber's own). Used by scripts/test_ptr_fetch.py: what a completed key is, the timer the ratings name, two real pairs of duplicate uploads (keystoneTime 1854056 and 1571529), one log in whole numbers (keystoneTime 1954000, rating 442).",
+ "reports": [
+  {
+   "code": "mntAyDZF18VvR6YG",
+   "zone": 66,
+   "startTime": 1797829200000,
+   "region": "TW",
+   "fights_total": 10,
+   "key_fights_total": 0,
+   "completed_total": 0,
+   "fights": [],
+   "other_fights": {
+    "53728": 6,
+    "53732": 3
+   }
+  },
+  {
+   "code": "fkay34p8AVRPd1zY",
+   "zone": 66,
+   "startTime": 1797829200000,
+   "region": "TW",
+   "fights_total": 6,
+   "key_fights_total": 0,
+   "completed_total": 0,
+   "fights": [],
+   "other_fights": {
+    "53728": 6
+   }
+  },
+  {
+   "code": "WD9gQfBrwd16m2TA",
+   "zone": 66,
+   "startTime": 1797802380000,
+   "region": "US",
+   "fights_total": 51,
+   "key_fights_total": 8,
+   "completed_total": 2,
+   "fights": [
+    {
+     "id": 10,
+     "encounterID": 63062,
+     "keystoneLevel": 18,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 259350
+    },
+    {
+     "id": 11,
+     "encounterID": 63062,
+     "keystoneLevel": 18,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 1057779
+    },
+    {
+     "id": 12,
+     "encounterID": 63062,
+     "keystoneLevel": 18,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 291041
+    },
+    {
+     "id": 13,
+     "encounterID": 63062,
+     "keystoneLevel": 18,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 166593
+    },
+    {
+     "id": 14,
+     "encounterID": 63062,
+     "keystoneLevel": 17,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": 1947036,
+     "keystoneBonus": 0,
+     "kill": true,
+     "rating": 319.4700012207031,
+     "fightLength": 1940909
+    },
+    {
+     "id": 18,
+     "encounterID": 63062,
+     "keystoneLevel": 17,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 356567
+    }
+   ],
+   "other_fights": {
+    "53745": 7,
+    "53743": 1
+   }
+  },
+  {
+   "code": "CpvHLbYQnhw26tka",
+   "zone": 66,
+   "startTime": 1797817200000,
+   "region": "TW",
+   "fights_total": 8,
+   "key_fights_total": 0,
+   "completed_total": 0,
+   "fights": [],
+   "other_fights": {
+    "53728": 5,
+    "53732": 3
+   }
+  },
+  {
+   "code": "6HLZtyrkcGCaWAQY",
+   "zone": 66,
+   "startTime": 1797817200000,
+   "region": "TW",
+   "fights_total": 5,
+   "key_fights_total": 0,
+   "completed_total": 0,
+   "fights": [],
+   "other_fights": {
+    "53728": 5
+   }
+  },
+  {
+   "code": "mQRBnvXKj4HDqbkL",
+   "zone": 66,
+   "startTime": 1797812280000,
+   "region": "US",
+   "fights_total": 10,
+   "key_fights_total": 2,
+   "completed_total": 0,
+   "fights": [
+    {
+     "id": 9,
+     "encounterID": 63062,
+     "keystoneLevel": 15,
+     "keystoneAffixes": [
+      9,
+      10,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 490977
+    },
+    {
+     "id": 10,
+     "encounterID": 63062,
+     "keystoneLevel": 15,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 982035
+    }
+   ],
+   "other_fights": {
+    "53744": 4
+   }
+  },
+  {
+   "code": "7Xa2WxVKh4tmNCp1",
+   "zone": 66,
+   "startTime": 1797812280000,
+   "region": "US",
+   "fights_total": 4,
+   "key_fights_total": 0,
+   "completed_total": 0,
+   "fights": [],
+   "other_fights": {
+    "53744": 2
+   }
+  },
+  {
+   "code": "fAKDv32x6tyZk1cz",
+   "zone": 66,
+   "startTime": 1797797640000,
+   "region": "EU",
+   "fights_total": 31,
+   "key_fights_total": 5,
+   "completed_total": 1,
+   "fights": [
+    {
+     "id": 27,
+     "encounterID": 63062,
+     "keystoneLevel": 17,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 356538
+    },
+    {
+     "id": 28,
+     "encounterID": 63062,
+     "keystoneLevel": 17,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 221687
+    },
+    {
+     "id": 29,
+     "encounterID": 63062,
+     "keystoneLevel": 17,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": 2323515,
+     "keystoneBonus": 0,
+     "kill": true,
+     "rating": 312.1199951171875,
+     "fightLength": 2047071
+    },
+    {
+     "id": 30,
+     "encounterID": 63062,
+     "keystoneLevel": 15,
+     "keystoneAffixes": [
+      9,
+      10,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 490646
+    },
+    {
+     "id": 31,
+     "encounterID": 63062,
+     "keystoneLevel": 15,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 982036
+    }
+   ],
+   "other_fights": {
+    "53732": 3
+   }
+  },
+  {
+   "code": "pV3CLmkZnt8R4PxD",
+   "zone": 66,
+   "startTime": 1797814860000,
+   "region": "US",
+   "fights_total": 9,
+   "key_fights_total": 0,
+   "completed_total": 0,
+   "fights": [],
+   "other_fights": {
+    "53732": 8
+   }
+  },
+  {
+   "code": "7P2BVgzJy6FWh8DA",
+   "zone": 66,
+   "startTime": 1797812280000,
+   "region": "US",
+   "fights_total": 8,
+   "key_fights_total": 0,
+   "completed_total": 0,
+   "fights": [],
+   "other_fights": {
+    "53744": 4
+   }
+  },
+  {
+   "code": "mjrabMGcYvwhTPFZ",
+   "zone": 66,
+   "startTime": 1797812280000,
+   "region": "US",
+   "fights_total": 8,
+   "key_fights_total": 0,
+   "completed_total": 0,
+   "fights": [],
+   "other_fights": {
+    "53744": 4
+   }
+  },
+  {
+   "code": "K9cNmyHXfr7YJxnQ",
+   "zone": 66,
+   "startTime": 1797812880000,
+   "region": "EU",
+   "fights_total": 1,
+   "key_fights_total": 0,
+   "completed_total": 0,
+   "fights": [],
+   "other_fights": {
+    "53732": 1
+   }
+  },
+  {
+   "code": "Y6xkQ3NVmjATcf8h",
+   "zone": 64,
+   "startTime": 1797824040000,
+   "region": "US",
+   "fights_total": 3,
+   "key_fights_total": 3,
+   "completed_total": 1,
+   "fights": [
+    {
+     "id": 1,
+     "encounterID": 63062,
+     "keystoneLevel": 15,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 1719069
+    },
+    {
+     "id": 2,
+     "encounterID": 63062,
+     "keystoneLevel": 14,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 1006217
+    },
+    {
+     "id": 3,
+     "encounterID": 63062,
+     "keystoneLevel": 13,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": 1700702,
+     "keystoneBonus": 0,
+     "kill": true,
+     "rating": 384.2799987792969,
+     "fightLength": 1664379
+    }
+   ]
+  },
+  {
+   "code": "CBWRfxX4PqaTKFA8",
+   "zone": 64,
+   "startTime": 1797814860000,
+   "region": "US",
+   "fights_total": 5,
+   "key_fights_total": 1,
+   "completed_total": 1,
+   "fights": [
+    {
+     "id": 1,
+     "encounterID": 63062,
+     "keystoneLevel": 15,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": 1854056,
+     "keystoneBonus": 0,
+     "kill": true,
+     "rating": 411.2900085449219,
+     "fightLength": 1817372
+    }
+   ]
+  },
+  {
+   "code": "FKYxQk8r2vgPbCHy",
+   "zone": 64,
+   "startTime": 1797814920000,
+   "region": "EU",
+   "fights_total": 1,
+   "key_fights_total": 1,
+   "completed_total": 1,
+   "fights": [
+    {
+     "id": 1,
+     "encounterID": 63062,
+     "keystoneLevel": 15,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": 1854056,
+     "keystoneBonus": 0,
+     "kill": true,
+     "rating": 411.2900085449219,
+     "fightLength": 1817635
+    }
+   ]
+  },
+  {
+   "code": "dMLrVNP42ptjq8Ax",
+   "zone": 64,
+   "startTime": 1797797220000,
+   "region": "US",
+   "fights_total": 22,
+   "key_fights_total": 12,
+   "completed_total": 4,
+   "fights": [
+    {
+     "id": 1,
+     "encounterID": 63062,
+     "keystoneLevel": 15,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": 2470776,
+     "keystoneBonus": 0,
+     "kill": true,
+     "rating": 309.239990234375,
+     "fightLength": 2389168
+    },
+    {
+     "id": 2,
+     "encounterID": 63062,
+     "keystoneLevel": 15,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": 1571529,
+     "keystoneBonus": 0,
+     "kill": true,
+     "rating": 416.80999755859375,
+     "fightLength": 1474749
+    },
+    {
+     "id": 4,
+     "encounterID": 63062,
+     "keystoneLevel": 17,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 576488
+    },
+    {
+     "id": 5,
+     "encounterID": 63062,
+     "keystoneLevel": 17,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 1811167
+    },
+    {
+     "id": 6,
+     "encounterID": 63062,
+     "keystoneLevel": 18,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 259330
+    },
+    {
+     "id": 7,
+     "encounterID": 63062,
+     "keystoneLevel": 18,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 820934
+    }
+   ]
+  },
+  {
+   "code": "AVk1YdR7PhMgjtwX",
+   "zone": 64,
+   "startTime": 1797808620000,
+   "region": "EU",
+   "fights_total": 1,
+   "key_fights_total": 1,
+   "completed_total": 1,
+   "fights": [
+    {
+     "id": 1,
+     "encounterID": 63062,
+     "keystoneLevel": 15,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": 1970721,
+     "keystoneBonus": 0,
+     "kill": true,
+     "rating": 319.010009765625,
+     "fightLength": 1784268
+    }
+   ]
+  },
+  {
+   "code": "Nr6Y9x4GgRAb7Fha",
+   "zone": 64,
+   "startTime": 1797768420000,
+   "region": "EU",
+   "fights_total": 1,
+   "key_fights_total": 1,
+   "completed_total": 1,
+   "fights": [
+    {
+     "id": 1,
+     "encounterID": 162811,
+     "keystoneLevel": 17,
+     "keystoneAffixes": [
+      9,
+      10,
+      147
+     ],
+     "keystoneTime": 1954000,
+     "keystoneBonus": 0,
+     "kill": true,
+     "rating": 442.0,
+     "fightLength": 1894280
+    }
+   ]
+  },
+  {
+   "code": "aXwTPc3gzmNyV6AQ",
+   "zone": 64,
+   "startTime": 1797799740000,
+   "region": "EU",
+   "fights_total": 2,
+   "key_fights_total": 1,
+   "completed_total": 1,
+   "fights": [
+    {
+     "id": 1,
+     "encounterID": 63062,
+     "keystoneLevel": 15,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": 1571529,
+     "keystoneBonus": 0,
+     "kill": true,
+     "rating": 416.80999755859375,
+     "fightLength": 1474720
+    }
+   ]
+  },
+  {
+   "code": "KhgxYHpMmf7WkJNc",
+   "zone": 64,
+   "startTime": 1797793080000,
+   "region": "EU",
+   "fights_total": 2,
+   "key_fights_total": 2,
+   "completed_total": 1,
+   "fights": [
+    {
+     "id": 1,
+     "encounterID": 63062,
+     "keystoneLevel": 12,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 1004231
+    },
+    {
+     "id": 2,
+     "encounterID": 63062,
+     "keystoneLevel": 12,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": 1677554,
+     "keystoneBonus": 0,
+     "kill": true,
+     "rating": 369.739990234375,
+     "fightLength": 1626023
+    }
+   ]
+  },
+  {
+   "code": "4K2QWMXVGCwqyHmb",
+   "zone": 64,
+   "startTime": 1797794820000,
+   "region": "EU",
+   "fights_total": 3,
+   "key_fights_total": 2,
+   "completed_total": 0,
+   "fights": [
+    {
+     "id": 1,
+     "encounterID": 63062,
+     "keystoneLevel": 15,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 107286
+    },
+    {
+     "id": 2,
+     "encounterID": 63062,
+     "keystoneLevel": 15,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 762076
+    }
+   ]
+  },
+  {
+   "code": "fZGA6dgKcvJRPqHB",
+   "zone": 64,
+   "startTime": 1797792660000,
+   "region": "EU",
+   "fights_total": 1,
+   "key_fights_total": 1,
+   "completed_total": 1,
+   "fights": [
+    {
+     "id": 1,
+     "encounterID": 63062,
+     "keystoneLevel": 13,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": 2340463,
+     "keystoneBonus": 0,
+     "kill": true,
+     "rating": 311.7900085449219,
+     "fightLength": 2213785
+    }
+   ]
+  },
+  {
+   "code": "B2cVJN9M6PCYt7zh",
+   "zone": 64,
+   "startTime": 1797757560000,
+   "region": "EU",
+   "fights_total": 9,
+   "key_fights_total": 9,
+   "completed_total": 3,
+   "fights": [
+    {
+     "id": 1,
+     "encounterID": 63062,
+     "keystoneLevel": 16,
+     "keystoneAffixes": [
+      9,
+      10,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 358016
+    },
+    {
+     "id": 2,
+     "encounterID": 63062,
+     "keystoneLevel": 18,
+     "keystoneAffixes": [
+      9,
+      10,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 333998
+    },
+    {
+     "id": 3,
+     "encounterID": 63062,
+     "keystoneLevel": 18,
+     "keystoneAffixes": [
+      9,
+      10,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 1238952
+    },
+    {
+     "id": 4,
+     "encounterID": 63062,
+     "keystoneLevel": 17,
+     "keystoneAffixes": [
+      9,
+      10,
+      147
+     ],
+     "keystoneTime": 1978973,
+     "keystoneBonus": 0,
+     "kill": true,
+     "rating": 318.8500061035156,
+     "fightLength": 1777726
+    },
+    {
+     "id": 5,
+     "encounterID": 63062,
+     "keystoneLevel": 17,
+     "keystoneAffixes": [
+      9,
+      10,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 1178896
+    },
+    {
+     "id": 6,
+     "encounterID": 63062,
+     "keystoneLevel": 17,
+     "keystoneAffixes": [
+      9,
+      10,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 1381905
+    }
+   ]
+  },
+  {
+   "code": "MbdHrxyCmDqTNhzA",
+   "zone": 64,
+   "startTime": 1797789120000,
+   "region": "US",
+   "fights_total": 7,
+   "key_fights_total": 4,
+   "completed_total": 2,
+   "fights": [
+    {
+     "id": 1,
+     "encounterID": 63062,
+     "keystoneLevel": 12,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": 2377848,
+     "keystoneBonus": 0,
+     "kill": true,
+     "rating": 311.05999755859375,
+     "fightLength": 2086462
+    },
+    {
+     "id": 3,
+     "encounterID": 63062,
+     "keystoneLevel": 13,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 187140
+    },
+    {
+     "id": 4,
+     "encounterID": 63062,
+     "keystoneLevel": 12,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": 1854199,
+     "keystoneBonus": 0,
+     "kill": true,
+     "rating": 366.2900085449219,
+     "fightLength": 1757340
+    },
+    {
+     "id": 7,
+     "encounterID": 63062,
+     "keystoneLevel": 13,
+     "keystoneAffixes": [
+      10,
+      9,
+      147
+     ],
+     "keystoneTime": null,
+     "keystoneBonus": null,
+     "kill": false,
+     "rating": null,
+     "fightLength": 81545
+    }
+   ]
+  }
+ ],
+ "first_read": {
+  "note": "Real cases from the committed seed of the first read of the whole test realm (run 50777450942, 2026-12-21): run records exactly as the collector's run list (state/runs.jsonl) holds them, and the markers that read wrote (absent: the copy was never asked). far_pairs: four runs uploaded more than 120 s apart by members of one group (132.0 to 301.9 s; the same clock to the millisecond, the same players), each with every other upload of it; the read fetched both copies of each. failed_pair: Iron Docks +16 uploaded twice (the same log: both starts to the millisecond), the first asked and FAILED, the second never asked. short: the four Iron Docks uploads whose fight spans 3 to 9 ms against keystone clocks of 31 to 35 minutes; their tables came back empty. Used by scripts/test_ptr_fetch.py.",
+  "far_pairs": [
+   {
+    "runs": [
+     {
+      "affixes": [
+       10,
+       9,
+       147
+      ],
+      "bonus": 0,
+      "code": "3XwKVFpgBLGPraHq",
+      "dungeon": "Magisters' Terrace",
+      "enc": 162811,
+      "end_time": 1796650359221,
+      "fid": 1,
+      "key_level": 12,
+      "keystone_ms": 1884590,
+      "rating": 367.8599853515625,
+      "region": "US",
+      "start_time": 1796648601294,
+      "zone": 64
+     },
+     {
+      "affixes": [
+       10,
+       9,
+       147
+      ],
+      "bonus": 0,
+      "code": "LgBJCtz3MjdDKkr4",
+      "dungeon": "Magisters' Terrace",
+      "enc": 162811,
+      "end_time": 1796650661106,
+      "fid": 8,
+      "key_level": 12,
+      "keystone_ms": 1884590,
+      "rating": 367.8599853515625,
+      "region": "US",
+      "start_time": 1796648903218,
+      "zone": 64
+     },
+     {
+      "affixes": [
+       10,
+       9,
+       147
+      ],
+      "bonus": 0,
+      "code": "hj1Nk3DK7AzpYXRv",
+      "dungeon": "Magisters' Terrace",
+      "enc": 162811,
+      "end_time": 1796650359221,
+      "fid": 1,
+      "key_level": 12,
+      "keystone_ms": 1884590,
+      "rating": 367.8599853515625,
+      "region": "US",
+      "start_time": 1796648601294,
+      "zone": 64
+     },
+     {
+      "affixes": [
+       10,
+       9,
+       147
+      ],
+      "bonus": 0,
+      "code": "zGY6MLNk1cQnRCwK",
+      "dungeon": "Magisters' Terrace",
+      "enc": 162811,
+      "end_time": 1796650359221,
+      "fid": 1,
+      "key_level": 12,
+      "keystone_ms": 1884590,
+      "rating": 367.8599853515625,
+      "region": "US",
+      "start_time": 1796648601294,
+      "zone": 64
+     }
+    ],
+    "markers": {
+     "3XwKVFpgBLGPraHq:1": [
+      "OK"
+     ],
+     "LgBJCtz3MjdDKkr4:8": [
+      "OK"
+     ]
+    }
+   },
+   {
+    "runs": [
+     {
+      "affixes": [
+       9,
+       10,
+       147
+      ],
+      "bonus": 0,
+      "code": "36d7X9rK1LHQYWGz",
+      "dungeon": "Magisters' Terrace",
+      "enc": 162811,
+      "end_time": 1796568728218,
+      "fid": 5,
+      "key_level": 15,
+      "keystone_ms": 1923326,
+      "rating": 412.1400146484375,
+      "region": "US",
+      "start_time": 1796566900893,
+      "zone": 64
+     },
+     {
+      "affixes": [
+       9,
+       10,
+       147
+      ],
+      "bonus": 0,
+      "code": "jA8gt1vnLdMybhXw",
+      "dungeon": "Magisters' Terrace",
+      "enc": 162811,
+      "end_time": 1796568860125,
+      "fid": 25,
+      "key_level": 15,
+      "keystone_ms": 1923326,
+      "rating": 412.1400146484375,
+      "region": "EU",
+      "start_time": 1796567032913,
+      "zone": 64
+     },
+     {
+      "affixes": [
+       9,
+       10,
+       147
+      ],
+      "bonus": 0,
+      "code": "jhrf6YZBd8KAX1T2",
+      "dungeon": "Magisters' Terrace",
+      "enc": 162811,
+      "end_time": 1796568728218,
+      "fid": 5,
+      "key_level": 15,
+      "keystone_ms": 1923326,
+      "rating": 412.1400146484375,
+      "region": "US",
+      "start_time": 1796566900893,
+      "zone": 64
+     }
+    ],
+    "markers": {
+     "36d7X9rK1LHQYWGz:5": [
+      "OK"
+     ],
+     "jA8gt1vnLdMybhXw:25": [
+      "OK"
+     ]
+    }
+   },
+   {
+    "runs": [
+     {
+      "affixes": [
+       10,
+       9,
+       147
+      ],
+      "bonus": 0,
+      "code": "LgBJCtz3MjdDKkr4",
+      "dungeon": "Sanguine Depths",
+      "enc": 112284,
+      "end_time": 1796638078965,
+      "fid": 2,
+      "key_level": 12,
+      "keystone_ms": 2150896,
+      "rating": 316.760009765625,
+      "region": "US",
+      "start_time": 1796636100144,
+      "zone": 64
+     },
+     {
+      "affixes": [
+       10,
+       9,
+       147
+      ],
+      "bonus": 0,
+      "code": "krcfLRY4FybHpTxZ",
+      "dungeon": "Sanguine Depths",
+      "enc": 112284,
+      "end_time": 1796637909472,
+      "fid": 8,
+      "key_level": 12,
+      "keystone_ms": 2150896,
+      "rating": 316.760009765625,
+      "region": "EU",
+      "start_time": 1796635930383,
+      "zone": 66
+     }
+    ],
+    "markers": {
+     "LgBJCtz3MjdDKkr4:2": [
+      "OK"
+     ],
+     "krcfLRY4FybHpTxZ:8": [
+      "OK"
+     ]
+    }
+   },
+   {
+    "runs": [
+     {
+      "affixes": [
+       10,
+       9,
+       147
+      ],
+      "bonus": 0,
+      "code": "LgBJCtz3MjdDKkr4",
+      "dungeon": "Uldaman: Legacy of Tyr",
+      "enc": 162451,
+      "end_time": 1796642549222,
+      "fid": 6,
+      "key_level": 12,
+      "keystone_ms": 2062988,
+      "rating": 318.42999267578125,
+      "region": "US",
+      "start_time": 1796640642533,
+      "zone": 64
+     },
+     {
+      "affixes": [
+       10,
+       9,
+       147
+      ],
+      "bonus": 0,
+      "code": "krcfLRY4FybHpTxZ",
+      "dungeon": "Uldaman: Legacy of Tyr",
+      "enc": 162451,
+      "end_time": 1796642379666,
+      "fid": 22,
+      "key_level": 12,
+      "keystone_ms": 2062988,
+      "rating": 318.42999267578125,
+      "region": "EU",
+      "start_time": 1796640472981,
+      "zone": 66
+     }
+    ],
+    "markers": {
+     "LgBJCtz3MjdDKkr4:6": [
+      "OK"
+     ],
+     "krcfLRY4FybHpTxZ:22": [
+      "OK"
+     ]
+    }
+   }
+  ],
+  "failed_pair": {
+   "runs": [
+    {
+     "affixes": [
+      10,
+      9,
+      147
+     ],
+     "bonus": 0,
+     "code": "gz27qGKfcCXWwPML",
+     "dungeon": "Iron Docks",
+     "enc": 161195,
+     "end_time": 1796815650137,
+     "fid": 4,
+     "key_level": 16,
+     "keystone_ms": 1867260,
+     "rating": 426.0299987792969,
+     "region": "US",
+     "start_time": 1796815650134,
+     "zone": 64
+    },
+    {
+     "affixes": [
+      10,
+      9,
+      147
+     ],
+     "bonus": 0,
+     "code": "jWarfXdvpPxg8cKk",
+     "dungeon": "Iron Docks",
+     "enc": 161195,
+     "end_time": 1796815650137,
+     "fid": 4,
+     "key_level": 16,
+     "keystone_ms": 1867260,
+     "rating": 426.0299987792969,
+     "region": "US",
+     "start_time": 1796815650134,
+     "zone": 64
+    }
+   ],
+   "markers": {
+    "gz27qGKfcCXWwPML:4": [
+     "FAILED",
+     "ValueError: no damage data"
+    ]
+   }
+  },
+  "short": [
+   {
+    "affixes": [
+     10,
+     9,
+     147
+    ],
+    "bonus": 0,
+    "code": "gz27qGKfcCXWwPML",
+    "dungeon": "Iron Docks",
+    "enc": 161195,
+    "end_time": 1796815650137,
+    "fid": 4,
+    "key_level": 16,
+    "keystone_ms": 1867260,
+    "rating": 426.0299987792969,
+    "region": "US",
+    "start_time": 1796815650134,
+    "zone": 64
+   },
+   {
+    "affixes": [
+     10,
+     9,
+     147
+    ],
+    "bonus": 0,
+    "code": "jWarfXdvpPxg8cKk",
+    "dungeon": "Iron Docks",
+    "enc": 161195,
+    "end_time": 1796815650137,
+    "fid": 4,
+    "key_level": 16,
+    "keystone_ms": 1867260,
+    "rating": 426.0299987792969,
+    "region": "US",
+    "start_time": 1796815650134,
+    "zone": 64
+   },
+   {
+    "affixes": [
+     10,
+     9,
+     147
+    ],
+    "bonus": 0,
+    "code": "M6Fgk4jyPHdXAq7T",
+    "dungeon": "Iron Docks",
+    "enc": 161195,
+    "end_time": 1797144537947,
+    "fid": 10,
+    "key_level": 16,
+    "keystone_ms": 1973560,
+    "rating": 318.95001220703125,
+    "region": "US",
+    "start_time": 1797144537941,
+    "zone": 66
+   },
+   {
+    "affixes": [
+     10,
+     9,
+     147
+    ],
+    "bonus": 0,
+    "code": "kw19KFrvN4nWhJ2Y",
+    "dungeon": "Iron Docks",
+    "enc": 161195,
+    "end_time": 1796922665224,
+    "fid": 21,
+    "key_level": 18,
+    "keystone_ms": 2102581,
+    "rating": 316.42999267578125,
+    "region": "CN",
+    "start_time": 1796922665215,
+    "zone": 66
+   }
+  ]
+ }
+}

@@ -29,7 +29,8 @@ name: Refresh Season 2 data
 #     days); the cap and the watchdog's backstop stay as they are. Changing it
 #     run the test.
 #   * quota_fraction -> WCL_QUOTA_FRACTION in every step that runs a client
-#     (Fetch, the background collectors), and the client reads the file
+#     (Fetch, the background collectors and, since 2026-12-21, the test
+#     realm's step), and the client reads the file
 #     itself when the variable is absent. The governor measures the ceiling
 #     against the ACCOUNT's live spend, so the sweep, the bundle, the
 #     collectors and the owner's own lookups from the vetting site together
@@ -503,6 +504,57 @@ jobs:
             && echo "::warning::export() over a §7.4 tripwire (fetch.export.* in build_health.txt)"
           true
 
+      # THE TEST REALM (PTR), a second source beside live (owner, 2026-12-21:
+      # "add back in a PTR toggle and start reading reports from PTR"; its
+      # switch is data/ptr.json and its paths are scripts/ptr_source.py). Its
+      # site files are built by the "Test realm" step further down, AFTER this
+      # run's deploy, into data/processed/ptr/site, which rides the journals
+      # cache: nothing the test realm does stands between a live fetch and its
+      # publish. So what a run publishes of the test realm is what the
+      # PREVIOUS run built, one hour behind, and it is carried into site/
+      # HERE, after the build and before the artifact is made, because the
+      # published site is exactly this run's site/ at the upload and nothing
+      # generated is in the checkout: a file not put there is not on the site
+      # after this run's deploy. A copy of a few small files, under a second.
+      #
+      # The page asks the test realm one question, ptr/meta.json, and draws
+      # its Live / PTR toggle only when the answer has rows. With the switch
+      # off, or nothing built yet, site/ptr/ holds that ONE file saying rows
+      # 0: the question is answered with a file and never with a 404, and a
+      # build left in the cache is not published once the switch is off. That
+      # answer is written first and the built files take its place only as a
+      # whole copy whose own meta.json reads as JSON, so no fault here leaves
+      # the site with a part of a build.
+      #
+      # continue-on-error and a short limit of its own: a fault in this step
+      # is a site published without the test realm, never a site that is not
+      # published. Same condition as the build it follows.
+      - name: Carry the test realm's files into the site
+        if: (steps.guard.outputs.journals == 'ok' || steps.guard.outputs.journals == 'fresh')
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          SRC=data/processed/ptr/site
+          TMP="${RUNNER_TEMP:-/tmp}/ptr_site"
+          none() { mkdir -p site/ptr; echo '{"v": 1, "source": "ptr", "rows": 0}' > site/ptr/meta.json; }
+          rm -rf site/ptr "$TMP"
+          none
+          if python scripts/ptr_source.py enabled && [ -f "$SRC/meta.json" ] \
+             && python -c 'import json, sys; sys.exit(0 if isinstance(json.load(open(sys.argv[1], encoding="utf-8")), dict) else 1)' "$SRC/meta.json" \
+             && cp -R "$SRC" "$TMP"; then
+            rm -rf site/ptr
+            if mv "$TMP" site/ptr; then
+              echo "test realm: the files of its last build are in site/ptr ($(du -sh site/ptr | cut -f1))"
+            else
+              none
+              echo "::warning::test realm: its built files could not be put into site/ptr; published with rows 0"
+            fi
+          else
+            echo "test realm: switched off (data/ptr.json), or no whole build in $SRC yet; site/ptr holds meta.json with rows 0 and nothing else"
+          fi
+          rm -rf "$TMP"
+          ls -la site/ptr
+
 
       # This workflow publishes ITS OWN checkout's site/, so a run that started
       # before a UI push republishes the OLD interface and silently reverts it --
@@ -574,6 +626,158 @@ jobs:
             echo "::group::$n (exit $RC, waited $(( $(date +%s) - T0 ))s)"; tail -n 40 "$BG/$n.log"; echo "::endgroup::"
             [ "$RC" = "0" ] || echo "::warning::background collector $n ended with '$RC'; building with the existing journal"
           done
+
+      # THE TEST REALM: COLLECT, THEN BUILD (owner, 2026-12-21; the switch is
+      # data/ptr.json, the paths scripts/ptr_source.py). scripts/fetch_ptr.py
+      # lists the test zones' reports and reads the runs it has not read;
+      # scripts/build_ptr.py runs the unchanged builder against them. Each
+      # reads the switch itself: with it off nothing is asked of Warcraft
+      # Logs and nothing is built.
+      #
+      # WHERE IT SITS, and why nowhere else:
+      #   * after the deploy: this run's live data is already published, so
+      #     the test realm can never make a live publish later. What is built
+      #     here is carried into site/ by the NEXT run (the "Carry" step
+      #     above): the page's test realm is one hour behind;
+      #   * after the wait: the keystone collector has joined, so one
+      #     Warcraft Logs client runs at a time and the hour's live spend is
+      #     counted before this one asks what is left. It spends only under
+      #     the cap every client has (WCL_QUOTA_FRACTION, the Cadence step's)
+      #     less the reserve in data/ptr.json: by standing rule the 5,500
+      #     points the next live run needs of the same window (the Folio
+      #     backfill, 2026-12-06). The switch sets it lower, down to
+      #     nothing, only for the first read described below; the cap
+      #     itself is never the switch's to move;
+      #   * before the prune and the save: all it journals is under
+      #     data/processed/ptr, inside the cache's path list as it stands, and
+      #     has to be on disk before "Save collection journals". The pruner
+      #     works by name in data/processed alone and never sees it. The
+      #     daily commit below takes its recovery seed (data/ptr);
+      #   * in a step of its own: a step's outputs belong to that step, so
+      #     nothing here can pass for the Fetch step's backlog, quota_reset_at
+      #     or backfill_on, which the Chain step reads. The files that carry
+      #     outputs and environment to later steps (JOB_START, which the Arm
+      #     step reads, is one) are taken out of this step's environment
+      #     before either script starts.
+      #
+      # WHEN IT RUNS: in an ordinary run that is green so far. success(), not
+      # the Arm step's !cancelled(): a run that has already failed wakes the
+      # watchdog in its last step and is retried at once, and the test realm
+      # must not stand between a failed live run and its retry. A gear
+      # refetch, a drain, its fresh / backfill runs and a bundle-backfill run
+      # leave every point and minute to what they were dispatched for.
+      #
+      # IT NEVER FAILS THE RUN. Each script ends with exit 0 on its own; `||`
+      # turns anything else into a warning; continue-on-error covers the
+      # shell itself.
+      #
+      # HOW LONG IT MAY TAKE. The collection's share of a run is the
+      # switch's `minutes`: 8 by standing rule, and up to 45 so that the
+      # first read of everything the test zones hold is done in one run
+      # instead of four (owner, 2026-12-21: "It is fine to completely block
+      # live runs to get this feature out sooner."). The step asks
+      # scripts/ptr_source.py for it in whole seconds and takes an answer
+      # that is not a whole number from 60 to 2700 as the standing 480.
+      #
+      # WHAT BOUNDS IT. The collector keeps to its share by itself and sends
+      # no request later than eight minutes before the next run's slot (it
+      # reads JOB_START and PERIOD_MIN). A script that hangs cannot stop
+      # itself, so the step keeps a clock over both scripts:
+      #   * the clock ends six minutes after the share (14 minutes at the
+      #     standing share, as before), and never later than five minutes
+      #     before the next run's slot, JOB_START + the period, the margin
+      #     the live collector's wall clock keeps under a burst. However long
+      #     the share, the prune, the save, the daily commit and the Arm step
+      #     that follow keep those five minutes before the slot;
+      #   * nor later than minute 70 of the job. The job's limit is 80
+      #     minutes in every run this step runs in, and a job stopped at its
+      #     limit is cancelled: the Arm step does not run and the cadence
+      #     waits for the watchdog. So a period over 75 minutes (2 h or more,
+      #     and the 4 h a missing or unreadable data/cadence.json gives)
+      #     counts as 75 here, and both scripts are handed that PERIOD_MIN:
+      #     the collector sends nothing after minute 67 and starts nothing
+      #     after minute 57, and the ten minutes after the step are the
+      #     prune's, the save's, the daily commit's, the chain's and the Arm
+      #     step's. At the hourly period, and under a burst of 75 minutes or
+      #     less, nothing changes;
+      #   * the last 60 s on the clock are the build's: the collector runs
+      #     under `timeout` with what is left less those 60 s. One that does
+      #     not go when told (ours ends the request in hand and exports
+      #     first) is killed 10 s later; a build is started only with its
+      #     60 s, so that hour is then not built and the files of the last
+      #     whole build stay;
+      #   * a collection is started only with 240 s of its own on the clock.
+      #     With less it is skipped this hour, a plain line says so, and the
+      #     build still runs: a healthy collector started with less would be
+      #     cut short, and a request cut off is paid for and asked again;
+      #   * a cancel reaches both scripts. GitHub cancels a step by signalling
+      #     its shell alone (SIGINT, SIGTERM 7.5 s later, a kill 2.5 s after
+      #     that), and `timeout` runs its script in a process group of its
+      #     own, so the script would hear neither: it would run on past the
+      #     step, write into data/processed while the journals are saved
+      #     (a file that changes while it is read can cost the whole save,
+      #     the live hour's journals with it), and a run it journaled after
+      #     the save would be asked of Warcraft Logs again. So each script
+      #     runs in the background, the shell passes INT and TERM on to it
+      #     as SIGTERM and waits for it: the collector ends the request in
+      #     hand and exports and is killed 10 s later if it has not, the
+      #     build stops at once, and nothing is started after a cancel;
+      #   * timeout-minutes is GitHub's, and stops the step without being
+      #     sure to stop a script. It is only the backstop: 55, over the
+      #     longest clock there can be (45 + 6 minutes, and 10 s for a
+      #     kill). The job's own limit is what it was.
+      - name: Test realm (collect and build)
+        if: success() && (steps.guard.outputs.journals == 'ok' || steps.guard.outputs.journals == 'fresh') && steps.fetch.outcome == 'success' && inputs.regear_min_key == '' && inputs.drain == '' && inputs.mode == '' && inputs.bundle_backfill == ''
+        continue-on-error: true
+        timeout-minutes: 55
+        env:
+          WCL_CLIENT_ID: ${{ secrets.WCL_CLIENT_ID }}
+          WCL_CLIENT_SECRET: ${{ secrets.WCL_CLIENT_SECRET }}
+          # the standing cap (data/cadence.json, 0.70), never a dispatch's
+          # own figure: the same line as the background collectors'
+          WCL_QUOTA_FRACTION: ${{ steps.cadence.outputs.quota_fraction }}
+          # a full hour ends the collection; it never sleeps for a window
+          WCL_MAX_SLEEP_S: "20"
+          # the Arm step's own figure, for the clock below
+          PERIOD_MIN: ${{ steps.cadence.outputs.period_min || 240 }}
+        run: |
+          unset GITHUB_OUTPUT GITHUB_ENV GITHUB_PATH GITHUB_STATE
+          C=""; CANCEL=""
+          trap 'CANCEL=1; [ -z "$C" ] || kill -TERM "$C" 2>/dev/null || true' INT TERM
+          SHARE=$(python3 scripts/ptr_source.py seconds 2>/dev/null) || SHARE=480
+          case "$SHARE" in ''|*[!0-9]*|0*|?????*) SHARE=480 ;; esac
+          if [ "$SHARE" -lt 60 ] || [ "$SHARE" -gt 2700 ]; then SHARE=480; fi
+          NOW=$(date +%s)
+          case "${JOB_START:-}" in ''|*[!0-9]*) JOB_START=$NOW ;; esac
+          case "${PERIOD_MIN:-}" in ''|*[!0-9]*) PERIOD_MIN=240 ;; esac
+          P=$(( PERIOD_MIN < 75 ? PERIOD_MIN : 75 ))
+          END=$(( NOW + SHARE + 360 )); SLOT=$(( JOB_START + P * 60 - 300 ))
+          if [ "$SLOT" -lt "$END" ]; then END=$SLOT; fi
+          LEFT=$(( END - NOW )); ROOM=$(( LEFT - 60 ))
+          echo "test realm: ${LEFT}s on this step's clock (a share of ${SHARE}s, $(( (NOW - JOB_START) / 60 )) min into the job, a run every ${PERIOD_MIN} min)"
+          bounded() {   # bounded <seconds> <script>: under `timeout`, in the background so that a cancel reaches it
+            [ -z "$CANCEL" ] || return 0
+            PERIOD_MIN=$P timeout -k 10 "$1" python -u "$2" & C=$!
+            [ -z "$CANCEL" ] || kill -TERM "$C" 2>/dev/null || true
+            RC=0; wait "$C" || RC=$?
+            while [ -n "$CANCEL" ] && kill -0 "$C" 2>/dev/null; do RC=0; wait "$C" || RC=$?; done
+            C=""; return "$RC"
+          }
+          if [ "$ROOM" -ge 240 ]; then
+            bounded "$ROOM" scripts/fetch_ptr.py \
+              || echo "::warning::test realm: the collector ended with exit $? (124 and 137 mean this step's clock stopped it); what it journaled is kept and the next hour carries on"
+          else
+            echo "test realm: the collection is skipped this hour: ${LEFT}s left on the clock, and it is started only with 240 of its own beside the build's 60"
+          fi
+          if [ -n "$CANCEL" ]; then echo "test realm: this run is being cancelled; what the collector journaled is kept, and the build is not started"; exit 0; fi
+          LEFT=$(( END - $(date +%s) ))
+          if [ "$LEFT" -ge 60 ]; then
+            bounded "$LEFT" scripts/build_ptr.py \
+              || echo "::warning::test realm: the build ended with exit $? (124 and 137 mean this step's clock stopped it); the files of its last whole build stay"
+          else
+            echo "test realm: not built this run: ${LEFT}s left on the clock, a build is started only with 60"
+          fi
+          true
 
       # RETENTION: disk keeps RETENTION_DISK_DAYS measured from the newest row
       # on disk -- strictly wider than the page's window. The numbers live in
@@ -696,6 +900,27 @@ jobs:
           git add data/names_icons.json data/names_spells.json data/trait_geometry.json 2>/dev/null || true
           # icon images sync_icons copied into site/ this run (grow-only, tiny)
           git add site/icons 2>/dev/null || true
+          # The test realm's recovery seed (2026-12-21): data/ptr/, six small
+          # gzip files scripts/fetch_ptr.py rewrites when their content has
+          # changed. They are to the test realm what data/checkpoints is to
+          # live: after a lost cache, what keeps a run from being pulled from
+          # Warcraft Logs a second time. Guarded like the lines above: the
+          # folder is not there until the first collection. And held to the
+          # rule above, because the push below is not guarded: nothing over
+          # 95 MB is staged from it, the seed then stays out and it is said.
+          # Nothing but this daily export commits under data/ptr, and the test
+          # realm is retired by its switch (data/ptr.json) alone, never by
+          # removing the folder: a commit there that lands while a run is in
+          # flight makes this run's replay below conflict, which skips its
+          # WHOLE export, the live CSV and done-set with it, until the next
+          # run; and while the switch is on the collector writes it again.
+          PTR_BIG=""
+          for f in data/ptr/*; do if too_big "$f"; then PTR_BIG="$f"; fi; done
+          if [ -n "$PTR_BIG" ]; then
+            echo "::warning::$PTR_BIG is $(du -h "$PTR_BIG" | cut -f1), over GitHub's 100 MB file limit; the test realm's seed (data/ptr) is NOT committed"
+          else
+            git add data/ptr 2>/dev/null || true
+          fi
           # The gear/talent journal is an order of magnitude bigger than the
           # rest (53 MB and climbing) and git keeps every version forever, so
           # it rides once a week rather than daily. Monday is the first daily

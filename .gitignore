@@ -61,6 +61,17 @@ docs/baselines.json.gz
 site/runs/
 docs/runs/
 
+# the test realm's published files (2026-12-21): scripts/build_ptr.py builds
+# them into data/processed/ptr/site and refresh.yml copies that folder here
+# just before the upload. Never committed. What IS committed of the test
+# realm: the switch data/ptr.json and the recovery seed data/ptr/, which the
+# daily export stages with `git add data/ptr` -- an ignore line that caught
+# either would stop that without a word (scripts/test_ptr_workflow.py).
+site/ptr/
+docs/ptr/
+# transient: a seed file is written beside its place and then renamed
+data/ptr/*.tmp
+
 # agent scratch: verification agents serve site/ on ad-hoc ports and redirect
 # server output beside the repo root. Transient, never part of a build.
 srv*.log

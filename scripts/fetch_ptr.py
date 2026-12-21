@@ -17,7 +17,7 @@ the Folio's pause switch (data/folio.paused or FOLIO=off pauses the test realm's
 It is one process, run once an hour by its own workflow step after the live site is published, and it runs five
 stages in this order:
 
-  restore  when the state is absent (a lost cache) and the committed seed in data/ptr/ is there, the five seed
+  restore  when the state is absent (a lost cache) and the committed seed in data/ptr/ is there, the six seed
            files are unpacked into their places. Never over a file that exists.
   sweep    per zone of the switch: the zone's reports that started in the last 24 days are listed (five pages
            to a request, walked until has_more_pages is false; a page that comes back null is an error for
@@ -30,40 +30,91 @@ stages in this order:
            of one run collapsed BEFORE a point is spent on them, newest first, eight to a request. The answer
            is written to raw/summaries.jsonl first, then parsed; the player rows and gear records reach disk
            before the run's OK marker.
-  prune    rows, gear records and raw answers of runs that started before the window leave; the markers, the
-           run list and the report list are kept 60 days, so that a run whose rows have left is not found a
-           second time.
+  prune    rows, gear records and raw answers of runs that started before the window leave; the run list and
+           the report list are kept 60 days. The markers are never pruned.
   export   the CSV the builder reads (the columns of the live CSV, in its order), the timers found from the
            in-game ratings, the names the logs themselves give, the health lines, and the committed seed.
 
 WHAT KEEPS IT BEHIND THE LIVE RUN.
   * One request at a time, each sent only while the governor HAS a reading of the account's points and
-    spent + this request's reservation + the switch's reserve stays under the hour's ceiling (the reserve is
-    never under 5,500: what an hourly live run needs of the window). Nothing is sent blind.
-  * Its own clock: the switch's minutes, and never past 52 minutes into the job (JOB_START). Started more
-    than 42 minutes into the job it collects nothing. While it runs, that clock is the governor's deadline and
-    the client may not sleep longer than 20 seconds, so a refused admission or an HTTP 429 ends the collection
-    instead of waiting for a window.
-  * Two failed requests in a row end the collection for the hour.
+    spent + this request's reservation + the switch's reserve stays under the hour's ceiling. Nothing is sent
+    blind. The standing reserve is 5,500 points (what an hourly live run needs of the window), and that is
+    what a switch naming none, or one that is not a number, gets. The switch may name less, down to nothing
+    (owner, 2026-12-21, for the first read of everything the test zones hold: "It is fine to completely block
+    live runs to get this feature out sooner."). With a reserve of nothing the hour's ceiling itself is the
+    bound: a request is still never sent when spent + its reservation would reach it, and the client keeps
+    its own margin under it (400 points, scripts/wcl_client.py) as it does for every collector.
+  * Its own clock: the switch's minutes, and never later than eight minutes before the next run's slot
+    (JOB_START + PERIOD_MIN; minute 52 of an hourly job). Started less than eighteen minutes before that slot
+    (later than minute 42 of an hourly job) it collects nothing. While it runs, that clock is the governor's
+    deadline and the client may not sleep longer than 20 seconds, so a refused admission or an HTTP 429 ends
+    the collection instead of waiting for a window.
+  * Two failed requests in a row end the collection for the hour: a page of a listing, a fight list, a run
+    asked alone outside a split (its ways together are one failure). A Summary request of several runs is
+    not one of them: it is split, below. After a request that failed whole and does not end the hour, the
+    collection waits 15 seconds (never past its clock, never after a stop signal) before it sends the next:
+    a burst of 5xx a few seconds long passes, and waiting costs no point.
+  * A stop signal (the step's timeout, a cancel) ends it after the request in hand: from the signal on the
+    client sends nothing, not even the second try of a request that just failed (a request cut off by the
+    kill that follows is paid for and lost), and the prune, the export and the seed still run.
   * It never exits non-zero for what the data or the network did. An exception is printed as a workflow
     warning, the journals are closed and the export is still tried.
 
+A REQUEST THAT FAILS WHOLE DOES NOT HOLD THE STAGE. A request fails whole when the client gives it up (a
+network error or a timeout, a 5xx, a refusal of the query itself). Its runs have no answer and no marker, so
+the same eight would head the queue again the next hour, and one run whose answer always breaks its request
+would stop the whole collection every hour. So:
+  * the runs of a request that failed whole are asked again at once, each ALONE and once, with the Omnium
+    Folio where the request carried it. Always: whatever failed just before it, the request itself does not
+    end the hour as the second of two failures in a row;
+  * a run that fails alone with the Folio is asked once more without it, the live collector's standing rule
+    for a marked request (scripts/folio.py). If that answers, the run is journaled without a Folio and
+    counted (folio.dropped). It is not a second pull: the first request returned nothing;
+  * a run that fails every way it was asked stays without a marker, is counted (runs.unanswered) and gets a
+    try recorded in state/tries.json. So does a run whose request was answered without its table (or with
+    an error under it that is not final). A run that holds a try is asked LAST from then on, alone and once
+    each way, after every run that never failed: it never again stands in front of the others or shares a
+    request with them. Its failures there do not end the hour. One that holds six tries is asked once a day
+    from then on, in the day's first UTC hour;
+  * when the first two runs of such a request both fail alone and nothing of it has answered, it is the
+    service and not a run: the collection ends for the hour (stopped=errors). A try means "the service
+    answered others and not this run": when a split ends the hour (that rule, the clock, the reserve, a
+    signal) before any of its runs answered, the tries it recorded are taken back;
+  * when every run of such a request answers alone as it was first asked, the request as a whole was too
+    much: the rest of the hour asks half as many runs at a time (8, 4, 2, 1).
+
 NO RUN IS PULLED TWICE.
   * state/done.txt holds a marker for every run that was answered: OK, or FAILED with why. A FAILED marker is
-    written when the report itself is gone or private (the error sits on the report), or when the answer does
-    not parse. Anything else leaves the run for the next hour.
+    written when the report itself is gone or private (the error sits on the report), when the answer does
+    not parse (whatever the parser raised: its class heads the why), and, without a request, when the fight
+    list shows the key's fight spanning less than a minute (the Iron Docks logs of 2026-12: their table is
+    empty). Anything else leaves the run for the next hour. A marker is never removed: the file is never
+    rewritten, only appended to (fleet/checklist.md, item 202); the one thing ever cut from it is a torn
+    last line that holds no whole marker (repair_tail), before the next marker is appended.
+  * The uploads of one run are collapsed before a point is spent on them (distinct), over every run on the
+    list and not the window alone, so a copy that has just left the window still stands for its run. A copy
+    whose answer came stands for its run even when the answer did not parse: another upload of that run is
+    never asked. A copy that pulled nothing (its report gone or private, its fight too short) gives way.
   * The answer is kept as it came (raw/summaries.jsonl) BEFORE it is parsed. At the start of every fetch stage
     a run that has no OK marker and whose answer is held is parsed again from the raw journal, without a
-    request: after a process killed between the answer and its marker, and after a parser fault is mended.
+    request: after a process killed between the answer and its marker, and after a parser fault is mended. A
+    held answer that does not parse there is marked FAILED like one that came this hour.
   * When at least half of twenty or more runs fetched in one hour fail to parse, that is a fault in the code
-    and not in the reports: the stage stops, a workflow warning is printed and NO FAILED marker of that hour is
-    written. The answers are in the raw journal and are parsed from there once the fault is mended.
-  * The seed in data/ptr/ (the report list, the run list, the markers, the rows, the gear) is written every
-    run and committed with the daily export. After a lost cache it is what is restored.
+    and not in the reports: the stage stops and a workflow warning is printed. Their FAILED markers are
+    written all the same: a FAILED run whose answer is held is parsed again from the raw journal every hour
+    and journaled once the fault is mended, and after a lost cache its marker in the seed keeps it from being
+    asked a second time.
+  * The seed in data/ptr/ (the report list, the run list, the markers, the rows, the gear, the names) is
+    written every run and committed with the daily export. After a lost cache it is what is restored. A
+    state older than the seed (a cache whose save failed while the daily commit went through) takes the
+    seed's markers it lacks, with their run lines, rows and gear. data/ptr/raw.jsonl.gz, when it is there,
+    is restored with the rest and never written: the answers of the first read of 2026-12-21.
+  * No text can stop a write: the raw journal keeps a character UTF-8 cannot hold (a lone surrogate, which
+    JSON allows as an escape) as its escape, and reads back the same; every other file writes "?" for it.
 
 Command line: no argument runs the hour's collection. --stage export does the restore, the prune and the
 export alone and sends no request (it leaves the health lines of the last collection as they are).
---minutes N replaces the switch's minutes (clamped to the same 1..12).
+--minutes N replaces the switch's minutes (clamped as the switch's are, scripts/ptr_source.py: 1..45).
 """
 from __future__ import annotations
 
@@ -91,20 +142,44 @@ import fetch_data as fd             # noqa: E402  its request, its parser, its e
 
 DAY_MS = retention.DAY_MS
 KEEP_DAYS = retention.RETENTION_DISK_DAYS   # 24: rows, gear and raw answers, the period live keeps
-SMALL_KEEP_DAYS = 60                # the markers, the run list and the report list: tiny, and a marker that
-                                    # left with its rows would let the run be pulled again
+SMALL_KEEP_DAYS = 60                # the run list and the report list: tiny, and a run that left its list with
+                                    # its rows would be found again as new. The MARKERS are never pruned
 LIST_PAGES = 5                      # pages of a zone's report list in one request
 LIST_LIMIT = 100                    # reports a page
 LIST_PAGES_MAX = 400                # a list still going after this many pages is taken as incomplete
 FIGHTS_BATCH = 15                   # reports whose fight list is read in one request
 SUMMARY_BATCH = 8                   # runs in one request, as the live stage sends them
+SENDS = 2                           # times the client sends a request before it gives it up as failed whole
+SENDS_ALONE = 1                     # ... a run asked alone: once, then once more without the Folio
+SPLIT_PROOF = 2                     # runs of a failed request that fail alone, nothing answered: the service
 FAILS_STOP = 2                      # failed requests in a row that end the hour's collection
-LATE_START_S = 42 * 60              # started later than this into the job: nothing is collected
-JOB_END_S = 52 * 60                 # no request later than this into the job
+FAIL_PAUSE_S = 15.0                 # the wait after a request that failed whole, before the next is sent
+TRIES_DAILY = 6                     # a run that holds this many tries is asked once a day, in its first UTC hour
+PERIOD_MIN_DEFAULT = 60.0           # minutes between two runs when the environment names no PERIOD_MIN
+JOB_END_BEFORE_S = 8 * 60           # no request later than this before the next run's slot (minute 52 of 60)
+LATE_BEFORE_S = 18 * 60             # started later than this before the next slot: nothing is collected (42)
 SLEEP_CAP_S = 20.0                  # the longest the client may sleep; a wait for the window is always longer
+TRIES_NAME = "tries.json"           # in the state folder: {code:fid: times the run failed every way it was asked}
+# In the seed folder, restore-only: the raw journal of the first read of 2026-12-21 (run 50777450942), committed
+# once. A restore unpacks it with the seed's files; nothing here ever writes it.
+RAW_SEED_NAME = "raw.jsonl.gz"
 SYSTEMIC_MIN, SYSTEMIC_SHARE = 20, 0.5
-DEDUPE_GAP_MS = fd.DEDUPE_START_GAP_MS      # two uploads of one run start within this of each other (120 s)
-PARSE_ERRORS = (ValueError, KeyError, TypeError, AttributeError)    # what the live stage records as FAILED
+# Two uploads of one run: the same encounter, level and keystone clock, and starts within DEDUPE_GAP_MS of each
+# other (the live collector's 120 s, fetch_data.dedupe_fights). A start is the uploader's own log clock, and on
+# the test realm those differ by up to five minutes for one run (four real pairs, 132 to 302 s, 2026-12-21),
+# while the keystone clock, the game's own, is the same to the millisecond in every upload (633 pairs; none
+# differs by 1 to 1,000 ms). So when the clock carries milliseconds it is the run's identity, and uploads are
+# chained within DEDUPE_GAP_SAME_MS; a clock in whole seconds (28 of 1,316 real keys) keeps the live rule.
+DEDUPE_GAP_MS = fd.DEDUPE_START_GAP_MS
+DEDUPE_GAP_SAME_MS = 15 * 60_000
+SHORT_FIGHT_MS = 60_000             # a completed key whose fight list spans less than this has an empty table
+# Whatever the parser raises on one answer is that answer's: a FAILED marker carrying the exception's class.
+# (The live stage catches four classes; here a fifth, such as the OverflowError of a number written 1e400,
+# would stop every hour on the same held answer.) A fault in the code is the systemic rule's to catch.
+PARSE_ERRORS = (Exception,)
+# The why of a FAILED marker written for an answer that came and did not parse: "ValueError: no damage data".
+# Such a run WAS pulled. A report that is gone or private, or a fight too short to have a table, pulled nothing.
+ANSWERED_WHY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*:(\s|$)")
 
 # THE TIMER, FROM THE IN-GAME RATING. Warcraft Logs has no par time for a test zone (keystoneBonus is 0 on
 # every key), but the rating the game gives a key of +10 or above is a function of the clock and the timer
@@ -145,17 +220,29 @@ def now() -> float:
     return time.time()
 
 
+def _printable(msg: str) -> str:
+    """A line any stdout can take: a character UTF-8 cannot hold (a lone surrogate) as its escape."""
+    return msg.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def say(msg: str) -> None:
-    print(f"[ptr] {msg}", flush=True)
+    print(_printable(f"[ptr] {msg}"), flush=True)
 
 
 def warn(msg: str) -> None:
-    print(f"::warning::[ptr] {msg}", flush=True)
+    print(_printable(f"::warning::[ptr] {msg}"), flush=True)
 
 
 def _handle_stop(signum, frame) -> None:
+    """The step's timeout or a cancel. ask() sends nothing more; and the governor's deadline, which is the
+    hour's own clock while the collection runs (collect() puts it back after), ends now, so the client does
+    not send again a request that has just failed: that second send would go out after the signal, and the
+    kill that follows the signal by ten seconds would take its paid answer with it."""
     global STOP
     STOP = True
+    q, t = wcl.QUOTA, wcl.time.time()
+    if q.deadline is not None and q.deadline > t:
+        q.deadline = t
     say(f"signal {signum} received: the request in hand is the last, then the export")
 
 
@@ -268,14 +355,15 @@ def read_jsonl(path: pathlib.Path):
 
 def write_atomic(path: pathlib.Path, data, tmp_dir: pathlib.Path | None = None) -> None:
     """A temp file, then a replace: a reader never sees half a file. The temp file sits beside the target, or
-    in tmp_dir when the target's folder is one a kill must leave clean."""
+    in tmp_dir when the target's folder is one a kill must leave clean. Text is written with "?" for a
+    character UTF-8 cannot hold, so no name in an answer can stop the write (nor reach a reader of the file)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     if tmp_dir is not None:
         tmp_dir.mkdir(parents=True, exist_ok=True)
         tmp = tmp_dir / (path.name + ".tmp")
     if isinstance(data, str):
-        tmp.write_text(data, encoding="utf-8")
+        tmp.write_text(data, encoding="utf-8", errors="replace")
     else:
         tmp.write_bytes(data)
     os.replace(tmp, path)
@@ -368,7 +456,9 @@ def raw_keys() -> set:
 
 
 def load_raw(keys: set) -> dict:
-    """{code:fid -> the raw line} for the runs asked for. Only their lines are parsed; a torn one is not there."""
+    """{code:fid -> the raw line} for the runs asked for. Only their lines are parsed; a torn one is not there.
+    A whole line is there whatever its table holds: an answer that is not a table is the parser's to refuse
+    (a FAILED marker), never a reason to buy it again."""
     out: dict = {}
     if not keys:
         return out
@@ -385,23 +475,72 @@ def load_raw(keys: set) -> dict:
                     rec = json.loads(line)
                 except ValueError:
                     continue
-                if isinstance(rec, dict) and isinstance(rec.get("table"), dict):
+                if isinstance(rec, dict) and "table" in rec:
                     out[key] = rec
     except FileNotFoundError:
         pass
     return out
 
 
+def tries_file() -> pathlib.Path:
+    """state/tries.json, beside the markers. It rides the cache and is not in the seed: after a lost cache a
+    run that cannot be answered shares one more request with seven others, and is known again."""
+    return src.STATE_DIR / TRIES_NAME
+
+
+def load_tries() -> dict:
+    """{code:fid: n}: the runs that failed every way they were asked, and in how many hours. A file that is
+    absent or unreadable holds none, and an entry that is not a count is not one (JSON may say Infinity,
+    which int() would raise on): the worst of that is one more shared request for each such run."""
+    try:
+        doc = json.loads(tries_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    return {k: int(n) for k, n in doc.items() if isinstance(k, str) and _num(n) and 1 <= n < 1e9}
+
+
+def save_tries(tries: dict) -> None:
+    write_atomic(tries_file(), json.dumps(tries, sort_keys=True, separators=(",", ":"), ensure_ascii=False))
+
+
+def tries_kept(tries: dict, window: dict, done: dict) -> dict:
+    """The tries that still say something: of a run inside the window that has no marker. A run that got
+    its marker was answered after all; one that left the window is never asked again."""
+    return {k: n for k, n in tries.items() if k in window and k not in done}
+
+
 # ---------------------------------------------------------------------------------------------------------
 # the clock and the request
 # ---------------------------------------------------------------------------------------------------------
 
+def job_bounds(env=None) -> tuple[float, float]:
+    """(seconds into the job after which no request is sent, seconds into the job after which a start is
+    too late): eight and eighteen minutes before the next run's slot.
+
+    The slot is JOB_START + the period in force, and the period is the workflow's PERIOD_MIN (minutes: 60
+    at the standing cadence, 30 or 15 under a burst in data/cadence.json). The live run's own steps follow
+    this one (the cache save, the daily commit, arming the next slot) and need those eight minutes; the
+    ten between the two bounds are the least a collection is worth starting for. At the hourly period they
+    are minutes 52 and 42. A period of 15 leaves 7 and none: nothing is collected under such a burst. A
+    PERIOD_MIN that is absent, not a number or not above zero is the hourly period."""
+    env = os.environ if env is None else env
+    try:
+        period = float(env.get("PERIOD_MIN") or 0)
+    except (TypeError, ValueError):
+        period = 0.0
+    if not 0 < period < float("inf"):
+        period = PERIOD_MIN_DEFAULT
+    return period * 60.0 - JOB_END_BEFORE_S, period * 60.0 - LATE_BEFORE_S
+
+
 def clock(start_s: float, minutes: float, env=None) -> tuple[float, bool]:
     """(the instant after which no request is sent, started too late).
 
-    The switch's minutes from now, and never past 52 minutes into the job: the live run's own steps (the cache
-    save, the daily commit, arming the next hour) follow this one. Started more than 42 minutes into the job,
-    the hour is the live run's and nothing is collected."""
+    The switch's minutes from now, and never past the job's own bound (job_bounds: minute 52 of an hourly
+    job). Started later than the second bound (minute 42), the time left is the live run's and nothing is
+    collected. Without a JOB_START only the minutes bound it."""
     env = os.environ if env is None else env
     t_end = start_s + minutes * 60.0
     try:
@@ -410,7 +549,8 @@ def clock(start_s: float, minutes: float, env=None) -> tuple[float, bool]:
         job = 0.0
     if not job > 0 or job != job or job == float("inf"):
         return t_end, False
-    return min(t_end, job + JOB_END_S), (start_s - job) > LATE_START_S
+    end_s, late_s = job_bounds(env)
+    return min(t_end, job + end_s), (start_s - job) > late_s
 
 
 class Hour:
@@ -420,19 +560,27 @@ class Hour:
         self.sw, self.client, self.t_end = sw, client, t_end
         self.reserve = float(sw["reserve"])
         self.fails_row = 0          # failed requests in a row
+        self.batch = SUMMARY_BATCH  # runs to a request; halved when a request proves too much as a whole
         self.n: Counter = Counter()
         self.points = 0.0           # what the account's spend rose by across this module's requests
         self.listed: set = set()    # report codes listed this hour
         self.incomplete: list = []  # zones whose list did not come whole this hour
 
 
-def ask(hour: Hour, query: str, est: float):
-    """One request to Warcraft Logs. The answer's data; None when the request failed whole (its work stays
-    for the next hour); Stop when the hour's collection ends here.
+def ask(hour: Hour, query: str, est: float, sends: int = SENDS, counted: bool = True):
+    """One request to Warcraft Logs. The answer's data; None when the request failed whole (no answer, no
+    marker: what it asked for is asked again, see fetch); Stop when the hour's collection ends here.
 
     THE RESERVE: the request is sent only while the governor has a reading of the account's points and
     spent + this request's reservation + the reserve is under the ceiling. The points are the ACCOUNT's, so
-    what the live run spent this hour, and the owner's own lookups, are in the reading."""
+    what the live run spent this hour, and the owner's own lookups, are in the reading. With a reserve of
+    nothing that is the ceiling itself: a request whose reservation would reach it is not sent.
+
+    sends is how often the client sends the text before it gives the request up (its fail_after). counted
+    says whether a failure is one of the two in a row that end the hour: not for a Summary request of
+    several runs (it is split) nor for a run asked alone (it is one failure whichever ways it was asked),
+    where the fetch stage has rules of its own. An answer ends a row of failures either way. A failure that
+    does not end the hour is followed by a pause (pause()) before anything else is sent."""
     if STOP:
         raise Stop("deadline", "a stop signal")
     if now() >= hour.t_end:
@@ -445,22 +593,36 @@ def ask(hour: Hour, query: str, est: float):
                               f"for the next request, {hour.reserve:,.0f} kept under the ceiling of {q.ceiling:,.0f}")
     before = q.spent
     try:
-        data = hour.client.query(query, est_cost=est, fail_after=2)
+        data = hour.client.query(query, est_cost=est, fail_after=sends)
     except wcl.QuotaDeadline as e:
-        raise Stop("deadline" if now() >= hour.t_end else "reserve",
+        raise Stop("deadline" if STOP or now() >= hour.t_end else "reserve",
                    f"the client stopped instead of waiting ({_one_line(e)})") from None
     except RuntimeError as e:
         hour.n["requests.failed"] += 1
-        hour.fails_row += 1
-        say(f"a request failed whole ({_one_line(e)}); what it asked for waits for the next hour")
-        if hour.fails_row >= FAILS_STOP:
-            raise Stop("errors", f"{hour.fails_row} requests in a row failed") from None
+        say(f"a request failed whole ({_one_line(e)})")
+        if counted:
+            hour.fails_row += 1
+            if hour.fails_row >= FAILS_STOP:
+                raise Stop("errors", f"{hour.fails_row} requests in a row failed") from None
+        pause(hour, FAIL_PAUSE_S)
         return None
     hour.fails_row = 0
     hour.n["requests"] += 1
     after = wcl.QUOTA.spent
     hour.points += (after - before) if after >= before else after      # a smaller reading: the window rolled
     return data
+
+
+def pause(hour: Hour, seconds: float) -> None:
+    """Wait before the next request after one that failed whole: a burst of 5xx a few seconds long (two
+    failures in a row within it would end the hour) passes, and waiting costs no point. Never past the
+    hour's clock, and a second at most after a stop signal: the wait is cut in one-second sleeps, the
+    number of them fixed before the first, so it ends whatever the clock does meanwhile."""
+    left = min(float(seconds), max(0.0, hour.t_end - now()))
+    while left > 0 and not STOP:
+        step = min(1.0, left)
+        time.sleep(step)
+        left -= step
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -471,21 +633,33 @@ def seed_order() -> list:
     """The seed's files in the order they are written, and unpacked: the report list (it says which fight
     lists were read) after the run list those runs are in, and the markers last, after the rows they stand
     for. A seed caught half written, or a restore killed half way, then never says more than it holds: a
-    marker without its rows would keep a run off the page for good, and it would never be asked again."""
+    marker without its rows would keep a run off the page for good, and it would never be asked again.
+
+    Every other file of scripts/ptr_source.py's list keeps the place the list gives it, before those two:
+    the run list, the rows, the gear, the names. A file added to the list later lands there as well."""
     last = (src.REPORTS_FILE, src.DONE_FILE)
     return sorted(src.SEED_FILES, key=lambda nd: last.index(nd[1]) + 1 if nd[1] in last else 0)
+
+
+def restore_order() -> list:
+    """seed_order(), and the restore-only raw journal (RAW_SEED_NAME) just before the report list and the
+    markers: a restore killed after the markers is not taken up again, so everything comes before them."""
+    files = seed_order()
+    at = next((i for i, (_n, dst) in enumerate(files) if dst in (src.REPORTS_FILE, src.DONE_FILE)), len(files))
+    return files[:at] + [(RAW_SEED_NAME, src.RAW_FILE)] + files[at:]
 
 
 def restore() -> bool:
     """Unpack the committed seed when the state is absent (the cache was lost). True when it did.
 
     The markers are the witness: no state/done.txt and a seed of it. A file that exists is never written
-    over, and the markers are unpacked LAST, so a restore that is killed half way is taken up again."""
+    over, and the markers are unpacked LAST, so a restore that is killed half way is taken up again. The raw
+    journal of the first read (RAW_SEED_NAME) is unpacked with the rest when the seed folder holds it."""
     seed_done = next(src.SEED_DIR / name for name, dst in src.SEED_FILES if dst == src.DONE_FILE)
     if src.DONE_FILE.exists() or not seed_done.exists():
         return False
-    n = 0
-    for name, dst in seed_order():
+    n = raw = 0
+    for name, dst in restore_order():
         gz = src.SEED_DIR / name
         if not gz.exists() or dst.exists():
             continue
@@ -500,10 +674,75 @@ def restore() -> bool:
             tmp.unlink(missing_ok=True)
             continue
         os.replace(tmp, dst)
-        n += 1
+        if name == RAW_SEED_NAME:
+            raw = 1
+        else:
+            n += 1
     say(f"the state was absent (a lost cache): {n} of {len(src.SEED_FILES)} files restored from the committed "
-        f"seed in {src.SEED_DIR.name}/")
+        f"seed in {src.SEED_DIR.name}/" + (", and the raw answers of the first read" if raw else ""))
     return True
+
+
+def _append_lines(path: pathlib.Path, lines: list) -> None:
+    """Whole lines (bytes) at the end of an append-only file, its torn tail repaired first."""
+    if not lines:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    repair_tail(path)
+    with path.open("ab") as fh:
+        for ln in lines:
+            fh.write(ln if ln.endswith(b"\n") else ln + b"\n")
+
+
+def reconcile() -> int:
+    """The seed's markers that the state lacks, taken into it with their runs' lines, rows and gear: how many.
+
+    The state rides the Actions cache and the seed the daily commit. When a run's cache save fails and its
+    daily commit goes through (a re-run attempt whose cache key is taken already, a save that failed), the
+    next run restores a state OLDER than the seed beside it, and restore() does not unpack a seed over a
+    state: every run fetched in between would be asked a second time. So the seed's markers the state lacks
+    come in, after their runs' lines and their rows and gear (only for a run the state holds none of), the
+    markers last as everywhere. An ordinary hour reads the seed's markers and nothing else: the seed is
+    written from the state, so the state already holds every one of them."""
+    seed_done = next(src.SEED_DIR / name for name, dst in src.SEED_FILES if dst == src.DONE_FILE)
+    if not src.DONE_FILE.exists() or not seed_done.exists():
+        return 0
+
+    def seed_lines(dst: pathlib.Path) -> list:
+        name = next((n for n, d in src.SEED_FILES if d == dst), None)
+        try:
+            return gzip.decompress((src.SEED_DIR / name).read_bytes()).splitlines() if name else []
+        except (OSError, EOFError, ValueError) as e:
+            warn(f"the seed file {name} could not be read ({type(e).__name__}); what it holds is not taken in")
+            return []
+
+    have = load_done()
+    lack: dict = {}
+    for line in seed_lines(src.DONE_FILE):
+        parts = line.decode("utf-8", "replace").split("\t")
+        if len(parts) >= 2 and ":" in parts[0] and parts[1] in ("OK", "FAILED") and parts[0] not in have:
+            lack[parts[0]] = line           # the last marker of a run stands
+    if not lack:
+        return 0
+
+    def key_of(line: bytes, code: str, fid: str):
+        try:
+            rec = json.loads(line)
+            return f"{rec.get(code)}:{rec.get(fid)}" if isinstance(rec, dict) else None
+        except ValueError:
+            return None
+
+    runs = load_runs()
+    _append_lines(src.RUNS_FILE, [ln for ln in seed_lines(src.RUNS_FILE)
+                                  if (k := key_of(ln, "code", "fid")) in lack and k not in runs])
+    for dst in (src.PLAYERS_FILE, src.GEAR_FILE):
+        held = {f"{r.get('report_code')}:{r.get('fight_id')}" for r in read_jsonl(dst)}
+        _append_lines(dst, [ln for ln in seed_lines(dst)
+                            if (k := key_of(ln, "report_code", "fight_id")) in lack and k not in held])
+    _append_lines(src.DONE_FILE, list(lack.values()))
+    say(f"the state is older than the committed seed: {len(lack):,} marker(s) it lacked taken from the seed, "
+        f"with their runs' lines, rows and gear; none of those runs is asked again")
+    return len(lack)
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -623,7 +862,7 @@ def sweep(hour: Hour, reports: dict, runs: dict) -> None:
         say(f"{reopened} report(s) hold keys on an encounter the switch now names: read again")
     src.RUNS_FILE.parent.mkdir(parents=True, exist_ok=True)
     repair_tail(src.RUNS_FILE)
-    runs_fh = src.RUNS_FILE.open("a", encoding="utf-8")
+    runs_fh = src.RUNS_FILE.open("a", encoding="utf-8", errors="replace")
     try:
         for zone in sw["zones"]:
             listed, whole = list_zone(hour, zone, lo_ms, now_ms)
@@ -708,7 +947,8 @@ def window_of(runs: dict, now_ms: float) -> tuple[float, float, dict]:
 
 def rank_of(key: str, done: dict, held: set) -> int:
     """Where a copy of a run stands: 0 journaled OK; 1 answered, the answer held in the raw journal, no marker;
-    2 not asked yet; 3 FAILED with its answer held (it did not parse); 4 FAILED, its report gone."""
+    2 not asked yet; 3 FAILED with its answer held (it did not parse); 4 FAILED with no answer held (its report
+    gone or private, its fight too short to ask for, or an answer that left with a lost cache)."""
     status = done.get(key, ("", ""))[0]
     if status == "OK":
         return 0
@@ -717,46 +957,87 @@ def rank_of(key: str, done: dict, held: set) -> int:
     return 3 if key in held else 4
 
 
-def distinct(window: dict, done: dict, held: set) -> tuple[list, int]:
-    """([one key per run], uploads collapsed into another): re-uploads of one run are collapsed BEFORE a point
-    is spent on them.
+def too_short(run: dict) -> bool:
+    """A completed key whose fight list spans less than a minute: the log holds no fight to speak of (the Iron
+    Docks uploads of 2026-12: 3 to 9 ms against keystone clocks of half an hour) and its Summary table comes back
+    empty. A fight list that gave no whole span (no end, or none after the start) says nothing."""
+    st, en = run.get("start_time"), run.get("end_time")
+    return bool(_num(st) and _num(en) and 0 < en - st < SHORT_FIGHT_MS)
 
-    Every member of a group can upload the same key, each as a report of its own. The rule is the live
-    collector's (fetch_data.dedupe_fights): same encounter, same key level, the same keystone clock to a tenth
-    of a second, and starts within 120 s of each other, chained. A run with no clock is never merged.
-    Which copy stands for the run: one already journaled; else one whose answer is held; else one not asked
-    yet, so that a run whose first upload is private is read from its second; a FAILED copy last. Ties go to
-    the lowest key, so the choice is the same every hour."""
+
+def distinct(runs: dict, done: dict, held: set) -> tuple[list, int]:
+    """([one key per run], uploads collapsed into another): re-uploads of one run are collapsed BEFORE a point
+    is spent on them. Given every run on the list (60 days), not the window alone: fetch() and export() keep the
+    copies that stand inside the window, so a copy that has just left it still stands for its run.
+
+    Every member of a group can upload the same key, each as a report of its own. Same encounter, same key
+    level, the same keystone clock, and starts chained: to the millisecond and within 15 minutes when the clock
+    carries milliseconds; else (a clock in whole seconds) the live collector's rule, fetch_data.dedupe_fights:
+    the clock to a tenth of a second and starts within 120 s (DEDUPE_GAP_MS above). A run with no clock is
+    never merged.
+
+    Which copy stands for the run: one already journaled; else one whose answer is held; else one whose answer
+    came and did not parse (it WAS pulled: no other upload of the run is asked); else one not asked yet, one
+    whose fight list shows a whole fight before one that does not, so that a run whose first upload is private
+    or broken is read from another; a copy that pulled nothing (its report gone, its fight too short) last.
+    Ties go to the lowest key, so the choice is the same every hour."""
     groups: dict = {}
-    for k, r in window.items():
+    for k, r in runs.items():
         ks = r.get("keystone_ms") or 0
         if not ks:
             groups[("solo", k)] = [k]
             continue
-        groups.setdefault((r.get("enc"), r.get("key_level"), round(ks / 100)), []).append(k)
+        same = ("ms", ks) if ks % 1000 else ("100ms", round(ks / 100))
+        groups.setdefault((r.get("enc"), r.get("key_level")) + same, []).append(k)
 
-    def pick(cluster: list) -> str:
-        return min(cluster, key=lambda k: (rank_of(k, done, held), k))
+    def stands(k: str) -> tuple:
+        rank = rank_of(k, done, held)
+        if rank >= 3 and ANSWERED_WHY.match(done[k][1] or ""):
+            return 1.5, k
+        if rank == 2 and too_short(runs[k]):
+            return 2.5, k
+        return rank, k
 
     keep, dropped = [], 0
-    for members in groups.values():
-        members.sort(key=lambda k: (window[k].get("start_time") or 0, k))
+    for gkey, members in groups.items():
+        gap = DEDUPE_GAP_SAME_MS if gkey[-2] == "ms" else DEDUPE_GAP_MS
+        members.sort(key=lambda k: (runs[k].get("start_time") or 0, k))
         cluster = [members[0]]
         for k in members[1:]:
-            if (window[k].get("start_time") or 0) - (window[cluster[-1]].get("start_time") or 0) <= DEDUPE_GAP_MS:
+            if (runs[k].get("start_time") or 0) - (runs[cluster[-1]].get("start_time") or 0) <= gap:
                 cluster.append(k)
             else:
                 dropped += len(cluster) - 1
-                keep.append(pick(cluster))
+                keep.append(min(cluster, key=stands))
                 cluster = [k]
         dropped += len(cluster) - 1
-        keep.append(pick(cluster))
+        keep.append(min(cluster, key=stands))
     return keep, dropped
+
+
+def standing(runs: dict, window: dict, done: dict, held: set) -> list:
+    """The copies that stand for their runs (distinct, over every run on the list) and started inside the window."""
+    return [k for k in distinct(runs, done, held)[0] if k in window]
 
 
 def newest_first(keys, window: dict) -> list:
     """Newest start first, ties on the key: the owner's standing order for anything fetched."""
     return sorted(keys, key=lambda k: (-(window[k].get("start_time") or 0), k))
+
+
+def ask_order(pending, window: dict, tries: dict, first_hour: bool | None = None) -> tuple[list, list]:
+    """(the runs that never failed, newest first; the runs that hold a try, fewest tries first, then newest).
+
+    The first are asked eight to a request. The second are asked after all of them, each alone: a run that
+    cannot be answered must not stand in front of the others again, nor take seven of them down with it. One
+    that holds TRIES_DAILY tries or more is asked only in the day's first UTC hour (first_hour; the clock's
+    when not given), not every hour of the 24 days it stays in the window."""
+    if first_hour is None:
+        first_hour = time.gmtime(now()).tm_hour == 0
+    fresh = newest_first((k for k in pending if not tries.get(k)), window)
+    tried = sorted((k for k in pending if tries.get(k) and (tries[k] < TRIES_DAILY or first_hour)),
+                   key=lambda k: (tries[k], -(window[k].get("start_time") or 0), k))
+    return fresh, tried
 
 
 def fight_of(run: dict, with_folio: bool) -> dict:
@@ -821,16 +1102,22 @@ def parse_held(fight: dict, rec: dict, hero) -> tuple[list, list]:
 
 
 class Journals:
-    """The four append-only files of the fetch stage, their torn tails repaired before they are opened."""
+    """The four append-only files of the fetch stage, their torn tails repaired before they are opened.
+
+    No text an answer holds can stop a write. JSON allows a lone surrogate (an escaped \\ud800 without its
+    pair), which UTF-8 cannot hold: written strictly, it raised after the answer was paid for, ended the hour
+    before its marker, and the same request was bought again every hour (review of 2026-12-21). The raw
+    journal keeps such a character as its JSON escape, so the line reads back as the answer came; the rows,
+    the gear and the markers write "?" for it, so no reader downstream ever meets one."""
 
     def __init__(self):
         for p in (src.RAW_FILE, src.PLAYERS_FILE, src.GEAR_FILE, src.DONE_FILE):
             p.parent.mkdir(parents=True, exist_ok=True)
             repair_tail(p)
-        self.raw = src.RAW_FILE.open("a", encoding="utf-8")
-        self.players = src.PLAYERS_FILE.open("a", encoding="utf-8")
-        self.gear = src.GEAR_FILE.open("a", encoding="utf-8")
-        self.done = src.DONE_FILE.open("a", encoding="utf-8")
+        self.raw = src.RAW_FILE.open("a", encoding="utf-8", errors="backslashreplace")
+        self.players = src.PLAYERS_FILE.open("a", encoding="utf-8", errors="replace")
+        self.gear = src.GEAR_FILE.open("a", encoding="utf-8", errors="replace")
+        self.done = src.DONE_FILE.open("a", encoding="utf-8", errors="replace")
 
     def close(self) -> None:
         for fh in (self.raw, self.players, self.gear, self.done):
@@ -860,22 +1147,169 @@ def systemic(n_ok: int, n_bad: int) -> bool:
 
 def fetch(hour: Hour, runs: dict, done: dict, may_ask: bool) -> None:
     """Journal the runs of the window that have no OK marker: from the raw journal where their answer is
-    held, else, newest first and while the hour allows, from Warcraft Logs."""
+    held, else, while the hour allows, from Warcraft Logs: the runs that never failed newest first and
+    hour.batch to a request, then the runs that hold a try, each alone.
+
+    A request that fails whole is not left to head the queue again (the module's note, A REQUEST THAT FAILS
+    WHOLE): its runs are asked alone at once, and what cannot be answered alone is asked last from then on."""
     now_ms = now() * 1000
     _cut, _anchor, window = window_of(runs, now_ms)
     held = raw_keys()
-    reps, _dropped = distinct(window, done, held)
+    reps = standing(runs, window, done, held)
     ranks = {k: rank_of(k, done, held) for k in reps}
     from_raw = newest_first((k for k in reps if ranks[k] in (1, 3)), window)
-    pending = newest_first((k for k in reps if ranks[k] == 2), window)
+    # a key whose fight list shows no fight has an empty table: it is marked, and nothing is asked for it
+    short = newest_first((k for k in reps if ranks[k] == 2 and too_short(window[k])), window)
+    pending = newest_first((k for k in reps if ranks[k] == 2 and not too_short(window[k])), window)
     hour.n["runs.pending"] = len(pending) + sum(1 for k in from_raw if ranks[k] == 1)
-    if not from_raw and not (pending and may_ask):
+    tries_on_disk = load_tries()
+    tries = tries_kept(tries_on_disk, window, done)
+
+    def keep_tries() -> None:
+        """The tries as they stand, on disk: without the runs that got a marker or left the window."""
+        nonlocal tries_on_disk
+        kept = tries_kept(tries, window, done)
+        if kept != tries_on_disk:
+            save_tries(kept)
+            tries_on_disk = dict(kept)
+
+    keep_tries()
+    if not from_raw and not short and not (pending and may_ask):
         return
     hero = fd.HeroResolver()
     want_folio = bool(hour.sw["folio"]) and not folio.paused()
     out = Journals()
     n_ok, bad = 0, []       # of the runs FETCHED this hour: parsed, and failed to parse with why
+
+    def take(batch: list, data: dict, folio_lost: bool = False) -> None:
+        """What one answered request brought, alias by alias: a marker for a report that is gone, the raw
+        line and then the rows of a run that was answered, nothing for one that was not. folio_lost: the
+        request is the second for its run, sent without the Folio because the first failed with it."""
+        nonlocal n_ok
+        hour.n["folio.asked"] += sum(1 for f in batch if f["_folio"])
+        rd = data.get("reportData") if isinstance(data.get("reportData"), dict) else {}
+        errs = fd.alias_error_map(data.get("_errors"))
+        answered, gave_try = [], False
+        for j, f in enumerate(batch):
+            key = f"{f['code']}:{f['fid']}"
+            node = rd.get(f"a{j}")
+            if not isinstance(node, dict) or not node.get("table"):
+                msg = errs.get(f"a{j}", "")
+                # only an error on the report ITSELF (deleted, private) is final; a missing table, a
+                # null alias without such an error, anything unclear: the run waits for the next hour,
+                # with a try, so that it waits at the back, alone, and in time once a day (ask_order)
+                if f"a{j}" in errs.top and msg and fd.PERMANENT_ERROR.search(msg):
+                    mark(out.done, key, "FAILED", msg)
+                    done[key] = ("FAILED", msg)
+                    hour.n["runs.failed"] += 1
+                else:
+                    hour.n["runs.unanswered"] += 1
+                    tries[key] = tries.get(key, 0) + 1
+                    gave_try = True
+                continue
+            # the answer as it came, BEFORE anything is parsed: whatever the parser makes of it, and
+            # whatever happens to this process, it is kept. Every answer of the request first, so a
+            # kill while the first is parsed does not lose the seven behind it.
+            line = {"code": f["code"], "fid": f["fid"], "at": int(now()), "table": node["table"]}
+            frecs = folio_records(node)
+            if frecs:
+                line["folio"] = frecs
+            out.raw.write(json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n")
+            answered.append((key, f, node))
+        out.raw.flush()
+        for key, f, node in answered:
+            try:
+                rows, gear = fd.parse_node(f, node, hero)
+            except PARSE_ERRORS as e:
+                bad.append((key, f"{type(e).__name__}: {_one_line(e)}"))
+                continue
+            journal(out, f, rows, gear)
+            mark(out.done, key, "OK")
+            done[key] = ("OK", "")
+            n_ok += 1
+            hour.n["runs.fetched"] += 1
+            hour.n["folio.answered"] += int(any("folio" in g for g in gear))
+            hour.n["folio.dropped"] += int(folio_lost)
+        if gave_try:
+            keep_tries()
+        if systemic(n_ok, len(bad)):
+            raise Stop("errors", f"{len(bad)} of {n_ok + len(bad)} runs fetched this hour did not parse")
+
+    def alone(key: str, counted: bool):
+        """One run in a request of its own, sent once: with the Folio where the hour asks for it, and when
+        that fails whole, once more without. "asked" when its first request was answered, "plain" when only
+        the second was, None when neither: then the run keeps its place among the unanswered and a try is
+        recorded, so that from the next hour it is asked last.
+
+        counted: whether failing every way is one of the two failures in a row that end the hour. One run
+        is one failure, whichever ways it was asked, and its try is on disk before the hour ends on it."""
+        f = fight_of(window[key], want_folio)
+        way = "asked"
+        data = ask(hour, fd.batch_query([f], lists={}), fd.batch_est_cost([f]), sends=SENDS_ALONE, counted=False)
+        if data is None and f["_folio"]:
+            f = fight_of(window[key], False)
+            way = "plain"
+            data = ask(hour, fd.batch_query([f], lists={}), fd.batch_est_cost([f]), sends=SENDS_ALONE,
+                       counted=False)
+        if data is None:
+            tries[key] = tries.get(key, 0) + 1
+            keep_tries()
+            hour.n["runs.unanswered"] += 1
+            say(f"{key} failed every way it was asked alone ({tries[key]} hour(s) now): it is asked last "
+                f"from the next hour on")
+            if counted:
+                hour.fails_row += 1
+                if hour.fails_row >= FAILS_STOP:
+                    raise Stop("errors", f"{hour.fails_row} requests in a row failed, the last for {key} alone")
+            return None
+        take([f], data, folio_lost=(way == "plain"))
+        return way
+
+    def split(keys: list) -> None:
+        """A request for these runs failed whole: each is asked alone. Nothing in here counts towards the
+        two failures in a row; this rule ends the hour instead: the first runs both fail alone and nothing
+        has answered, so it is the service and not a run.
+
+        A try says "the service answered others and not this run". When the hour ends inside the split (this
+        rule, its clock, the reserve, a signal) before any of its runs answered, nothing says that, and the
+        tries the split recorded are taken back: an outage or a hung service must not send healthy runs to
+        the back of the queue."""
+        say(f"that request held {len(keys)} runs: each is asked alone, once")
+        ways, before, answered_at = [], {}, hour.n["requests"]
+        try:
+            for key in keys:
+                before[key] = tries.get(key)
+                ways.append(alone(key, counted=False))
+                if len(ways) == SPLIT_PROOF and not any(ways):
+                    raise Stop("errors", f"a request for {len(keys)} runs failed whole and so did the first "
+                                         f"{SPLIT_PROOF} of them asked alone: the service, not a run")
+        except Stop:
+            if hour.n["requests"] == answered_at:       # not one request of the split was answered
+                for k, n in before.items():
+                    if n is None:
+                        tries.pop(k, None)
+                    else:
+                        tries[k] = n
+                keep_tries()
+                say("nothing of that request answered: the tries its runs were given are taken back")
+            raise
+        if all(w == "asked" for w in ways) and hour.batch > 1:
+            hour.batch = max(1, hour.batch // 2)
+            say(f"every run of it answered alone: the request as a whole was too much. {hour.batch} run(s) "
+                f"to a request for the rest of the hour")
+
     try:
+        for key in short:
+            run = window[key]
+            why = (f"the fight list spans {run['end_time'] - run['start_time']:,.0f} ms of a "
+                   f"{(run.get('keystone_ms') or 0) / 1000:,.0f} s key: no table, nothing asked")
+            mark(out.done, key, "FAILED", why)
+            done[key] = ("FAILED", why)
+            hour.n["runs.failed"] += 1
+            hour.n["runs.short"] += 1
+        if short:
+            say(f"{len(short):,} completed key(s) whose fight list shows no fight (under "
+                f"{SHORT_FIGHT_MS // 1000} s): marked FAILED without a request")
         if from_raw:
             lines = load_raw(set(from_raw))
             for key in from_raw:
@@ -887,78 +1321,62 @@ def fetch(hour: Hour, runs: dict, done: dict, may_ask: bool) -> None:
                 f = fight_of(window[key], False)
                 try:
                     rows, gear = parse_held(f, rec, hero)
-                except PARSE_ERRORS:
-                    continue                    # it stays as it is: held, and not asked again
+                except PARSE_ERRORS as e:
+                    # held without a marker (a kill came between the answer and its marker): marked now, as
+                    # an answer that came this hour would be, so the seed knows it after a lost cache. A
+                    # FAILED one stays as it is. Either way its answer is parsed again here every hour.
+                    if ranks[key] == 1:
+                        why = f"{type(e).__name__}: {_one_line(e)}"
+                        mark(out.done, key, "FAILED", why)
+                        done[key] = ("FAILED", why)
+                        hour.n["runs.failed"] += 1
+                    continue
                 journal(out, f, rows, gear)
                 mark(out.done, key, "OK")
                 done[key] = ("OK", "")
                 hour.n["runs.replayed"] += 1
-            pending = newest_first(pending, window)
             if hour.n["runs.replayed"]:
                 say(f"{hour.n['runs.replayed']:,} run(s) journaled from the raw journal, without a request")
         if not may_ask:
             return
-        for i in range(0, len(pending), SUMMARY_BATCH):
-            batch = [fight_of(window[k], want_folio) for k in pending[i:i + SUMMARY_BATCH]]
-            # lists={}: no run here carries the execution bundle, so the curated lists are not loaded
-            data = ask(hour, fd.batch_query(batch, lists={}), fd.batch_est_cost(batch))
-            if data is None:
+        fresh, tried = ask_order(pending, window, tries)
+        i = 0
+        while i < len(fresh):
+            keys = fresh[i:i + hour.batch]
+            i += len(keys)
+            if len(keys) == 1:
+                alone(keys[0], counted=True)
                 continue
-            hour.n["folio.asked"] += sum(1 for f in batch if f["_folio"])
-            rd = data.get("reportData") if isinstance(data.get("reportData"), dict) else {}
-            errs = fd.alias_error_map(data.get("_errors"))
-            answered = []
-            for j, f in enumerate(batch):
-                key = f"{f['code']}:{f['fid']}"
-                node = rd.get(f"a{j}")
-                if not isinstance(node, dict) or not node.get("table"):
-                    msg = errs.get(f"a{j}", "")
-                    # only an error on the report ITSELF (deleted, private) is final; a missing table, a
-                    # null alias without such an error, anything unclear: the run waits for the next hour
-                    if f"a{j}" in errs.top and msg and fd.PERMANENT_ERROR.search(msg):
-                        mark(out.done, key, "FAILED", msg)
-                        done[key] = ("FAILED", msg)
-                        hour.n["runs.failed"] += 1
-                    else:
-                        hour.n["runs.unanswered"] += 1
-                    continue
-                # the answer as it came, BEFORE anything is parsed: whatever the parser makes of it, and
-                # whatever happens to this process, it is kept. Every answer of the request first, so a
-                # kill while the first is parsed does not lose the seven behind it.
-                line = {"code": f["code"], "fid": f["fid"], "at": int(now()), "table": node["table"]}
-                frecs = folio_records(node)
-                if frecs:
-                    line["folio"] = frecs
-                out.raw.write(json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n")
-                answered.append((key, f, node))
-            out.raw.flush()
-            for key, f, node in answered:
-                try:
-                    rows, gear = fd.parse_node(f, node, hero)
-                except PARSE_ERRORS as e:
-                    bad.append((key, f"{type(e).__name__}: {_one_line(e)}"))
-                    continue
-                journal(out, f, rows, gear)
-                mark(out.done, key, "OK")
-                done[key] = ("OK", "")
-                n_ok += 1
-                hour.n["runs.fetched"] += 1
-                hour.n["folio.answered"] += int(any("folio" in g for g in gear))
-            if systemic(n_ok, len(bad)):
-                raise Stop("errors", f"{len(bad)} of {n_ok + len(bad)} runs fetched this hour did not parse")
+            batch = [fight_of(window[k], want_folio) for k in keys]
+            # lists={}: no run here carries the execution bundle, so the curated lists are not loaded.
+            # counted=False: a request of several runs that fails whole is ALWAYS split, and the split says
+            # whether it is the service. Counted, it would end the hour unsplit whenever the request before it
+            # failed too (the sweep's last fight list), and a report and a run that each break their request
+            # would then stop the collection every hour, the run never getting its try.
+            data = ask(hour, fd.batch_query(batch, lists={}), fd.batch_est_cost(batch), counted=False)
+            if data is None:
+                split(keys)
+            else:
+                take(batch, data)
+        if tried:
+            say(f"{len(tried)} run(s) that failed alone in an earlier hour are asked now, each alone")
+        for key in tried:
+            alone(key, counted=False)
     finally:
         try:
             if bad and systemic(n_ok, len(bad)):
                 warn(f"{len(bad):,} of {n_ok + len(bad):,} runs fetched this hour did not parse: a fault in the "
-                     f"code or in the answers' shape, not in the reports. No FAILED marker is written for them; "
-                     f"their answers are in the raw journal and are parsed from there once it is mended. "
-                     f"First: {bad[0][0]} {bad[0][1]}")
+                     f"code or in the answers' shape, not in the reports. Their FAILED markers carry the class; "
+                     f"their answers are in the raw journal and are parsed from there every hour, so they are "
+                     f"journaled once it is mended. First: {bad[0][0]} {bad[0][1]}")
                 hour.n["runs.parse_fault"] = len(bad)
-            else:
-                for key, why in bad:
-                    mark(out.done, key, "FAILED", why)
-                    done[key] = ("FAILED", why)
-                    hour.n["runs.failed"] += 1
+            # the markers are written either way: the answer came, so the run is never asked again, and
+            # after a lost cache it is the marker in the seed that says so
+            for key, why in bad:
+                mark(out.done, key, "FAILED", why)
+                done[key] = ("FAILED", why)
+                hour.n["runs.failed"] += 1
+            keep_tries()
         finally:
             out.close()
 
@@ -968,13 +1386,19 @@ def fetch(hour: Hour, runs: dict, done: dict, may_ask: bool) -> None:
 # ---------------------------------------------------------------------------------------------------------
 
 def prune() -> None:
-    """Rows, gear records and raw answers of runs that started before the window leave; the markers, the run
-    list and the report list are kept 60 days.
+    """Rows, gear records and raw answers of runs that started before the window leave; the run list and the
+    report list are kept 60 days.
 
-    A marker outlives its rows on purpose: the fetch stage refuses a run before the window, and the marker is
-    the second lock on it. Only a run DATED before a cut leaves anything; a line whose run has no known start
-    stays. A run's start is the run list's; for a run the list does not hold (a state put together from an old
-    seed) it is its own player rows'."""
+    THE MARKERS ARE NEVER PRUNED: state/done.txt is not rewritten here or anywhere, it is only appended to
+    (fleet/checklist.md, item 202: "Never prune done-markers"; repair_tail cuts only a torn last line that
+    holds no whole marker). A marker carries no date of its own, so
+    removing one needs a join on the run list, and a marker whose run line is missing (a state put together
+    from a seed, a torn file) would then be dropped, which lets the run be pulled again, or kept by a rule
+    nobody wrote. It costs nothing to keep: a year of markers is under a megabyte.
+
+    Only a run DATED before a cut leaves anything; a line whose run has no known start stays. A run's start
+    is the run list's; for a run the list does not hold (a state put together from an old seed) it is its own
+    player rows'."""
     runs, now_ms = load_runs(), now() * 1000
     start = {k: r.get("start_time") for k, r in runs.items()}
     for rec in read_jsonl(src.PLAYERS_FILE):
@@ -1018,13 +1442,10 @@ def prune() -> None:
             except (ValueError, AttributeError):
                 return False
 
-        def marker_leaves(line: bytes) -> bool:
-            return line.split(b"\t", 1)[0].decode("utf-8", "replace") in oldest
-
         n_runs = rewrite_without(src.RUNS_FILE, run_leaves)[1]
-        n_done = rewrite_without(src.DONE_FILE, marker_leaves)[1]
-        if n_runs or n_done:
-            say(f"prune: {n_runs:,} runs and {n_done:,} markers older than {SMALL_KEEP_DAYS} days left the state")
+        if n_runs:
+            say(f"prune: {n_runs:,} runs that started more than {SMALL_KEEP_DAYS} days before the newest run "
+                f"left the run list; their markers stay")
     reports = load_reports()
     stale = [c for c, rep in reports.items() if 0 < (rep.get("start") or 0) < cut_small]
     if stale:
@@ -1264,7 +1685,7 @@ def export(sw: dict) -> dict:
     now_ms = now() * 1000
     cut_ms, anchor_ms, window = window_of(runs, now_ms)
     held = raw_keys()
-    reps, dropped = distinct(window, done, held)
+    reps = standing(runs, window, done, held)
     ranks = Counter(rank_of(k, done, held) for k in reps)
     pars, disagree = find_pars(window[k] for k in reps)
     write_atomic(src.PARS_FILE, json.dumps({"v": 1, "pars": pars}, sort_keys=True, ensure_ascii=False,
@@ -1283,6 +1704,8 @@ def export(sw: dict) -> dict:
                  (pars.get(window[k].get("dungeon")) or {}).get("s")))}
     if disagree:
         facts["pars.disagree"] = "|".join(disagree)
+    # the runs still unanswered that failed every way they were asked alone: asked last, every hour
+    facts["runs.tried"] = len(tries_kept(load_tries(), window, done))
     facts.update(export_csv(sw, runs, cut_ms, now_ms, pars, {k for k in reps if rank_of(k, done, held) == 0}))
     n_items, n_ench = collect_names()
     facts["names.items"], facts["names.enchants"] = n_items, n_ench
@@ -1297,7 +1720,8 @@ def export(sw: dict) -> dict:
 
 
 def write_seed() -> int:
-    """The committed recovery seed: the five state files, gzipped into data/ptr/. Returns how many changed.
+    """The committed recovery seed: the six files of scripts/ptr_source.py's list (the run list, the rows,
+    the gear, the names, the report list, the markers), gzipped into data/ptr/. Returns how many changed.
 
     A fixed gzip header (no time, no name), so identical content is identical bytes; and a seed file is only
     written when the CONTENT differs from what it holds, so an hour that changed nothing touches nothing and
@@ -1326,20 +1750,23 @@ def write_seed() -> int:
 
 
 HEALTH_ORDER = (
-    "enabled", "stopped", "wall_s", "deadline", "restored_from_seed",
+    "enabled", "stopped", "wall_s", "deadline", "restored_from_seed", "restored.markers",
     "reports.listed", "reports.read", "reports.grown", "reports.gone", "reports.unanswered", "reports.unread",
-    "listing.incomplete", "requests", "requests.failed",
+    "listing.incomplete", "requests", "requests.failed", "batch",
     "runs.new", "runs.found", "runs.distinct", "runs.journaled", "runs.marked_failed", "runs.left", "runs.unparsed",
-    "runs.pending", "runs.fetched", "runs.replayed", "runs.failed", "runs.unanswered", "runs.parse_fault",
+    "runs.pending", "runs.fetched", "runs.replayed", "runs.failed", "runs.short", "runs.unanswered", "runs.tried",
+    "runs.parse_fault",
     "rows", "runs.exported", "runs.collapsed_at_export", "runs.rowless", "runs.timed", "runs.over", "runs.no_verdict",
-    "points.start", "points.end", "points.spent", "folio.asked", "folio.answered", "other_encounters",
+    "points.start", "points.end", "points.spent", "folio.asked", "folio.answered", "folio.dropped",
+    "other_encounters",
     "pars.found", "pars.off", "pars.disagree", "verdict.disagree", "names.items", "names.enchants",
     "window.anchor", "window.cut")
 # always written, whatever the hour did: the builder folds this file into its own health file as fetch.*
 HEALTH_ALWAYS = (
     "enabled", "stopped", "wall_s", "restored_from_seed", "reports.listed", "reports.read", "reports.grown",
     "reports.unread", "runs.found", "runs.distinct", "runs.pending", "runs.fetched", "runs.failed", "runs.left",
-    "rows", "points.start", "points.end", "points.spent", "folio.asked", "folio.answered", "other_encounters")
+    "runs.tried", "rows", "points.start", "points.end", "points.spent", "folio.asked", "folio.answered",
+    "folio.dropped", "other_encounters")
 
 
 def write_health(facts: dict) -> None:
@@ -1369,7 +1796,8 @@ def collect(sw: dict, minutes: float, facts: dict) -> str:
     facts["deadline"] = _iso(t_end * 1000)
     runs, done, reports = load_runs(), load_done(), load_reports()
     if late:
-        say(f"started more than {LATE_START_S // 60} minutes into the job: nothing is collected this hour")
+        say(f"started more than {job_bounds()[1] / 60:g} minutes into the job, less than {LATE_BEFORE_S // 60} "
+            f"before the next run's slot: nothing is collected this hour")
         hour = Hour(sw, None, t_end)
         try:
             fetch(hour, runs, done, may_ask=False)
@@ -1415,6 +1843,7 @@ def collect(sw: dict, minutes: float, facts: dict) -> str:
         else:
             os.environ["WCL_MAX_SLEEP_S"] = q_before[2]
         facts.update(hour.n)
+        facts["batch"] = hour.batch
         facts["reports.listed"] = len(hour.listed)
         if hour.incomplete:
             facts["listing.incomplete"] = "|".join(str(z) for z in hour.incomplete)
@@ -1452,7 +1881,7 @@ def main(argv=None) -> int:
     if args.minutes is not None and args.minutes == args.minutes:
         minutes = min(max(args.minutes, src.MINUTES_MIN), src.MINUTES_MAX)
     facts: dict = {"enabled": 1, "restored_from_seed": 0, "points.start": "unknown", "points.end": "unknown",
-                   "points.spent": "0"}
+                   "points.spent": "0", "batch": SUMMARY_BATCH}
     handlers = {}
     if args.stage == "all" and threading.current_thread() is threading.main_thread():
         for sig in (signal.SIGINT, signal.SIGTERM):
@@ -1463,6 +1892,9 @@ def main(argv=None) -> int:
     try:
         facts["restored_from_seed"] = int(bool(_safely("the restore from the seed", restore)))
         _safely("the repair of a torn journal", repair_journals)
+        n_taken = _safely("the markers of a seed newer than the state", reconcile)
+        if n_taken:
+            facts["restored.markers"] = n_taken
         if args.stage == "all":
             try:
                 facts["stopped"] = collect(sw, minutes, facts)

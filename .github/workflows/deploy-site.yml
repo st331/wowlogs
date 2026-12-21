@@ -70,20 +70,58 @@ jobs:
           # next refresh, and nothing guarded the build stamps. Both forms are
           # handled everywhere below, and only ONE may be published -- a stale
           # .gz beside a fresh plain file would be the one the page reads.
+          #
+          # THE TEST REALM'S FILES (2026-12-21) are generated files too: a
+          # refresh run copies the build of the hour before into site/ptr/
+          # just before its upload (refresh.yml, "Carry the test realm's
+          # files into the site"), so they come with its artifact, and they
+          # are on the list below so the two paths that seed from the live
+          # site carry them as well. Without that a UI push would drop them
+          # on one path and roll them back a build on the other, until the
+          # next refresh (the step run against a stand-in site, 2026-12-21).
+          # Every one is OPTIONAL: a file the live site does not have is
+          # left out like any other, and nothing about the test realm can
+          # fail this deploy (see the end of this step). No stamp of theirs
+          # is compared: they travel with the live payload of the same
+          # refresh run, so the newer live data has the newer of them.
           payload_built() {   # the "built" stamp of a payload file of either form; "" when unreadable
             python3 -c 'import sys,gzip,json; raw=open(sys.argv[1],"rb").read(); print(json.loads(gzip.decompress(raw) if raw[:2]==b"\x1f\x8b" else raw).get("built",""))' "$1" 2>/dev/null || echo ""
           }
+          own_icons() {   # ptr/icons/<name>.jpg, a line each, for the icon names a test-realm meta.json lists; nothing when it cannot be read or lists none
+            # Only a name of a to z, 0 to 9, "_", "." and "-", 80 characters
+            # at most, is passed on: such a name cannot leave ptr/icons/ and
+            # holds nothing a shell would read. 400 names at most, each once.
+            python3 -c 'import sys,json,re; d=json.load(open(sys.argv[1],encoding="utf-8")); n=d.get("own_icons") if isinstance(d,dict) else None; ok=[x for x in (n if isinstance(n,list) else []) if isinstance(x,str) and re.fullmatch("[a-z0-9_.-]{1,80}",x)]; [print("ptr/icons/"+x+".jpg") for x in list(dict.fromkeys(ok))[:400]]' "$1" 2>/dev/null || true
+          }
           seed_live() {
-            mkdir -p /tmp/out/runs
+            mkdir -p /tmp/out/runs /tmp/out/ptr
             {
               for f in data.json.gz data.json stats.json.gz builds.json.gz talents.json.gz \
                        folio.json.gz baselines.json.gz build_health.txt; do echo "$f"; done
+              for f in meta.json data.json.gz data.json stats.json.gz builds.json.gz \
+                       folio.json.gz talents.json.gz build_health.txt; do echo "ptr/$f"; done
               for i in $(seq 0 255); do printf 'runs/%02x.json.gz\n' "$i"; done
             } | xargs -P 16 -I{} sh -c \
               'curl -sfL -o "/tmp/out/{}" "https://st331.github.io/wowlogs/{}" || rm -f "/tmp/out/{}"'
+            # THE TEST REALM'S OWN ICONS (2026-12-21): images of items and
+            # spells the live icon store does not hold, published under
+            # ptr/icons/. No list here can know their names: they are in
+            # the own_icons list of the ptr/meta.json just fetched, without
+            # the .jpg. Each is optional like every file above, and nothing
+            # here can stop the deploy: a meta.json that does not parse, or
+            # has no such list, asks for nothing (see own_icons above); an
+            # image the live site lacks is left out; one that does not come
+            # within five seconds is given up, so 400 names at 16 at a time
+            # hold the deploy for two minutes at the very worst.
+            mkdir -p /tmp/out/ptr/icons 2>/dev/null || true
+            own_icons /tmp/out/ptr/meta.json | xargs -P 16 -I{} sh -c \
+              'curl -sfL --max-time 5 -o "/tmp/out/$1" "https://st331.github.io/wowlogs/$1" || rm -f "/tmp/out/$1"' _ {} || true
+            rmdir /tmp/out/ptr/icons 2>/dev/null || true
+            rmdir /tmp/out/ptr 2>/dev/null || true     # no empty folder when the live site has none of them
             echo "  $1: $(ls /tmp/out/*.json.gz /tmp/out/data.json 2>/dev/null | wc -l) payloads," \
                  "$(ls /tmp/out/runs 2>/dev/null | wc -l)/256 run shards," \
-                 "build_health.txt $([ -s /tmp/out/build_health.txt ] && echo present || echo missing)"
+                 "build_health.txt $([ -s /tmp/out/build_health.txt ] && echo present || echo missing)," \
+                 "$(ls /tmp/out/ptr 2>/dev/null | wc -l) test-realm files"
           }
           # The artifact must come from the REFRESH pipeline's latest
           # successful run -- never "newest artifact by name". This workflow
@@ -168,9 +206,12 @@ jobs:
           # Overlay ONLY the UI. Every generated data file is git-tracked and
           # therefore present in the checkout as a stale copy -- a plain cp of
           # site/. once rolled the live dataset back 33 hours. The build
-          # products stay whatever the artifact carried.
+          # products stay whatever the artifact carried. site/ptr/ is
+          # ignored by git and never in a checkout; it is left out here all
+          # the same, so one committed by force could not replace the built
+          # files.
           tar -C site \
-              --exclude='./data.json' --exclude='./data.json.gz' \
+              --exclude='./data.json' --exclude='./data.json.gz' --exclude='./ptr' \
               -cf - . | tar -xf - -C /tmp/out
           ls -la /tmp/out/index.html
           # one payload, of either form, or nothing is published
@@ -181,6 +222,36 @@ jobs:
             echo "::error::no payload (data.json.gz or data.json) in the site to publish"; exit 1
           fi
           ls -la /tmp/out/data.json*
+          # THE TEST REALM NEVER STOPS A DEPLOY (2026-12-21). Its payload has
+          # the same two forms and the page asks for the .gz first, so a pair
+          # is the same hazard as above: but here the answer is to remove
+          # one, never to fail. The newer build stamp stays. On a tie, or
+          # with a stamp that cannot be read, the plain file stays: at the
+          # test realm's size it is the form the builder writes, and the
+          # .gz, asked for first, is the one that could stand in front of
+          # it. Nothing else of the test realm is checked.
+          if [ -f /tmp/out/ptr/data.json.gz ] && [ -f /tmp/out/ptr/data.json ]; then
+            gz_built=$(payload_built /tmp/out/ptr/data.json.gz); plain_built=$(payload_built /tmp/out/ptr/data.json)
+            if [ -n "$gz_built" ] && { [ -z "$plain_built" ] || [ "$plain_built" \< "$gz_built" ]; }; then drop=data.json; else drop=data.json.gz; fi
+            echo "::warning::both ptr/data.json.gz (built '${gz_built}') and ptr/data.json (built '${plain_built}') are in the site to publish; ptr/${drop} is left out"
+            rm -f "/tmp/out/ptr/$drop"
+          fi
+          # The page's one question about the test realm, ptr/meta.json, is
+          # answered with a file. A refresh run always publishes one; what
+          # this deploy is built on may predate that (the first hour after
+          # the test realm shipped, or a seed whose fetch of it failed).
+          # With no test-realm payload to publish either, rows 0 is the
+          # truth and is said. Beside a payload nothing is made up.
+          if [ ! -s /tmp/out/ptr/meta.json ]; then
+            if [ -e /tmp/out/ptr/data.json.gz ] || [ -e /tmp/out/ptr/data.json ]; then
+              echo "::warning::a test-realm payload but no ptr/meta.json in the site to publish; published as it is, the next refresh run carries the whole set"
+            else
+              mkdir -p /tmp/out/ptr
+              echo '{"v": 1, "source": "ptr", "rows": 0}' > /tmp/out/ptr/meta.json
+              echo "no test-realm files to carry: ptr/meta.json says rows 0"
+            fi
+          fi
+          ls -la /tmp/out/ptr 2>/dev/null || true
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

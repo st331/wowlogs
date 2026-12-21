@@ -1164,3 +1164,75 @@
     reading above 50%; and the baseline is the slot's most common level, not a majority's.
     OPEN, not asked: whether the owner wants the two fixed per-item columns back beside the
     levels.
+
+54. **THE TEST REALM (PTR) IS A SECOND SOURCE AGAIN (owner, 2026-12-21).**
+
+    > "add back in a PTR toggle and start reading reports from PTR. keep the data window for
+    > PTR to be one reset, however, keep data for the same period as you keep for live. read
+    > as many reports as available already to populate the PTR toggle. evaluate all features
+    > to see if they need changes to work with PTR. don't leave anything in a broken state."
+
+    The sentence about the window can be read more than one way, so I said my reading to the
+    owner the same day (the page opens on this reset, the two earlier resets are one click
+    away, 24 days are kept) and named the other one (this reset only). The owner's answer:
+
+    > "you should open on this reset, but keep older resets available."
+
+    So the test realm behaves as live does: the page opens on "This reset", the three kept
+    resets are in the file and one click away, and 24 days are kept on disk (#36 as widened
+    on 2026-11-28). This is the owner's word, not a reading. One consequence, by the same
+    rule as live and said to the owner: a week of test-realm runs leaves the page when it
+    becomes the fourth reset back (the runs of 3 to 8 December do so on Tuesday 2026-12-22
+    at 15:00 UTC; in a sample of 173 runs they were about 4 in 10).
+
+    HOW FAST, AND AT WHOSE COST. I gave an estimate of about nine hours; the owner asked
+    what was blocking it and said:
+
+    > "It is fine to completely block live runs to get this feature out sooner."
+
+    MY READING, not the owner's words: it is leave for the ROLL-OUT, not a new standing
+    order. The first read of everything the test zones hold may take the live run's share
+    of an hour, and I push and dispatch when the code is ready and not only after a live
+    run. Once the backlog is read the test realm goes back to its standing share (8 minutes
+    and 5,500 points left for the next live run; `data/ptr.json`). It does not touch the
+    70 % cap (never raised without the owner's word) and it does not let a run be read
+    twice. What had made the estimate long, as told to the owner: about six of the nine
+    hours were the live-first rule (four hourly runs to read the backlog, pushing only
+    after a live run, the test realm published one hour behind). Used once: the first read
+    ran as a one-off workflow ahead of the 10:27 UTC live run, which waited 21 minutes
+    (fleet/checklist.md item 356).
+
+    THE OWNER'S OWN QUOTA (2026-12-21, mid-roll-out): "I am at 98% of my fable limit. I was
+    at 3% (or lower) when this project started." They then moved the session to Opus 5.5,
+    set it to its highest effort, turned ultracode on and said: "restart the agents to use
+    those settings", then "paralleize as much as possible to speed up and keep highquality.
+    maximize quality and minimize time." Lesson, mine: before a fan-out of agents, say
+    what it will cost of the owner's own model quota, in their units, and ask when it is
+    large; a day of this roll-out cost about 95 points of a weekly limit.
+
+    "read as many reports as available already" is the owner's word for the first read of
+    everything the test zones list (#50 asks for it before any backfill). It is not a word
+    for reading a run a second time: no run is pulled twice here either.
+
+    What I decided, and why (fleet/checklist.md, section AX). None of it is the owner's words:
+    - WHERE THE RUNS ARE. Warcraft Logs keeps no leaderboard for a test zone, so runs are
+      found by listing the zone's reports and reading each report's fights, as in July. Two
+      zones are listed: the test season (64) and "Calibration Chamber (PTR)" (66), whose
+      reports also hold keys of the same eight dungeons.
+    - LIVE FIRST, ONCE THE BACKLOG IS READ. The test realm is collected and built AFTER the
+      live site is published each hour, by a step that cannot fail the run, under the same
+      70 % cap, leaving 5,500 points under the ceiling for the next live run. What the page
+      shows of the test realm is what the hour before collected.
+    - ITS OWN FILES. Nothing of the test realm is written where the live side reads, and
+      the watchdog never sees it. A stopped test-realm collection is a warning in the run
+      and lines in the test realm's own health file; it does not open the issue that emails
+      the owner. (The same question about the Folio is still open, #51.)
+    - ONE REGION, ONE RESET. A report's region on the test realm is its uploader's, not a
+      player's, and the test realm is one realm group. Every row carries the region "PTR"
+      and is put in a reset by one instant, Tuesday 15:00 UTC (the Americas' convention;
+      not measured, and one number to change).
+    - THE TIMER. Warcraft Logs gives no chest count on a test zone. The in-game rating of a
+      run names the dungeon's timer exactly, so a run is in time when its clock is at or
+      under that timer.
+    - HOW IT ENDS. `data/ptr.json` with `enabled` false: nothing is read, nothing is built,
+      the files leave the site and the control with them.
