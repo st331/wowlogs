@@ -7,12 +7,19 @@ journal, the timers, the names the reports give and the collector's health lines
 from it, and so can whoever works on the page and wants a test-realm site to look at:
 
     python3 scripts/ptr_fixture.py <a directory to be the root> [--runs 1000] [--days 20] [--seed 21] [--now EPOCH]
+                                   [--icons]
 
     <root>/data/mythic_runs.csv.gz             the export: the columns of a live export, in their order
     <root>/data/processed/gear.jsonl           one gear record a player
     <root>/data/processed/fetch_health.txt     the collector's health lines
     <root>/data/ptr_pars.json                  the timers the ratings name
     <root>/data/ptr_names.json                 the names the reports give their items and enchants
+    <root>/icons/<name>.jpg                    with --icons: a grey square for every icon the reports name
+
+The collector downloads no image: the builder does, while it builds, and only in the hourly run (or when
+PTR_ICONS=1 says so). So a root made here has no icon store, and a build of it names only the icons the
+checkout's site/icons holds. --icons (or make_root(icons=True)) fills the store as if every image had come, so a
+build of the root shows an icon on every tile and asks the network for nothing.
 
 HOW A RUN IS MADE. Each run is a Summary table of the shape Warcraft Logs returns for a test-realm key (the two
 diagnostics of 2026-12-21 printed real ones), with the Omnium Folio's two sub-queries beside it, and it goes
@@ -35,6 +42,7 @@ the live game does not have, other than those seven helms. Nothing here is a fin
 from __future__ import annotations
 
 import argparse
+import base64
 import gzip
 import json
 import math
@@ -185,9 +193,18 @@ ENCHANTS = {
 }
 # an enchant the live game does not have (made up): the only name it can get is the report's own
 NEW_ENCHANT = (8801, "Enchant Weapon - Titan's Resonance")
+# A gem as a report carries it, level and icon included (both printed by the diagnostic of 2026-12-21). The
+# head and the waist take the first, the neck and the wrist the second.
 GEM = {"id": 240983, "itemLevel": 295, "icon": "inv_12_profession_jewelcrafting_epic_gem_cut_green.jpg"}
+GEM_2 = {"id": 240890, "itemLevel": 295, "icon": "inv_12_profession_jewelcrafting_rare_gem_cut_fire_green.jpg"}
+GEM_SLOTS = {0: GEM, 5: GEM, 1: GEM_2, 8: GEM_2}
 BONUS_TIER = [12902, 13335, 13918, 40, 13898, 13933, 13897]     # as printed for a tier helm
 BONUS_PLAIN = [12902, 13440, 40, 13668]                         # as printed for a neck
+# A whole JPEG image, a grey square eight pixels a side (159 bytes): what stands in for an icon's image.
+_JPEG = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDACgcHiMeGSgjISMtKygwPGRBPDc3PHtYXUlkkYCZlo+AjIqgtObDoKrarYqMyP/L2u71////"
+    "m8H////6/+b9//j/wAALCAAIAAgBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8A"
+    "F//Z")
 
 # The Omnium Folio (scripts/folio.py, data/folio_runes.json): the aura a player's log shows for each stat rune.
 STAT_AURA = {"Crit": 1287772, "Haste": 1287774, "Mastery": 1287771, "Versatility": 1287770}
@@ -200,6 +217,18 @@ HANGUL = "가나다라마바사아자차카타파하늘별빛"
 def _f32(x: float) -> float:
     """A rating as Warcraft Logs prints one: a 32-bit float widened (384.28 arrives as 384.2799987792969)."""
     return struct.unpack("f", struct.pack("f", float(x)))[0]
+
+
+def icon_jpeg(name: str, size: int = 0) -> bytes:
+    """A stand-in for the image of the icon `name`: the grey square, with the name written into it as a JPEG
+    comment, so the bytes of two icons differ and a file can be told from another's. size pads the comment so
+    the whole image is at least that many bytes (a test's image that is too big to be an icon)."""
+    out, text = _JPEG[:2], name.encode("utf-8")
+    text += b" " * max(0, size - len(_JPEG) - len(text) - 4)
+    while text:                                 # a comment segment holds 65,533 bytes
+        part, text = text[:65_000], text[65_000:]
+        out += b"\xff\xfe" + struct.pack(">H", len(part) + 2) + part
+    return out + _JPEG[2:]
 
 
 def rating_base(level: int) -> float | None:
@@ -299,7 +328,7 @@ class Vocabulary:
             e["permanentEnchant"], e["permanentEnchantName"] = ench
         e["bonusIDs"] = list(bonus if bonus is not None else (BONUS_TIER if set_id else BONUS_PLAIN))
         if gem:
-            e["gems"] = [dict(GEM)]
+            e["gems"] = [dict(GEM_SLOTS.get(slot, GEM))]
         if set_id:
             e["setID"] = set_id
         return e
@@ -442,11 +471,12 @@ def _folio_node(rng: random.Random, party: list[tuple], damage: dict) -> tuple[d
 
 
 def make_root(root, runs: int = 1000, days: int = 20, seed: int = 21, now_ms: float | None = None,
-              switch: dict | None = None) -> dict:
+              switch: dict | None = None, icons: bool = False) -> dict:
     """Write a made-up test realm under `root` (the collector's P) and say what is in it.
 
     About `runs` completed keys of five players over the `days` before `now_ms`, the newest under an hour old.
-    The dungeons, the label and the region come from the switch (data/ptr.json unless one is handed in)."""
+    The dungeons, the label and the region come from the switch (data/ptr.json unless one is handed in).
+    icons: also fill the test realm's icon store with a stand-in image for every icon the reports name."""
     import pandas as pd
     import fetch_data as fd
     import ptr_source as S
@@ -616,6 +646,14 @@ def make_root(root, runs: int = 1000, days: int = 20, seed: int = 21, now_ms: fl
               "pars.found": len(pars), "fixture": f"scripts/ptr_fixture.py seed {seed}"}
     (root / S.FETCH_HEALTH.relative_to(S.P)).write_text(
         "".join(f"{k}={v}\n" for k, v in health.items()), encoding="utf-8")
+    # the icons the reports name, as a file of the store is named: without the ".jpg" a report writes
+    item_icons = sorted({v["ic"][:-4] for v in seen_items.values() if v.get("ic")})
+    gem_icons = sorted({g["icon"][:-4] for e in raw_gear for g in e.get("gems") or []})
+    if icons:
+        store = root / S.ICONS_DIR.relative_to(S.P)
+        store.mkdir(parents=True, exist_ok=True)
+        for name in item_icons + gem_icons:
+            (store / f"{name}.jpg").write_bytes(icon_jpeg(name))
     medals = {}
     for f in fights:
         m = medal[(f["code"], f["fid"])]
@@ -625,6 +663,7 @@ def make_root(root, runs: int = 1000, days: int = 20, seed: int = 21, now_ms: fl
             "dungeons": sorted({f["dungeon"] for f in fights}), "runs_by_medal": medals,
             "folio_asked": tally["asked"], "items": {str(i): v for i, v in voc.items.items()},
             "items_made_up": sorted(voc.made_up), "new_enchant": NEW_ENCHANT[0], "columns": columns,
+            "item_icons": item_icons, "gem_icons": gem_icons, "icon_store": bool(icons),
             "newest_start_ms": max(f["start_time"] for f in fights),
             "oldest_start_ms": min(f["start_time"] for f in fights)}
 
@@ -636,12 +675,15 @@ def main(argv=None) -> int:
     ap.add_argument("--days", type=int, default=20)
     ap.add_argument("--seed", type=int, default=21)
     ap.add_argument("--now", type=float, default=None, help="epoch seconds the realm is seen at (default: now)")
+    ap.add_argument("--icons", action="store_true",
+                    help="also write a stand-in image for every icon the reports name into <root>/icons")
     a = ap.parse_args(argv)
     facts = make_root(a.root, runs=a.runs, days=a.days, seed=a.seed,
-                      now_ms=None if a.now is None else a.now * 1000)
+                      now_ms=None if a.now is None else a.now * 1000, icons=a.icons)
     facts.pop("items")
     facts.pop("columns")
-    facts["items_made_up"] = len(facts["items_made_up"])
+    for k in ("items_made_up", "item_icons", "gem_icons"):
+        facts[k] = len(facts[k])
     print(json.dumps(facts, ensure_ascii=False, indent=1))
     return 0
 
