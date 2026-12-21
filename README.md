@@ -921,3 +921,14 @@ scripts/gear_baseline_fixture.py <builds.json.gz> <out>` writes a copy with such
 serve in its place, and the check's "seen on the way" line counts the rows without a baseline
 and the pooled rows with two that it met. Run it after any change to the Gear pane or to
 `builds_sidecar`'s item columns.
+
+`node scripts/check_bar_page.js <site URL>` loads the page at fifteen widths from 1366 to 1920
+px (1080 high), a fresh load each, on live and, where the site publishes the test realm, on
+`?src=ptr`, and holds the top bar to one row at each: every control inside the bar, none over
+another, none wrapping its words or cut, the Compare segment's border ending at its last button
+drawn (the test realm holds its Gear button out of the segment, its width kept beside it), and the
+Live | PTR switch, where it is drawn, on the Compare segment's line one gap left of it and at the
+same place on live and on the test realm at each width; where the site publishes no test realm,
+the switch must not be drawn at all. Two narrow-width rules leave the switch its room (the ⚖ chip shows its
+mark alone up to 1580 px, the wordmark up to 1470 px; at 1560 and 1366 px the bar wrapped at
+1561-1580 and 1367-1470 px with the switch). Run it after any change to the bar.

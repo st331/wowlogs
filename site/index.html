@@ -92,7 +92,7 @@ button,input,select{font-family:inherit}
 /* a spec whose parses sit mostly in ONE dungeon is named for it, never hidden */
 .dmx.hot{color:var(--accent); font-weight:600}
 #cmpseg,#srcseg{margin:0}
-#cmpseg.dis{opacity:.45; pointer-events:none}
+#cmpseg.dis,#presetA.dis{opacity:.45; pointer-events:none}
 /* reserve the bold width so the seg never grows when .on moves (feedback L45-48) */
 #cmpseg button,#srcseg button{display:inline-flex; flex-direction:column; align-items:center}
 #cmpseg button::after,#srcseg button::after{content:attr(data-l); font-weight:600; height:0;
@@ -101,6 +101,9 @@ button,input,select{font-family:inherit}
    when it is drawn and nothing else in the bar moves; it has one width whichever side is lit, and one row */
 #srcseg{flex:none; flex-wrap:nowrap}
 #srcseg[hidden]{display:none}
+/* a Compare button its source holds (gearHeld) stands out of the segment, unseen: the segment's border ends at the last
+   button drawn and keeps the held button's width as its margin, so nothing in the bar moves (srcGearButton) */
+#cmpseg button.held{position:absolute; visibility:hidden; pointer-events:none}
 /* reserved axis sub-slot: constant footprint so the Off|Time|Skill buttons,
    Archon chip and lens chips NEVER move when the axis changes (feedback L45-48).
    Unused content is visibility:hidden, not display:none — the slot keeps its box. */
@@ -1721,7 +1724,7 @@ const TREND_ILVL_SHARE = 0.005;
 const PULSE_MAX = 12, PULSE_THIN = 25;
 
 let D=null, R=null, N=0, runCount=0;
-let availWeeks=[], weekCounts=new Map(), usB0=0;
+let availWeeks=[], weekCounts=new Map(), usB0=0, undatedRows=0;
 /* RETENTION (owner, 2026-09-14): the build keeps the newest KEEP_BUCKETS weekly
    resets per region and nothing older than a ceiling in days; both numbers are
    READ from payload.retention (build_site_data.py RETENTION_RESETS /
@@ -2174,8 +2177,9 @@ function fmtDay(d){const t=new Date(new Date(D.epoch+"T00:00:00Z").getTime()+d*8
    offered (archon.gg has no test realm to hold it against); and what the Compare: Gear button does on a payload
    without item levels (gearHeld). Live does not draw it and the bar closes up, as it always has. The test
    realm's levels are withheld by its builder (every logged item reads one level there), so there the button
-   keeps its place, unseen: the switch beside it then sits where it sits on live (drawn out of the flow it
-   stood 60 px further right, measured). And whether the key levels with no untimed run are named under "All
+   is held out of its segment, unseen, and the segment keeps its width beside it: the switch then sits where it
+   sits on live (drawn out of the flow it stood 60 px further right, measured), and the segment's border ends at
+   its last button drawn (held unseen inside it, the button read as an empty fourth cell). And whether the key levels with no untimed run are named under "All
    completed" (untimedHint): that sentence reports a hole in LIVE's collection, which reads the top of a
    ranking and loses over-time runs behind the timed ones. The test realm's collector reads every completed
    key, so a level without an over-time run there is a fact about the keys, not something missing.
@@ -2189,7 +2193,10 @@ function fmtDay(d){const t=new Date(new Date(D.epoch+"T00:00:00Z").getTime()+d*8
    The payload is asked for gzipped first and plain second on every source: live's builder ships it gzipped
    above 8 MB and plain below, the test realm's always gzipped, so a test-realm load never begins with a 404.
    The test realm's values were set on its first read (870 runs, 2026-12-21) and stay provisional while its rows
-   grow. */
+   grow. Each slider tops out at the last position where some view still shows something: the gate at 48, where
+   the opening view keeps its two largest groups ("→ ≥ 23"), the Top Comps minimum at 3, where two resets ago and
+   everything kept keep their one comp of three runs. Set at 50 and 5, the top positions showed nothing in any of the
+   16 views of role and period, a stretch of each slider that did nothing anywhere. */
 const SOURCES={
   live:{id:"live", label:"Live", base:"", file:"data.json",
     sub:"Midnight Season 2",
@@ -2198,7 +2205,7 @@ const SOURCES={
     untimedHint:true, csThin:10, csEntryMin:3, csShareN:false, lensHalf:10, lensFit:false},
   ptr:{id:"ptr", label:"PTR", base:"ptr/", file:"data.json",
     sub:null,
-    minchars:5, maxchars:50, keys:"top", compMin:1, compMax:5, lagH:12, archon:false, gearHeld:true,
+    minchars:5, maxchars:48, keys:"top", compMin:1, compMax:3, lagH:12, archon:false, gearHeld:true,
     untimedHint:false, csThin:1, csEntryMin:1, csShareN:true, lensHalf:25, lensFit:true},
 };
 // The source a query string names: ?src=<a source of the table>. Anything else, and every key the page does
@@ -2241,10 +2248,15 @@ function whURL(env,kind,id){
   return "https://www.wowhead.com/"+(env?env+"/":"")+kind+"="+(+id);
 }
 // The Compare: Gear button on a payload with or without item levels: without them it is not drawn, or, where
-// the source says so (gearHeld), held unseen in its place so nothing beside it in the bar moves.
+// the source says so (gearHeld), held unseen out of its segment, which keeps the button's width as its margin, so
+// nothing beside it in the bar moves. The width is measured again once the fonts are in: the first measure can be
+// the fallback font's.
 function srcGearButton(rec,btn,has){
-  if(rec.gearHeld) btn.style.visibility=has?"":"hidden";
-  else btn.style.display=has?"":"none";
+  if(!rec.gearHeld){ btn.style.display=has?"":"none"; return; }
+  btn.classList.toggle("held",!has);
+  const seg=btn.parentNode, keep=()=>{ seg.style.marginRight=btn.classList.contains("held")?btn.getBoundingClientRect().width+"px":""; };
+  keep();
+  if(!has&&typeof document!=="undefined"&&document.fonts) document.fonts.ready.then(keep);
 }
 // The page's address on a source: the path as it is, a query that names the source (none for live) and
 // nothing else, then a place in the Character screen when one is handed over.
@@ -2313,7 +2325,7 @@ function srcBoot(){
   });
   if(SRC.id!=="live"){ seg.hidden=false; $("hero-sub").textContent="\u00a0"; }
   if(!SRC.archon) $("archon-chip").style.visibility="hidden";
-  if(SRC.gearHeld) $("axis-gear-btn").style.visibility="hidden";
+  if(SRC.gearHeld) srcGearButton(SRC,$("axis-gear-btn"),false);
   // the title and the chip are now this source's own: what the head held back while the page loaded is released
   document.documentElement.classList.remove("src-wait");
 }
@@ -2780,11 +2792,12 @@ function computeResetBuckets(){
   }
   const bounds=boundsD;
   usB0=bounds[D.regions.indexOf("US")] ?? Object.values(bounds)[0];
-  weekCounts=new Map();
+  weekCounts=new Map(); undatedRows=0;
   bucketSpan=new Map();
   const regAll=new Map(), reg0=new Map();
   for(let i=0;i<N;i++){
     const w=R.rbucket[i];
+    if(w===999) undatedRows++;
     if(w>=999) continue;
     weekCounts.set(w,(weekCounts.get(w)||0)+1);
     const d0=R.day[i];
@@ -2915,6 +2928,17 @@ const PRESETS=[
 ];
 function presetWeeks(make){return make().filter(w=>weekCounts.has(w))}
 function setsEqual(a,b){if(a.size!==b.size)return false; for(const x of a) if(!b.has(x))return false; return true}
+/* What a period reads: its resets that hold rows; "Everything kept" every reset that holds rows and, where the payload
+   has them, the rows with no readable start time (bucket 999). Two periods are the same period when they read the
+   same rows, whatever chips name them: while no row lacks a start time, every reset by its chips IS everything kept,
+   and Compare must not set the one against the other (every change read +0.0%). */
+function periodReads(sel){
+  if(sel.size) return new Set([...sel].filter(w=>weekCounts.has(w)));
+  const all=new Set(weekCounts.keys());
+  if(undatedRows) all.add(999);
+  return all;
+}
+function samePeriod(a,b){ return setsEqual(periodReads(a),periodReads(b)); }
 
 function buildPeriodUI(prefix, sel, ghosted){
   const pbox=$("preset"+prefix);
@@ -2925,7 +2949,8 @@ function buildPeriodUI(prefix, sel, ghosted){
       const noFilter=!make().length;                  // the "Everything kept" chip
       if(!noFilter && !target.size) continue;         // no data for that span
       const c=document.createElement("span");
-      c.className="chip"+(ghosted?" ghosted":"")+(setsEqual(sel,target)?" on":"");
+      const lit=noFilter?!sel.size:[...target].every(w=>sel.has(w));
+      c.className="chip"+(ghosted?" ghosted":"")+(lit?" on":"");
       c.textContent=name;
       if(!noFilter){
         const ws=[...target].sort((a,b)=>a-b);
@@ -2938,22 +2963,29 @@ function buildPeriodUI(prefix, sel, ghosted){
   };
   return paint;
 }
-/* A click on a period chip. While Compare: Time is on, A and B stay two different periods whatever is clicked:
-   a B chip that names the period A already shows is refused and says so; an A chip leaves a B the owner picked
-   alone unless A has landed on it, and then (as for a B nobody picked) B goes to the reset next to the new A.
-   When no second period is left, Compare switches off and says so. Until 2026-11-28 the chips wrote the set and
-   nothing looked: Compare on, then A onto "Last reset", read +0.0% on every row. */
+/* What a period chip makes of a period: a reset chip adds its reset or takes it out, as every chip of the sidebar
+   does, so a period is any set of the kept resets (owner, 2026-12-21: "why can't I select multiple resets? this
+   is a bug, fix it"; until then each chip replaced the period with its one reset). "Everything kept" is the empty
+   period, every row the window holds, and taking a period's last reset out lands there. */
+function periodToggled(sel,target){
+  if(!target.size) return new Set();
+  const next=new Set(sel);
+  for(const w of target){ if(next.has(w)) next.delete(w); else next.add(w); }
+  return next;
+}
+/* A click on a period chip. While Compare: Time is on, A and B stay two different periods whatever is clicked
+   (samePeriod: by the rows they read): a B chip that would make B read what A reads is refused and says so; an A
+   chip leaves a B the owner picked alone unless A has landed on it, and then (as for a B nobody picked) B goes to
+   the reset next to the new A (settleB). Until 2026-11-28 the chips wrote the set and nothing looked: Compare on,
+   then A onto "Last reset", read +0.0% on every row. */
 function periodChipClick(prefix, sel, target){
+  const next=periodToggled(sel,target);
   if(prefix==="B"){
-    if(state.compare&&setsEqual(state.weeksA,target)){ setNotice("B is the period A already shows."); return; }
-    sel.clear(); target.forEach(w=>sel.add(w)); state.bPicked=true;
+    if(state.compare&&samePeriod(state.weeksA,next)){ setNotice("That would make B the period A shows."); return; }
+    sel.clear(); next.forEach(w=>sel.add(w)); state.bPicked=true;
   } else {
-    sel.clear(); target.forEach(w=>sel.add(w));
-    if(state.compare&&!settleB()){
-      state.compare=false; $("cmp").checked=false;
-      setNotice("Compare off — A and B are both everything kept.");
-      refreshPeriodUIs(); syncAxisUI(); render(); return;
-    }
+    sel.clear(); next.forEach(w=>sel.add(w));
+    if(state.compare) settleB();
   }
   refreshPeriodUIs(); render();
 }
@@ -2963,10 +2995,14 @@ function describePeriod(sel){
   // the empty selection is the no-filter sentinel (periodPass), not a preset
   // alias: name it before the loop so it can never fall through to "0 weeks"
   if(!sel.size) return "everything kept";
-  let base=null;
-  for(const [name,make] of PRESETS)
-    if(make().length&&setsEqual(sel,new Set(presetWeeks(make)))) {base=name.toLowerCase(); break}
-  if(base===null) base=sel.size+" reset"+(sel.size>1?"s":"");
+  // each reset of the period by its chip's name, in the chips' order ("this reset + last reset"); a period with a
+  // reset no chip names is counted instead
+  const names=[], seen=new Set();
+  for(const [name,make] of PRESETS){
+    const ws=make().length?presetWeeks(make):[];
+    if(ws.length&&ws.every(w=>sel.has(w))){ names.push(name.toLowerCase()); ws.forEach(w=>seen.add(w)); }
+  }
+  const base=names.length&&seen.size===sel.size?names.join(" + "):sel.size+" reset"+(sel.size>1?"s":"");
   const cut=periodCut(sel);
   return cut ? base+" · last "+cut+" day"+(cut>1?"s":"") : base;
 }
@@ -3456,37 +3492,44 @@ function syncAxisUI(){
       x.classList.toggle("on",x.dataset.s==="desc"));
   }
   $("cmpseg").classList.toggle("dis",state.elite);
+  $("presetA").classList.toggle("dis",state.elite);   // the replica reads its own 14 days, whatever the period says
 }
-/* The reset next to A: the one before it, or the one after it when A is the oldest that holds data. Nothing when
-   A is not exactly one reset, or no other reset holds data. */
+/* The reset next to A: the one before A's oldest, or the one after A's newest when A holds the oldest that holds
+   data, or one between A's resets (A of this reset and 2 resets ago). Nothing when A is everything kept, or every
+   reset that holds data is in A. */
 function nextToA(){
-  if(state.weeksA.size!==1) return undefined;
-  const a=[...state.weeksA][0], real=availWeeks.filter(w=>w<999);
-  const older=real.find(w=>w>a);
+  if(!state.weeksA.size) return undefined;
+  const real=availWeeks.filter(w=>w<999&&!state.weeksA.has(w));
+  if(!real.length) return undefined;
+  const hi=Math.max(...state.weeksA), lo=Math.min(...state.weeksA);
+  const older=real.find(w=>w>hi);
   if(older!==undefined) return older;
-  const newer=real.filter(w=>w<a);
-  return newer.length?newer[newer.length-1]:undefined;
+  const newer=real.filter(w=>w<lo);
+  return newer.length?newer[newer.length-1]:real[0];
 }
-/* What period B is, for Compare: Time. A B the owner picked (a B chip, the quick chip: state.bPicked) stands
-   while it is not the period A shows. Any other B is the reset next to A, so the default follows A: from "Last
-   reset" it is "2 resets ago", which three kept resets made possible on 2026-11-28 (B had been fixed on last
-   reset, and from there Compare compared the reset with itself). Returns false when no second period exists:
-   one reset holds data, or A and B are both everything kept. */
+/* What period B is, for Compare: Time. B never reads the rows A reads (samePeriod). A B the owner picked (a B chip,
+   the quick chip: state.bPicked) stands while it is not A's period. Any other B is the reset next to A, so the
+   default follows A: from "Last reset" it is "2 resets ago", which three kept resets made possible on 2026-11-28 (B
+   had been fixed on last reset, and from there Compare compared the reset with itself). When A reads every reset
+   (everything kept, or every reset by its chips) no reset is next to it: a B that is not A's period stands, and
+   one that is goes to last reset, inside A, the B Compare has always set against everything kept. Returns false
+   only when one reset holds data. */
 function settleB(){
-  if(availWeeks.filter(w=>w<999).length<2) return false;   // one reset holds data: "everything kept" is that reset
-  const same=()=>setsEqual(state.weeksA,state.weeksB);
+  const real=availWeeks.filter(w=>w<999);
+  if(real.length<2) return false;   // one reset holds data: "everything kept" is that reset
+  const same=()=>samePeriod(state.weeksA,state.weeksB);
   if(state.bPicked&&!same()) return true;
   const b=nextToA();
   if(b!==undefined){ state.weeksB.clear(); state.weeksB.add(b); state.bPicked=false; return true; }
-  return state.weeksB.size>0&&!same();
+  if(state.weeksB.size&&!same()) return true;
+  state.weeksB.clear(); state.weeksB.add(real.includes(1)?1:real[real.length-1]); state.bPicked=false;
+  return true;
 }
 function setCompare(on){
   if(on&&!settleB()){
     // no second period: refuse, say why, and leave the box unchecked -- never compare a period against itself
     state.compare=false; $("cmp").checked=false;
-    setNotice(availWeeks.filter(w=>w<999).length<2
-      ? "Compare needs two resets — only one reset has data inside the window right now."
-      : "Compare needs a reset in A or B — both are on everything kept.");
+    setNotice("Compare needs two resets — only one reset has data inside the window right now.");
     refreshPeriodUIs(); syncAxisUI(); return;
   }
   state.compare=on;
@@ -4120,9 +4163,10 @@ function refChars(){
 // How many distinct characters a group needs, given the size of the pool the
 // current selection leaves behind. Equals the slider exactly where the pool
 // IS the reference: the default filters over the newest two resets.
-// The slider's lowest setting is 1 in every view (2026-12-21). Scaled like the rest it asked a view wider than
-// the reference for more ("→ ≥ 6" at 1, with everything kept and every key on a dozen runs): groups stayed
-// hidden with no setting left to reach them, behind a chip that says it shows every group.
+// The slider's lowest setting is 1 in every view, on every source (2026-12-21). Scaled like the rest it asked a view
+// wider than the reference for more: on live "→ ≥ 3" at 1 with every key level (73 groups of 80 shown at the files of
+// 2026-12-13, DPS, hero talents split), on the test realm "→ ≥ 6" with everything kept. Those groups stayed hidden with
+// no setting left to reach them, behind the "N of M shown" chip, which sets 1 to show every group (user_prefs #27).
 function effMinFor(pool){
   if(state.minchars<=1) return 1;
   const ref=refChars();
@@ -8779,7 +8823,7 @@ function render(){
     chart.innerHTML='<div class="caption" style="padding:1.4rem 0">'
       +(A.parses===0
         ? 'No parses match the current filters.'
-        : 'No group passes the gate (≥ '+effMinA+' characters here).')
+        : 'No group passes the gate (≥ '+fmtInt(effMinA)+' characters here).')
       +'</div>';
   }
   for(const r of view){
@@ -9036,7 +9080,17 @@ function renderPulse(rowsGated){
   note.textContent=gearOn()?ilvlAText()+" (cohort A)":"";
   if(!entries.length){
     host.innerHTML="";
-    capEl.textContent="No groups in the current reset under these filters.";
+    // What empties the board, each said with its number: the current reset holds no parse under these filters; or
+    // its groups are in the view and the gate leaves them out (said as the chart says it); or the period in view
+    // holds none of them (the board lists the view's groups; a period of other resets can hold none of this reset's,
+    // as the test realm's dungeons rotate). Until 2026-12-21 the first sentence stood for all three, under the line
+    // that gives the reset's own n.
+    const nowKeys=[...G].filter(([,g])=>g.now.length).map(([key])=>key);
+    const inView=FRAME_A?nowKeys.filter(key=>FRAME_A.groups.has(key)).length:0;
+    capEl.textContent=!nowKeys.length?"No groups in the current reset under these filters."
+      :inView?"No group in the current reset passes the gate (≥ "+fmtInt(effMinFor(FRAME_A.chars))+" characters here)."
+      :nowKeys.length===1?"This reset's 1 group is not in the period in view."
+      :"None of this reset's "+fmtInt(nowKeys.length)+" groups is in the period in view.";
     return;
   }
   // EVERY column sorts, both directions, through the shared rule (feedback L51-52).
@@ -9512,9 +9566,10 @@ function renderTrend(){
   // floor at every point took a place, drew nothing and left out a group that could draw (the test realm's opening
   // view: 9 of 22 candidates could draw by time, and Average Deaths drew 7 of them; live at gate 1 drew 9 cards there)
   const top=cand.filter(([k])=>buckets.some(b=>drawn(k,b)!=null)).slice(0,TREND_MAX);
+  // every group in view has at least one character, so no candidate is the gate's doing: it counts characters, and the
+  // sentence that named a threshold of runs sent the reader to a control the gate is not (the Top Comps minimum counts runs)
   if(!cand.length){
-    box.innerHTML='<div class="caption" style="padding:1.4rem 0">No groups pass the '
-      +'minimum-runs threshold under the current filters.</div>';
+    box.innerHTML='<div class="caption" style="padding:1.4rem 0">No group passes the gate (≥ '+fmtInt(trendMin)+' characters here).</div>';
     $("trend-caption").textContent=""; return;
   }
   const weeks=buckets;   // x positions are indices into buckets
@@ -9787,6 +9842,7 @@ function renderTable(rows,tab){
   // the default is itself state-dependent, so the live expression is passed
   // as defaultCol — the stale-column guard reverts to whichever applies now
   const st=sortState("tbl",compare?"a_v":"avg",cols);
+  if(!rows.length){ $("tbl").innerHTML=""; $("tbl-sub").innerHTML=scopeLine("breakdown"); return; }
   const sorted=sortRows(rows,st,get);
   let h=sortHead(cols,st)+"<tbody>";
   const fmtCell=(k,r)=>{

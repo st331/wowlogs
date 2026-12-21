@@ -67,6 +67,8 @@ let failures = 0;
 const fail = (where, what) => { failures++; if (failures <= 40) console.log('FAIL ' + where + ': ' + what); };
 const FLOORS = { '': { thin: 10, entry: 3 }, ptr: { thin: 1, entry: 1 } };
 const { thin: THIN, entry: ENTRY_MIN } = FLOORS[SRC] || FLOORS[''];
+// where a share prints its n beside it (the test realm, at its floors of 1: #27); live prints the n it always printed
+const SHARE_N = { '': false, ptr: true }[SRC] || false;
 const POOLS = { ring: [10, 11], trk: [12, 13] };        // the game's slots; the page's own table is held against this
 
 async function getGz(page, name) {
@@ -88,6 +90,9 @@ const readTiles = () => [...document.querySelectorAll('#cs-doll .gtile')].map(t 
   share: ((t.querySelector('.gmeta b') || {}).textContent || '').trim(),
   n: (((t.querySelector('.gmeta i') || {}).textContent || '').match(/n=([\d,]+)/) || [])[1] || null,
   with1: ((t.textContent.match(/with #1 (\d+)%/) || [])[1]) || null, slab: (t.querySelector('.gslab') || {}).textContent || '',
+  // the n beside "with #1" and beside a slot tile's "other" share, where one is printed
+  with1n: ((t.textContent.match(/with #1 \d+%(?: n=([\d,]+))?/) || [])[1]) || null,
+  other: (t.textContent.match(/other (\d+%)(?: n=([\d,]+))?/) || []).slice(1, 3).map(x => x || null),
   pos: ['.gn', '.gmeta', 'a.whico'].map(s => { const e = t.querySelector(s); if (!e) return '-'; const a = e.getBoundingClientRect(), b = t.getBoundingClientRect();
     return [a.left - b.left, a.top - b.top, a.width].map(x => x.toFixed(2)).join(','); }).join(' | ') }));
 // a fold-out row by level: icon | item | level | share | n
@@ -175,7 +180,7 @@ const readFoldAny = () => {
   const nameOf = e => (e && e.n != null) ? e.n : 'unnamed item';
   const pct0 = (n, t) => (100 * n / t).toFixed(0) + '%', pct1 = (n, t) => (100 * n / t).toFixed(1) + '%';
   const lvKey = x => x == null ? null : x;
-  let leanSorts = 0, leanRows = 0, leanMarks = 0, leanFolds = 0, leanFlat = 0, noBase = 0, twoBase = 0, tilePos = 0; let specs = 0, tilesChecked = 0, foldRows = 0, leanSeen = 0, capTies = 0, sortsChecked = 0, emptyHeads = 0, skipped = 0, noSecond = 0, moreRows = 0, itemRows = 0, pairRows = 0; const samples = [];
+  let leanSorts = 0, leanRows = 0, leanMarks = 0, leanFolds = 0, leanFlat = 0, noBase = 0, twoBase = 0, tilePos = 0; let with1Checked = 0, otherChecked = 0, unlisted = 0; let specs = 0, tilesChecked = 0, foldRows = 0, leanSeen = 0, capTies = 0, sortsChecked = 0, emptyHeads = 0, skipped = 0, noSecond = 0, moreRows = 0, itemRows = 0, pairRows = 0; const samples = [];
   const LENSES = [['the lens the page opens with', null], ['everything kept, every key level, all completed', async () => {
     await page.evaluate(() => { if (state.screen) exitScreen(); });
     await page.locator('#presetA .chip', { hasText: 'Everything kept' }).first().click();
@@ -307,15 +312,24 @@ const readFoldAny = () => {
         if (tiles.some(t => t.lv)) fail(where, 'a level is printed and the file ships none');
         for (const t of tiles) {
           tilesChecked++;
+          // a tile with no listed item names a floor only where there is one (live's 3 wearers; the test realm's is 1)
+          if (ENTRY_MIN <= 1 && /floor/.test(t.name)) fail(where, 'tile ' + t.slab + ': "' + t.name + '" names a floor at a floor of ' + ENTRY_MIN);
+          if (/^no /.test(t.name)) unlisted++;
           if (t.fold[0] === 's') {
             const m = slotModel(+t.fold.slice(1)), all = [...m.icnt.entries()].filter(([v]) => m.Vs[v - 1]).sort((a, b) => b[1] - a[1]);
             if (!all.length || (all[1] && all[1][1] === all[0][1])) continue;      // none listed, or a tie the page breaks its own way
             if (t.name !== nameOf(m.Vs[all[0][0] - 1]) || t.n !== fmt(all[0][1]) || t.share !== pct0(all[0][1], total)) fail(where, 'no levels, slot ' + F.slots[+t.fold.slice(1)] + ': tile ' + JSON.stringify([t.name, t.share, t.n]) + ', the item counts ' + JSON.stringify([nameOf(m.Vs[all[0][0] - 1]), all[0][1]]));
+            // the wearers with no listed item in the slot: the tile's "other" share, with its n where shares carry one
+            const oz = st.idx.filter(i => itV(+t.fold.slice(1), i) === 0).length, wantO = oz ? [pct0(oz, total), SHARE_N ? fmt(oz) : null] : [];
+            otherChecked += oz ? 1 : 0;
+            if (JSON.stringify(t.other) !== JSON.stringify(wantO)) fail(where, 'no levels, slot ' + F.slots[+t.fold.slice(1)] + ': other ' + JSON.stringify(t.other) + ', the file ' + JSON.stringify(wantO));
           } else if (st.pool[t.fold]) {
             const m = poolModel(st.pool[t.fold][0], st.pool[t.fold][1]), x = m.itemTiles[/2nd/.test(t.slab) ? 1 : 0];
             if (x && (t.name !== nameOf(x.e) || t.n !== fmt(x.n) || t.share !== pct0(x.n, total))) fail(where, 'no levels, ' + t.slab + ': tile ' + JSON.stringify([t.name, t.share, t.n]) + ', the item counts ' + JSON.stringify([nameOf(x.e), x.n]));
             if (x && /2nd/.test(t.slab) && m.itemTiles[0]) { const both = m.rows.filter(r => r.is.includes(m.itemTiles[0].k) && r.is.includes(x.k)).length;
-              if (t.with1 !== (100 * both / total).toFixed(0)) fail(where, 'no levels, ' + t.slab + ': with #1 ' + t.with1 + '%, the item counts ' + (100 * both / total).toFixed(0) + '% (n=' + both + ')'); }
+              if (t.with1 !== (100 * both / total).toFixed(0)) fail(where, 'no levels, ' + t.slab + ': with #1 ' + t.with1 + '%, the item counts ' + (100 * both / total).toFixed(0) + '% (n=' + both + ')');
+              with1Checked++;
+              if (t.with1n !== (SHARE_N ? fmt(both) : null)) fail(where, 'no levels, ' + t.slab + ': with #1 carries n=' + t.with1n + ', the item counts ' + both + ' wearing both'); }
           }
         }
         for (const [fid, kind] of [['s' + F.slots.indexOf(15), 'slot'], ['s' + F.slots.indexOf(4), 'slot'], ['trk', 'pool'], ['ring', 'pool']]) await itemFold(fid, kind, 'no levels');
@@ -335,6 +349,8 @@ const readFoldAny = () => {
       // ---- tiles
       for (const t of tiles) {
         tilesChecked++;
+        if (ENTRY_MIN <= 1 && /floor/.test(t.name)) fail(where, 'tile ' + t.slab + ': "' + t.name + '" names a floor at a floor of ' + ENTRY_MIN);
+        if (/^no /.test(t.name)) unlisted++;
         if (t.cut.length) fail(where, 'tile ' + t.fold + ' ' + t.name + ': cut on its meta line: ' + JSON.stringify(t.cut));
         if (t.fold[0] === 's') {
           const si = +t.fold.slice(1), m = slotModel(si);
@@ -358,6 +374,8 @@ const readFoldAny = () => {
             if (!t.id || !first || first.id === t.id) fail(where, t.slab + ': the two tiles are one item (' + t.name + ', item ' + t.id + ')');
             const both = m.rows.filter(r => r.ks.includes(m.tiles[0].k) && r.ks.includes(x.k)).length;
             if (t.with1 !== (100 * both / total).toFixed(0)) fail(where, t.slab + ': with #1 ' + t.with1 + '%, the file ' + (100 * both / total).toFixed(0) + '% (n=' + both + ')');
+            with1Checked++;
+            if (t.with1n !== (SHARE_N ? fmt(both) : null)) fail(where, t.slab + ': with #1 carries n=' + t.with1n + ', the file has ' + both + ' wearing both');
           }
         }
       }
@@ -538,6 +556,8 @@ const readFoldAny = () => {
   for (const s of samples) console.log('  ' + s);
   for (const e of errs) fail('page', e);
   console.log(specs + ' specs, ' + fmt(tilesChecked) + ' tiles and ' + fmt(foldRows) + ' fold-out rows read against the file; the sort checked on ' + sortsChecked + ' fold-outs, the lean reading on ' + leanSeen + ' specs (' + fmt(leanRows) + ' ranking rows, the ranking sorted on ' + leanSorts + ', ' + leanFolds + ' fold-outs, ' + fmt(leanMarks) + ' level cells, ' + leanFlat + ' also as one list, ' + fmt(tilePos) + ' tiles measured against Share\'s); ' + fmt(itemRows) + ' rows of item tables and ' + fmt(pairRows) + ' By-pair rows held against the item counts');
+  // on another source, the n beside each "with #1" and each slot's "other" share (live's output is the line above alone)
+  if (SRC) console.log('the n beside a share: "with #1" on ' + with1Checked + ' second tiles and "other" on ' + otherChecked + ' slot tiles, read against the file; ' + unlisted + ' tiles with no listed item, none naming a floor');
   if (!specs || !tilesChecked) fail('coverage', 'no spec and no tile was read: nothing was checked');
   if (!il && !itemRows) fail('coverage', 'the file ships no levels and no item table was read');
   if (il && (!leanSeen || !leanRows || !leanMarks || !leanFlat)) fail('coverage', 'the file ships levels and the lean reading was not read (' + leanSeen + ' specs, ' + leanRows + ' rows, ' + leanMarks + ' level cells, ' + leanFlat + ' flat lists)');

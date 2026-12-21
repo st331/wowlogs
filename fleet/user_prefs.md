@@ -1240,10 +1240,34 @@
       players' own gear are left out of the test realm (27 of 870 on the first read, at a quarter
       of the template's damage; counted in ptr/build_health.txt, said to the owner, shown again on
       their word); item levels are withheld there; the test realm opens on the top band of keys,
-      a gate of 5 with the slider's top at 50, Top Comps 1 to 5, the late-run line at 12 h, a lens
-      window of ±25 and the Character screen's floors at 1 with every share's n beside it. Each
-      is one value in the page's SOURCES table or the wrapper, measured on the first read.
+      a gate of 5 with the slider's top at 48, Top Comps 1 to 3 (each slider's top the last
+      position where some view still shows something; at 50 and 5 no view showed anything), the
+      late-run line at 12 h, a lens window of ±25 and the Character screen's floors at 1 with
+      every share's n beside it. Each is one value in the page's SOURCES table or the wrapper,
+      measured on the first read.
+    - THE SLIDER AT 1 SHOWS EVERY GROUP, ON BOTH SOURCES (mine, from #27: "the 'show every
+      group' override widens both"). Scaled like every other setting, 1 asked a view wider
+      than the default for more: on live "→ ≥ 3" with every key level, so the "N of M shown"
+      chip, which sets 1 to show every group, left groups hidden (73 of 80 at the files of
+      2026-12-13, DPS, hero talents split). From 2026-12-21 the slider at 1 is 1 in every
+      view; every other setting scales as before. A live change, said to the owner.
     - LEFT AS THE OWNER'S RULES SAY, though the test realm strains them: the dungeon adjustment
       keeps its 4 % bracket (#43a; on the first read 3 of 7 dungeons get no par and stay as
       logged, which the page now names) and the dungeon tag on a bar keeps its rule (#43d; this
       reset is 87 % one dungeon, so every bar carries it).
+
+55. **A PERIOD IS ANY SET OF THE KEPT RESETS (owner, 2026-12-21: "why can't I select multiple
+    resets? this is a bug, fix it").** Each period chip had replaced the period with its one reset,
+    unlike every other chip of the sidebar, so two resets could never be selected together. A reset
+    chip now adds its reset to the period or takes it out, on live and on the test realm, for
+    period A and for Compare's period B; "Everything kept" empties the period (every row the window
+    holds, the undated ones too), and taking a period's last reset out lands there. What follows is
+    mine: a period of several resets is named by its chips ("this reset + last reset"); under
+    Compare: Time two periods are the same period when they read the same rows (while no row lacks
+    a start time, every reset by its chips IS everything kept; the first build of this let Compare
+    set the one against the other, and every change read +0.0%); a B chip that would make B the
+    period A shows is refused ("That would make B the period A shows."); a B nobody picked goes to
+    the reset next to A (before A's oldest, else after A's newest, else between A's resets), and
+    when A reads every reset a B that is A's period goes to last reset, so Compare never switches
+    itself off. In the Archon replica, which reads its own 14 days, period A's chips are dimmed
+    and out of play, as the Compare segment is.

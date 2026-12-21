@@ -23,13 +23,21 @@ found it doing so: from A = "Last reset" (B's default was fixed on last reset), 
 setCompare() alone, by clicking a period chip while Compare was on, which nothing looked at. The rule is one
 function now, settleB(), used by the switch and by the chips (periodChipClick()):
 
-  * a B the owner picked stands while it is not the period A shows; a B chip that names A's period is refused;
-  * any other B is the reset next to A: the one before it, or the one after it when A is the oldest;
-  * with no second period Compare refuses, or switches off, and says which.
+  * a reset chip adds its reset to the period or takes it out, as every chip of the sidebar does, and "Everything
+    kept" empties the period (owner, 2026-12-21: "why can't I select multiple resets? this is a bug, fix it"; until
+    then each chip replaced the period with its one reset);
+  * two periods are the same period when they read the same rows (samePeriod): while no row lacks a readable
+    start time, every reset by its chips IS "Everything kept";
+  * a B the owner picked stands while it is not A's period; a B chip that would make B A's period is refused;
+  * any other B is the reset next to A: the one before A's oldest, or the one after A's newest when A holds the
+    oldest, or one between A's resets; when A reads every reset, a B that is A's period goes to last reset;
+  * with one reset of data Compare refuses and says so; it never switches itself off.
 
 Beside a table of cases the harness walks EVERY sequence of up to four clicks (the switch, every A chip, every B
-chip) from the state the page opens in, for six shapes of the window, and requires that Compare is never on with
-A and B the same period.
+chip) from the state the page opens in, for eight shapes of the window (two with rows that have no start time), and
+requires that Compare is never on with A and B reading the same rows, that every chip adds or takes out exactly its
+reset, and that after every click the lit chips of A and of B are exactly the period's (the page's own buildPeriodUI,
+over a stub of the two chip rows). A period of several resets is named by its chips ("this reset + last reset").
 
 Needs node on the PATH; without it the test says so and exits with status 3 (SKIP), never 0.
 """
@@ -85,6 +93,11 @@ m = re.search(r"^const SOURCES=\{.*?^\};\n", html, re.S | re.M)
 assert m, "the table of sources not found in the page"
 SOURCES_JS = m.group(0)
 
+# the period chips, as the page lists them
+m = re.search(r"^const PRESETS=\[\n.*?^\];\n", html, re.S | re.M)
+assert m, "the period chips (PRESETS) not found in the page"
+PRESETS_JS = m.group(0)
+
 # the lines of initData() that open the two periods on a new payload, as they stand in the page
 m = re.search(r"^  state\.weeksA\.clear\(\);\n.*?^  if\(wa===0&&weekCounts\.has\(1\)\) state\.weeksB\.add\(1\);\n", html, re.S | re.M)
 assert m, "initData()'s period defaults not found in the page"
@@ -130,10 +143,19 @@ const P=JSON.parse(require('fs').readFileSync(process.argv[2],'utf8'));
 let D={regions:P.regions, retention:null}, KEEP_BUCKETS=3, outWindowRows=0;
 let weekCounts=new Map(), availWeeks=[];
 const state={elite:false, compare:false, skill:false, gear:false, bPicked:false, dayCut:0, weeksA:new Set(), weeksB:new Set(), reg:new Set()};
-let notices=[]; const box={checked:false};
-function $(id){ return box }
+let notices=[]; const box={checked:false}; let curMaxDay=-1, undatedRows=0, paintA=null, paintB=null;
+// the two rows of period chips, as buildPeriodUI writes them: innerHTML="" empties a row, appendChild adds a chip
+function chipRow(){ const e={kids:[], classList:{toggle(){}}, appendChild(c){ e.kids.push(c); }};
+  Object.defineProperty(e,"innerHTML",{set(){ e.kids=[]; }, get(){ return ""; }}); return e; }
+const rows={presetA:chipRow(), presetB:chipRow()};
+const document={createElement:()=>({className:"", textContent:"", title:"", onclick:null})};
+function $(id){ return rows[id]||box }
+const litOf=id=>rows[id].kids.filter(c=>/(^| )on( |$)/.test(c.className)).map(c=>c.textContent);
 function setNotice(s){ notices.push(s) }
-function refreshPeriodUIs(){} function syncAxisUI(){} function render(){} function gearOff(){ state.gear=false }
+function syncAxisUI(){} function render(){} function gearOff(){ state.gear=false }
+function paintDays(){} function syncCounts(){}
+function weekTitle(w){ return "reset "+w } function retPhrase(){ return "the window" }
+function fmtDay(x){ return String(x) } function bucketLo(w){ return w } function bucketHi(w){ return w }
 %s
 function initPeriods(){
 %s
@@ -142,14 +164,16 @@ function setup(c){
   D.retention=c.ret===undefined?P.fix:c.ret;
   KEEP_BUCKETS=D.retention&&+D.retention.resets||3;
   outWindowRows=c.out||0;
-  const bk=c.buckets||[0,1,2];
-  weekCounts=new Map(bk.map(w=>[w,1])); availWeeks=bk.slice().sort((a,b)=>a-b);
+  const bk=c.buckets||[0,1,2];   // 999 in a shape: the payload also has rows with no readable start time
+  weekCounts=new Map(bk.filter(w=>w<999).map(w=>[w,1])); undatedRows=bk.includes(999)?1:0;
+  availWeeks=[...weekCounts.keys()].sort((a,b)=>a-b);
   state.elite=!!c.elite; state.compare=!!c.compare; state.skill=false; state.gear=false; state.bPicked=false;
   state.weeksA=new Set(c.A||[]); state.weeksB=new Set(c.B||[]); state.reg=new Set(c.reg||[]);
   notices=[]; box.checked=!!c.compare;
 }
-function open(bk){              // the page as a new payload opens it
+function open(bk){              // the page as a new payload opens it, its two rows of chips painted as buildControls paints them
   setup({buckets:bk}); initPeriods();
+  paintA=buildPeriodUI("A",state.weeksA,false); paintB=buildPeriodUI("B",state.weeksB,true); refreshPeriodUIs();
 }
 function act(s){
   if(s[0]==="on"){ box.checked=true; setCompare(true); }
@@ -158,14 +182,22 @@ function act(s){
   else if(s[0]==="B") periodChipClick("B", state.weeksB, new Set(s[1]));
   else throw new Error("unknown step "+s[0]);
 }
-const snap=()=>({A:[...state.weeksA].sort(), B:[...state.weeksB].sort(), compare:state.compare, box:box.checked, picked:state.bPicked, notices:notices.slice()});
+const snap=()=>({A:[...state.weeksA].sort(), B:[...state.weeksB].sort(), compare:state.compare, box:box.checked, picked:state.bPicked, notices:notices.slice(),
+  litA:litOf("presetA"), litB:litOf("presetB")});
+// the chips a period should light: "Everything kept" for the empty period, else each chip whose reset is in it
+const CHIPS=[[0,"This reset"],[1,"Last reset"],[2,"2 resets ago"]];
+const litFor=(sel,bk)=>sel.length?CHIPS.filter(([w])=>bk.includes(w)&&sel.includes(w)).map(([,n])=>n):["Everything kept"];
+const same=(a,b)=>samePeriod(new Set(a),new Set(b));
+// what a chip should make of a period: an empty chip ("Everything kept") empties it, a reset chip adds or takes out its reset
+const tog=(cur,chip)=>{ if(!chip.length) return []; const s=new Set(cur); for(const w of chip){ if(s.has(w)) s.delete(w); else s.add(w); } return [...s].sort(); };
 const out={warn:{}, short:{}, cmp:{}, walk:[]};
 for(const c of P.warn){ setup(c); out.warn[c.name]=retentionWarnHTML(); }
 for(const c of P.short){ setup(c); out.short[c.name]=retentionShort(D.retention, c.only?new Set(c.only):null); }
 for(const c of P.cmp){ open(c.buckets||[0,1,2]); for(const s of c.steps) act(s); out.cmp[c.name]=snap(); }
+out.describe=P.describe.map(([bk,sel])=>{ setup({buckets:bk}); return describePeriod(new Set(sel)); });
 // every sequence of up to DEPTH clicks, from the page as it opens, for each shape of the window
 for(const bk of P.shapes){
-  const chips=[[]].concat(bk.map(w=>[w]));
+  const chips=[[]].concat(bk.filter(w=>w<999).map(w=>[w]));
   const acts=[["on"],["off"]].concat(chips.map(c=>["A",c]), chips.map(c=>["B",c]));
   let seqs=0, bad=[], onStates=0;
   const rec=(seq)=>{
@@ -177,18 +209,21 @@ for(const bk of P.shapes){
         act(seq[i]);
         const now=snap(), s=seq[i];
         let why=null;
-        if(now.compare&&setsEqual(state.weeksA,state.weeksB)) why="Compare is on with A and B the same period";
+        if(now.compare&&samePeriod(state.weeksA,state.weeksB)) why="Compare is on with A and B reading the same rows";
+        else if(JSON.stringify(now.litA)!==JSON.stringify(litFor(now.A,bk))||JSON.stringify(now.litB)!==JSON.stringify(litFor(now.B,bk))) why="the lit chips are not the period's";
         else if(now.compare!==now.box) why="the checkbox and the state disagree";
-        else if(s[0]==="A"&&JSON.stringify(now.A)!==JSON.stringify(s[1])) why="an A chip did not set A";
-        else if(s[0]==="B"&&now.notices.length===0&&JSON.stringify(now.B)!==JSON.stringify(s[1])) why="a B chip was accepted and did not set B";
+        else if(s[0]==="A"&&JSON.stringify(now.A)!==JSON.stringify(tog(before.A,s[1]))) why="an A chip did not add or take out its reset";
+        else if(s[0]==="B"&&now.notices.length===0&&JSON.stringify(now.B)!==JSON.stringify(tog(before.B,s[1]))) why="a B chip was accepted and did not add or take out its reset";
         else if(s[0]==="B"&&now.notices.length&&JSON.stringify(now.B)!==JSON.stringify(before.B)) why="a refused B chip changed B";
-        else if(s[0]==="B"&&now.notices.length&&!(before.compare&&JSON.stringify(before.A)===JSON.stringify(s[1]))) why="a B chip was refused though it does not name A's period";
+        else if(s[0]==="B"&&now.notices.length&&!(before.compare&&same(before.A,tog(before.B,s[1])))) why="a B chip was refused though it would not make B A's period";
+        else if(s[0]==="B"&&!now.notices.length&&before.compare&&same(before.A,tog(before.B,s[1]))) why="a B chip that makes B A's period was accepted";
         else if(s[0]==="off"&&(now.compare||JSON.stringify(now.B)!==JSON.stringify(before.B)||now.notices.length)) why="switching off did more than switch off";
         else if(s[0]==="on"&&!now.compare&&now.notices.length!==1) why="a refusal with no reason, or more than one";
         else if(s[0]==="on"&&now.compare&&now.notices.length) why="Compare switched on and printed a notice";
-        else if(s[0]==="A"&&before.compare&&!now.compare&&now.notices.length!==1) why="Compare switched itself off without saying so";
-        else if(s[0]==="A"&&before.compare&&now.compare&&before.picked&&JSON.stringify(before.B)!==JSON.stringify(now.A)&&JSON.stringify(now.B)!==JSON.stringify(before.B)) why="a picked B that is not A was replaced by an A chip";
-        else if(s[0]==="on"&&now.compare&&before.picked&&JSON.stringify(before.B)!==JSON.stringify(before.A)&&JSON.stringify(now.B)!==JSON.stringify(before.B)) why="a picked B that is not A was replaced at switch-on";
+        else if(s[0]==="A"&&before.compare&&!now.compare) why="an A chip switched Compare off";
+        else if(s[0]==="A"&&now.notices.length) why="an A chip printed a notice";
+        else if(s[0]==="A"&&before.compare&&now.compare&&before.picked&&!same(before.B,now.A)&&JSON.stringify(now.B)!==JSON.stringify(before.B)) why="a picked B that is not A was replaced by an A chip";
+        else if(s[0]==="on"&&now.compare&&before.picked&&!same(before.B,before.A)&&JSON.stringify(now.B)!==JSON.stringify(before.B)) why="a picked B that is not A was replaced at switch-on";
         if(why&&bad.length<5) bad.push({bk, seq:seq.slice(0,i+1), why, now});
         if(why) break;
         if(i===seq.length-1&&now.compare) onStates++;
@@ -203,7 +238,9 @@ for(const bk of P.shapes){
 console.log(JSON.stringify(out));
 """ % ("".join([SOURCES_JS, block("srcRecord"), 'const SRC=srcRecord("live");\n',
                 line("retInfo"), line("fmtInt"), line("setsEqual"), block("retentionShort"), block("retentionWarnHTML"),
-                block("nextToA"), block("settleB"), block("periodChipClick"), block("setCompare")]), INIT_PERIODS)
+                PRESETS_JS, block("presetWeeks"), block("periodReads"), line("samePeriod"), block("periodCut"), block("describePeriod"),
+                block("buildPeriodUI"), line("refreshPeriodUIs"),
+                block("nextToA"), block("settleB"), block("periodToggled"), block("periodChipClick"), block("setCompare")]), INIT_PERIODS)
 
 
 def ret(**kv):
@@ -255,44 +292,67 @@ WARN = [
 ]
 SHORT = [("all regions", {}), ("US only", {"only": ["US"]}), ("CN only", {"only": ["CN"]})]
 ONE = "Compare needs two resets — only one reset has data inside the window right now."
-BOTH_ALL = "Compare needs a reset in A or B — both are on everything kept."
-SAME = "B is the period A already shows."
-OFF = "Compare off — A and B are both everything kept."
+SAME = "That would make B the period A shows."
 ON, OFFSW = ["on"], ["off"]
 def A(*w): return ["A", list(w)]
 def Bc(*w): return ["B", list(w)]
 CMP = [
     # (name, window shape, the clicks from the page as it opens, A, B, Compare on?, the one notice of the last click or None)
+    # The page opens on A = this reset; a reset chip adds its reset or takes it out, so "A onto last reset" is two clicks
     ("the page as it opens, then Compare", [0, 1, 2], [ON], [0], [1], True, None),
-    ("A = Last reset, then Compare (the first review: it compared the reset with itself)", [0, 1, 2], [A(1), ON], [1], [2], True, None),
-    ("A = 2 resets ago, then Compare: the reset next to the oldest", [0, 1, 2], [A(2), ON], [2], [1], True, None),
-    ("Compare, then A onto Last reset (the second review: the chip route)", [0, 1, 2], [ON, A(1)], [1], [2], True, None),
-    ("Compare, then A onto the oldest reset", [0, 1, 2], [ON, A(2)], [2], [1], True, None),
-    ("Compare, then A to last reset and back", [0, 1, 2], [ON, A(1), A(0)], [0], [1], True, None),
-    ("Compare, then the B chip of A's own period", [0, 1, 2], [ON, Bc(0)], [0], [1], True, SAME),
-    ("Compare, then B = 2 resets ago: the owner's pick", [0, 1, 2], [ON, Bc(2)], [0], [2], True, None),
-    ("a picked B stands when A moves elsewhere", [0, 1, 2], [ON, Bc(2), A(1)], [1], [2], True, None),
-    ("a picked B gives way when A lands on it", [0, 1, 2], [ON, Bc(2), A(2)], [2], [1], True, None),
-    ("a picked B survives Compare off and on", [0, 1, 2], [ON, Bc(2), OFFSW, A(1), ON], [1], [2], True, None),
-    ("a B that Compare chose does not stick to the next use", [0, 1, 2], [A(1), ON, OFFSW, A(0), ON], [0], [1], True, None),
+    ("A = Last reset, then Compare (the first review: it compared the reset with itself)", [0, 1, 2], [A(1), A(0), ON], [1], [2], True, None),
+    ("A = 2 resets ago, then Compare: the reset next to the oldest", [0, 1, 2], [A(2), A(0), ON], [2], [1], True, None),
+    ("Compare, then A onto Last reset (the second review: the chip route)", [0, 1, 2], [ON, A(1), A(0)], [1], [2], True, None),
+    ("Compare, then A onto the oldest reset", [0, 1, 2], [ON, A(2), A(0)], [2], [1], True, None),
+    ("Compare, then A to last reset and back", [0, 1, 2], [ON, A(1), A(0), A(0), A(1)], [0], [1], True, None),
+    ("Compare, then B chips that would make B the period A shows: the second is refused", [0, 1, 2], [ON, Bc(0), Bc(1)], [0], [0, 1], True, SAME),
+    ("Compare, then B = 2 resets ago: the owner's pick", [0, 1, 2], [ON, Bc(2), Bc(1)], [0], [2], True, None),
+    ("a picked B stands when A moves elsewhere", [0, 1, 2], [ON, Bc(2), Bc(1), A(1), A(0)], [1], [2], True, None),
+    ("a picked B gives way when A lands on it", [0, 1, 2], [ON, Bc(2), Bc(1), A(2), A(0)], [2], [1], True, None),
+    ("a picked B survives Compare off and on", [0, 1, 2], [ON, Bc(2), Bc(1), OFFSW, A(1), A(0), ON], [1], [2], True, None),
+    ("a B that Compare chose does not stick to the next use", [0, 1, 2], [A(1), A(0), ON, OFFSW, A(0), A(1), ON], [0], [1], True, None),
     ("B = everything kept, picked, survives off and on", [0, 1, 2], [ON, Bc(), OFFSW, ON], [0], [], True, None),
-    ("B = everything kept, then A = everything kept", [0, 1, 2], [ON, Bc(), A()], [], [], False, OFF),
+    ("B = everything kept, then A = everything kept: B goes to last reset", [0, 1, 2], [ON, Bc(), A()], [], [1], True, None),
     ("A = everything kept, then Compare: against last reset, as before", [0, 1, 2], [A(), ON], [], [1], True, None),
     ("A = everything kept, Compare, then B = everything kept", [0, 1, 2], [A(), ON, Bc()], [], [1], True, SAME),
-    ("switching Compare off leaves B alone", [0, 1, 2], [ON, Bc(2), OFFSW], [0], [2], False, None),
+    ("switching Compare off leaves B alone", [0, 1, 2], [ON, Bc(2), Bc(1), OFFSW], [0], [2], False, None),
     ("after a rollover (no rows this reset yet): A opens on last reset", [1, 2], [ON], [1], [2], True, None),
-    ("after a rollover, A = everything kept: no second period", [1, 2], [A(), ON], [], [], False, BOTH_ALL),
+    ("after a rollover, A = everything kept, then Compare: against last reset", [1, 2], [A(), ON], [], [1], True, None),
     ("a reset with no rows between two that have them", [0, 2], [ON], [0], [2], True, None),
-    ("two resets: Compare, then A onto last reset", [0, 1], [ON, A(1)], [1], [0], True, None),
+    ("two resets: Compare, then A onto last reset", [0, 1], [ON, A(1), A(0)], [1], [0], True, None),
     ("one reset holds data", [1], [ON], [1], [], False, ONE),
     ("one reset holds data, A = everything kept", [0], [A(), ON], [], [], False, ONE),
+    # several resets in one period (2026-12-21)
+    ("A = this reset + last reset", [0, 1, 2], [A(1)], [0, 1], [1], False, None),
+    ("A = this reset + last reset, then Compare: against 2 resets ago", [0, 1, 2], [A(1), ON], [0, 1], [2], True, None),
+    ("A = this reset + 2 resets ago, then Compare: against the reset between them", [0, 1, 2], [A(2), ON], [0, 2], [1], True, None),
+    ("Compare, then A grows to this reset + last reset: B moves off A's reset", [0, 1, 2], [ON, A(1)], [0, 1], [2], True, None),
+    ("Compare, then B = last reset + 2 resets ago: the owner's pick", [0, 1, 2], [ON, Bc(2)], [0], [1, 2], True, None),
+    ("taking the period's last reset out is everything kept", [0, 1, 2], [A(0)], [], [1], False, None),
+    ("every reset in A, then Compare: against last reset, as everything kept is", [0, 1, 2], [A(1), A(2), ON], [0, 1, 2], [1], True, None),
+    ("two resets: B = both, then A = both: B goes to last reset", [0, 1], [ON, Bc(0), A(1)], [0, 1], [1], True, None),
+    ("A grows to every reset and back to two: B goes between them", [0, 1, 2], [ON, A(1), A(2), A(1)], [0, 2], [1], True, None),
+    # every reset by its chips reads what everything kept reads while no row lacks a start time (2026-12-21: Compare
+    # took the one against the other and every change read +0.0%)
+    ("A = every reset by its chips: B's 'Everything kept' is refused", [0, 1, 2], [A(1), A(2), ON, Bc()], [0, 1, 2], [1], True, SAME),
+    ("A = everything kept: B chips up to every reset, the last refused", [0, 1, 2], [A(), ON, Bc(0), Bc(2)], [], [0, 1], True, SAME),
+    ("B = everything kept, then A grows to every reset: B goes to last reset", [0, 1, 2], [ON, Bc(), A(1), A(2)], [0, 1, 2], [1], True, None),
+    ("with undated rows, every reset by its chips is not everything kept", [0, 1, 2, 999], [A(1), A(2), ON, Bc()], [0, 1, 2], [], True, None),
+    ("with undated rows, A = everything kept against B = every reset", [0, 1, 2, 999], [A(), ON, Bc(0), Bc(2)], [], [0, 1, 2], True, None),
 ]
-SHAPES = [[0, 1, 2], [0, 1], [1, 2], [0, 2], [0], [1]]
+# a period's name: each reset by its chip's name, in the chips' order
+DESCRIBE = [([0, 1, 2], [], "everything kept"), ([0, 1, 2], [0], "this reset"), ([0, 1, 2], [1], "last reset"),
+            ([0, 1, 2], [2], "2 resets ago"), ([0, 1, 2], [0, 1], "this reset + last reset"),
+            ([0, 1, 2], [1, 2], "last reset + 2 resets ago"), ([0, 1, 2], [0, 2], "this reset + 2 resets ago"),
+            ([0, 1, 2], [0, 1, 2], "this reset + last reset + 2 resets ago"), ([0, 1, 2], [2, 0], "this reset + 2 resets ago"),
+            ([1, 2], [1, 2], "last reset + 2 resets ago"), ([0, 1, 2], [0, 3], "2 resets")]
+SHAPES = [[0, 1, 2], [0, 1], [1, 2], [0, 2], [0], [1], [0, 1, 2, 999], [0, 999]]
 DEPTH = 4
 payload = {"regions": REGIONS, "fix": FIX, "shapes": SHAPES, "depth": DEPTH,
            "warn": [{"name": n, **c} for n, c, _, _ in WARN],
            "short": [{"name": n, **c} for n, c in SHORT],
-           "cmp": [{"name": n, "buckets": bk, "steps": steps} for n, bk, steps, *_ in CMP]}
+           "cmp": [{"name": n, "buckets": bk, "steps": steps} for n, bk, steps, *_ in CMP],
+           "describe": [[bk, sel] for bk, sel, _ in DESCRIBE]}
 ZONES = ["UTC", "Asia/Kolkata", "America/Los_Angeles", "Pacific/Kiritimati"]
 outs = {}
 with tempfile.TemporaryDirectory() as td:
@@ -332,12 +392,16 @@ for name, bk, steps, wantA, wantB, wantOn, notice in CMP:
     ok = ok and ((notice is None and not last) or (notice is not None and last == [notice]))
     check(ok, f"Compare: Time, {name}: A {g['A']}, B {g['B']}, on {g['compare']}" + (f", says {last[0]!r}" if last else ""))
 
+for (bk, sel, want), g in zip(DESCRIBE, got["describe"]):
+    check(g == want, f"a period of {sel} in a window of {bk} is named {g!r}")
+
 total = 0
 for w in got["walk"]:
     total += w["seqs"]
-    check(not w["bad"] and w["seqs"] > 100 and ((w["onStates"] > 0) is (len(w["bk"]) >= 2)),
-          f"window {w['bk']}: {w['seqs']:,} click sequences of up to {DEPTH}, {w['onStates']:,} ending with Compare on"
-          + (", none against itself" if len(w["bk"]) >= 2 else " (one reset holds data: Compare never switches on)")
+    check(not w["bad"] and w["seqs"] > 100 and ((w["onStates"] > 0) is (len([b for b in w["bk"] if b < 999]) >= 2)),
+          f"window {w['bk']}{' (999: rows with no start time)' if 999 in w['bk'] else ''}: {w['seqs']:,} click sequences of up to {DEPTH}, {w['onStates']:,} ending with Compare on"
+          + (", none against itself, every chip adding or taking out its reset, the lit chips the period's after every click"
+             if len([b for b in w["bk"] if b < 999]) >= 2 else " (one reset holds data: Compare never switches on)")
           + ("".join(f"\n       {b['why']}: {b['seq']} -> {b['now']}" for b in w["bad"])))
 
 print()

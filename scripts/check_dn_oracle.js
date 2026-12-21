@@ -31,7 +31,11 @@
 // And on another source the views of one to seven dungeons take the first dungeons of the payload that hold a timed
 // parse: a dungeon whose every run lacks a timer verdict (no timer known to its builder) holds nothing under Timed
 // only, and taken first it left "one dungeon" empty and "two dungeons" one. The dungeons passed over are printed. The
-// page counts as loaded there once it shows its count of groups: a small payload opens on fewer than six, or none.
+// one-dungeon time compare there reads the first of those dungeons where it has something to re-read (a spec in both
+// resets at two key mixes; it is printed): the test realm's first held one spec on each side at one key level each,
+// so the view checked nothing of the rule. With no such dungeon the view is SKIPPED, and step 2 fails a time compare
+// that re-reads nothing on every source. The page counts as loaded there once it shows its count of groups: a small
+// payload opens on fewer than six, or none.
 // Unset, every view is walked as it always was and the output is what it was.
 // Needs Playwright with Chromium (PLAYWRIGHT=<module path> if it is not resolvable as "playwright").
 const fs = require('fs');
@@ -78,10 +82,15 @@ const VIEWS = [
   // app shown with its count of groups
   await page.waitForFunction(src => src ? document.getElementById('app').style.display !== 'none' && !!document.getElementById('showncount').textContent
     : document.querySelectorAll('#tbl tbody tr').length > 5, src, { timeout: 120000 });
-  // DU(k): the first k dungeons of the payload; on another source, of those that hold a timed parse
-  const run = js => page.evaluate(([js, src]) => {
+  // DU(k): the first k dungeons of the payload; on another source, of those that hold a timed parse, and DU(1), which
+  // only the one-dungeon time compare reads, the one picked for it below
+  let pick = null;
+  const run = js => page.evaluate(([js, src, pick]) => {
     const has = src ? D.dungeons.map((_, d) => { for (let i = 0; i < N; i++) if (R.dun[i] === d && R.timed[i] === 1) return true; return false; }) : null;
-    new Function('DU', js)(k => new Set((has ? D.dungeons.filter((_, d) => has[d]) : D.dungeons).slice(0, k))); }, [js, src]);
+    new Function('DU', js)(k => new Set(src && pick && k === 1 ? [pick] : (has ? D.dungeons.filter((_, d) => has[d]) : D.dungeons).slice(0, k))); }, [js, src, pick]);
+  const reset = () => page.evaluate(() => { if (state.gear) setGear(false); if (state.skill) setSkill(false); if (state.compare) setCompare(false);
+      Object.assign(state, { dnorm: true, pctl: 50, klo: DEF.klo, khi: DEF.khi, timedOnly: DEF.timedOnly, minchars: 1, dun: new Set(), reg: new Set(),
+        role: new Set(['DPS']), weeksA: new Set(SCOPE_DEF.weeksA), weeksB: new Set([1]), bPicked: false, compare: false, skill: false, merge: true, tab: 'med' }); render(); });
   const dump = await page.evaluate(() => ({ built: D.built, n: N, outw: [...Array(N).keys()].filter(i => R.rbucket[i] === OUTW),
     elite: { days: ELITE_DAYS, keep: ELITE_KEEP, pctl: ELITE_PCTL, min: ELITE_MIN }, pulseThin: PULSE_THIN, views: [] }));
   let drawn = 0;
@@ -93,10 +102,26 @@ const VIEWS = [
     return { resets: availWeeks.length, regions: D.regions.length, at22, levels: ILVL.has, archon: !!SRC.archon, untimed };
   }) : null;
   if (lacks && lacks.untimed.length) console.log('dungeons passed over by the views of one to seven dungeons on ' + src + ', no timed parse there: ' + lacks.untimed.join(', '));
+  // the one-dungeon time compare on another source: the first dungeon holding a timed parse where the view, set as it is
+  // walked below, re-reads a period B spec at period A's key mix (the page's own kmixW says whether the two mixes differ;
+  // step 2 recomputes every figure of the view without it)
+  if (lacks && lacks.resets >= 2) {
+    for (const name of await page.evaluate(() => D.dungeons)) {
+      if (lacks.untimed.includes(name)) continue;
+      await reset();
+      const ok = await page.evaluate(name => {
+        Object.assign(state, { dun: new Set([name]), weeksA: new Set([0]), weeksB: new Set([1]), bPicked: true, compare: true }); setCompare(true);
+        const r = [...FRAME_B.groups].some(([k, b]) => { const a = FRAME_A.groups.get(k); return !!(a && a.ix && b.ix && kmixW(kmixHist(a.ix), kmixHist(b.ix))); });
+        setCompare(false); return r; }, name);
+      if (ok) { pick = name; break; }
+    }
+    console.log('time compare, one dungeon, on ' + src + ': ' + (pick ? pick + ', the first dungeon with a period B spec to re-read at period A\'s key mix' : 'no dungeon has a period B spec to re-read'));
+  }
   const why = name => !lacks ? null
     : (/^time compare/.test(name) && lacks.resets < 2) ? 'needs two resets of data; this payload holds ' + lacks.resets
     : (/one region/.test(name) && /^time compare/.test(name) && lacks.regions < 2) ? 'reads a second region; this payload holds ' + lacks.regions
     : (name === 'time compare, one key level' && !lacks.at22) ? 'reads key +22; this payload holds no parse there in this reset or the last'
+    : (name === 'time compare, one dungeon' && !pick) ? 'no dungeon holds a spec in both resets at two key mixes: nothing to re-read'
     : (name === 'gear compare' && !lacks.levels) ? 'needs item levels; this payload carries none'
     : (/^Archon replica/.test(name) && !lacks.archon) ? 'the replica is not offered on this source'
     : null;
@@ -104,9 +129,7 @@ const VIEWS = [
     const w = why(name);
     if (w) { skipped.push({ name, why: w }); console.log(name + ': SKIPPED on ' + src + ' (' + w + ')'); continue; }
     if (await page.evaluate(() => state.elite)) { await page.evaluate(() => document.getElementById('archon').click()); await page.waitForTimeout(300); }
-    await page.evaluate(() => { if (state.gear) setGear(false); if (state.skill) setSkill(false); if (state.compare) setCompare(false);
-      Object.assign(state, { dnorm: true, pctl: 50, klo: DEF.klo, khi: DEF.khi, timedOnly: DEF.timedOnly, minchars: 1, dun: new Set(), reg: new Set(),
-        role: new Set(['DPS']), weeksA: new Set(SCOPE_DEF.weeksA), weeksB: new Set([1]), bPicked: false, compare: false, skill: false, merge: true, tab: 'med' }); render(); });
+    await reset();
     if (js.startsWith('ARCHON')) { await page.evaluate(() => document.getElementById('archon').click()); await page.waitForTimeout(300); await run(js.slice(7) + ';render();'); }
     else if (js === 'GEAR') await page.evaluate(() => { state.weeksA = new Set(availWeeks); render(); setGear(true); });
     else await run(js + ';if(state.compare) setCompare(true); else if(state.skill) setSkill(true); else render();');

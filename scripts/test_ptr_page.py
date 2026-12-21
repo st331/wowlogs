@@ -24,8 +24,11 @@ against the other's rows. test_site_contract.py pins the wiring as text. This fi
     nothing and print nothing; a page on the test realm asks nothing and draws the switch before any data;
   * a click on the other source is a full page load on the same path; the Character screen's place is handed
     over BY NAME (a #cs= number is an index into one payload's lists) and looked up in the lists of the payload
-    it lands on; a name or a number that payload does not hold is no place;
-  * the minimum-characters slider at 1 is 1 in every view, and at every other setting the gate scales as it did;
+    it lands on; a name or a number that payload does not hold is no place; the lean reading goes with the Gear tab
+    only;
+  * the minimum-characters slider at 1 is 1 in every view on both sources, so the "N of M shown" chip, which sets 1,
+    shows every group (user_prefs #27); at every other setting the gate scales as it did;
+  * the browser tab's title: live's the one its page has always set, the test realm's "PTR · " before it;
   * the key range a source opens on; the late-run sentence at each source's hours;
   * before the page's script has run: the one line of script in the head holds live's title, Archon chip and
     Compare: Gear button back whenever the address names a source, and the boot releases them on every source.
@@ -46,7 +49,10 @@ The decisions of 2026-12-21 on what the test realm's files are, each RUN here on
     head's hero shares at n = 1, 2 and 3, each beside its n on the test realm and as live has always printed them on
     live;
   * Trajectory's caption counts the cards drawn, run through the whole of renderTrend on a ladder where one of the
-    first groups draws nothing, in both views, and a sentence names a bucket by its date, never "now";
+    first groups draws nothing, in both views, and a sentence names a bucket by its date, never "now"; a group with
+    exactly the parse floor at the base has a reading there; and over 1,000 ladders made up at random, in every
+    reading, view and sort, each caption the page writes is one sentence that counts every group it leaves out once
+    and shows as many groups as it draws;
   * every icon and wowhead address the talent trees, the change strip and the ledger write, and a Folio rune's image
     asked for once (a miss removes it, never a second place); a name prints as itself, never with an id.
 
@@ -130,6 +136,10 @@ TALROWS = m.group(0) + block("csImportOf") + block("csTalentRows")
 m = re.search(r"^const LENS_HALF=[^\n]*;\n", html, re.M)
 assert m, "the lens window's half-width not found in the page"
 LENS_JS = m.group(0)
+# the browser tab's title, as initData sets it from the source and the payload
+m = re.search(r"^  document\.title=[^\n]*\n", html, re.M)
+assert m and html.count("document.title=") == 1, "the line that sets the browser tab's title not found in the page"
+DOCTITLE_JS = m.group(0)
 # the icons of the talent trees, the change strip and the ledger: code inside the panes' functions, cut by its text
 m = re.search(r"^      let tile='<span class=\"tico'.*?\+'\" target=\"_blank\" rel=\"noopener\">'\+tile\+'</a>';\n", block("csTreePanesHTML"), re.S | re.M)
 assert m, "the talent node's tile not found in the page"
@@ -187,7 +197,22 @@ out.tiles=P.tileCases.map(c=>{
   return P.tileItems.map(t=>t.rune?folioRuneHTML(t.rune):csIcoHTML(t.e,"X",true));
 });
 // ---- the Compare: Gear button with and without item levels
-out.gearBtn=P.gearBtn.map(([id,has])=>{ const b={style:{display:"",visibility:""}}; srcGearButton(srcRecord(id),b,has); return b.style; });
+function gearFake(){
+  const cls=new Set(), seg={style:{marginRight:""}};
+  return {style:{display:"",visibility:""}, parentNode:seg, getBoundingClientRect:()=>({width:60.09375}),
+    classList:{toggle(n,v){ if(v) cls.add(n); else cls.delete(n); }, contains:n=>cls.has(n)}};
+}
+const gearSeen=b=>({display:b.style.display, visibility:b.style.visibility, held:b.classList.contains("held"), margin:b.parentNode.style.marginRight});
+out.gearBtn=P.gearBtn.map(([id,has])=>{ const b=gearFake(); srcGearButton(srcRecord(id),b,has); return gearSeen(b); });
+// the fonts come in after the first measure (the bar's face is a web font): the margin is measured again
+{ let cb=null, w=60.09375; globalThis.document={fonts:{ready:{then(f){ cb=f; }}}};
+  const b=gearFake(); b.getBoundingClientRect=()=>({width:w});
+  srcGearButton(srcRecord("ptr"),b,false); const first=b.parentNode.style.marginRight;
+  w=62.5; if(cb) cb();
+  out.gearFont=[first, b.parentNode.style.marginRight, !!cb];
+  delete globalThis.document; }
+// held at the boot, then the payload: with item levels the button comes back into its segment and the margin goes
+out.gearSeq=["ptr","live"].map(id=>{ const b=gearFake(); srcGearButton(srcRecord(id),b,false); srcGearButton(srcRecord(id),b,true); return gearSeen(b); });
 
 // ---- the untimed-runs hint: computed where the collection has the hole it reports
 out.hint={};
@@ -279,7 +304,7 @@ out.tal=P.tileCases.map(c=>{
 
 // ---- Trajectory, run whole: what the caption counts against what is drawn
 { %(TREND_CONST)s
-  out.trend=P.trendCases.map(c=>{
+  const runTrend=c=>{
     const els={trendbox:{clientWidth:900, innerHTML:"", querySelectorAll:()=>[]}, "trend-caption":{textContent:"?"}};
     const $=id=>els[id];
     const TABS=[{id:"avg", betterUp:true, fmt:v=>String(Math.round(v))}];
@@ -294,13 +319,25 @@ out.tal=P.tileCases.map(c=>{
 %(TREND)s
     renderTrend();
     return {caption:els["trend-caption"].textContent, lines:(els.trendbox.innerHTML.match(/class="fat"/g)||[]).length, grid};
-  });
+  };
+  out.trend=P.trendCases.map(runTrend);
+  // ladders made up at random, in every reading and both views: what the page writes where no caption is expected
+  out.trendGen=P.trendGen.map(runTrend);
 }
 
-// ---- the gate
-{ const state={minchars:0}; let ref=0; const refChars=()=>ref;
+// ---- the gate, on each source
+out.gate={};
+for(const id of ["live","ptr"]){ const SRC=srcRecord(id), state={minchars:0}; let ref=0; const refChars=()=>ref;
 %(GATE)s
-  out.gate=P.gate.map(([mc,pool,r])=>{ state.minchars=mc; ref=r; return effMinFor(pool); });
+  out.gate[id]=P.gate.map(([mc,pool,r])=>{ state.minchars=mc; ref=r; return effMinFor(pool); });
+}
+
+// ---- the browser tab's title, on each source over each payload
+out.docTitle={};
+for(const id of ["live","ptr"]){ const SRC=srcRecord(id);
+  out.docTitle[id]=P.docTitles.map(d=>{ const document={title:"?"};
+%(DOCTITLE)s
+    return document.title; });
 }
 
 // ---- the late-run sentence, at each source's hours
@@ -321,7 +358,7 @@ function page(search, o){
   const btn=src=>({dataset:{src}, on:null, onclick:null, classList:{toggle(n,v){ this.b.on=!!v }}});
   const buttons=["live","ptr"].map(btn); buttons.forEach(b=>b.classList.b=b);
   const els={srcseg:{hidden:true, querySelectorAll:()=>buttons}, "hero-sub":{textContent:"Midnight Season 2"},
-    "archon-chip":{style:{visibility:""}}, "axis-gear-btn":{style:{visibility:"",display:""}},
+    "archon-chip":{style:{visibility:""}}, "axis-gear-btn":gearFake(),
     loading:{textContent:"", style:{display:""}}, app:{style:{display:""}}};
   const $=id=>els[id];
   const root=new Set(), document={documentElement:{classList:{add(n){root.add(n)}, remove(n){root.delete(n)}}}};
@@ -364,7 +401,7 @@ const tick=()=>new Promise(r=>setTimeout(r,40));
     const lit=pg.buttons.filter(b=>b.on).map(b=>b.dataset.src);
     for(const b of pg.buttons) if(b.dataset.src===c.click) b.onclick();
     out.boot[c.name]={lit, control:!pg.els.srcseg.hidden, heroSub:pg.els["hero-sub"].textContent, archon:pg.els["archon-chip"].style.visibility,
-      gear:pg.els["axis-gear-btn"].style,
+      gear:gearSeen(pg.els["axis-gear-btn"]),
       waited:pg.waited, waiting:[...pg.root],
       assign:pg.calls.assign, replace:pg.calls.replace, fetch:pg.calls.fetch};
   }
@@ -375,7 +412,7 @@ const tick=()=>new Promise(r=>setTimeout(r,40));
 """ % {"PURE": PURE, "GATE": GATE, "WARN": WARN, "BOOT": BOOT, "SRC_LINE": SRC_LINE, "HEAD": HEAD_JS, "TILES": TILES, "HINT": HINT,
        "VERDICT": VERDICT, "FLOORS": FLOORS, "CS_THIN_JS": CS_THIN_JS, "CS_ENTRY_JS": CS_ENTRY_JS, "BUCKET_JS": BUCKET_JS,
        "TALROWS": TALROWS, "SHARE": SHARE, "LENS": LENS_JS, "TALSCOPE": TALSCOPE_JS, "TALTILE": TALTILE_JS, "CICO": CICO_JS, "LEDGER": LEDGER_JS,
-       "ESC": line("esc"), "NAMES": NAMES_JS, "TREND": TREND_JS, "TREND_CONST": TREND_CONST}
+       "ESC": line("esc"), "NAMES": NAMES_JS, "TREND": TREND_JS, "TREND_CONST": TREND_CONST, "DOCTITLE": DOCTITLE_JS}
 
 # ---- the cases ------------------------------------------------------------------------------------------
 QUERIES = [("", "live"), ("?src=ptr", "ptr"), ("?cb=1766300000000&src=ptr", "ptr"), ("?src=ptr&cb=1", "ptr"), ("src=ptr", "ptr"),
@@ -435,10 +472,18 @@ PLACES = [
     ("a name in another case is not that name", {"on": "live", "p": "#cs=rogue|assassination.gear"}, None),
     ("not a place at all", {"on": "live", "p": "#ptr"}, "unparsed"),
 ]
-GATE_CASES = [  # (slider, characters in view, reference characters) -> characters a group needs
-    ((1, 600, 100), 1), ((1, 5, 100), 1), ((1, 100, 100), 1), ((1, 6271, 0), 1), ((1, 0, 0), 1),
-    ((2, 600, 100), 12), ((2, 100, 100), 2), ((250, 6271, 6271), 250), ((250, 3536, 6271), 141), ((250, 10, 6271), 1),
-    ((5, 300, 600), 3), ((5, 599, 599), 5), ((5, 60, 0), 5), ((250, 60, 0), 250)]
+GATE_CASES = [  # (slider, characters in view, reference characters) -> characters a group needs, on live and on the test realm
+    # at 1 both sources ask for one character in every view: scaled, 250 in view against a reference of 100 was live's
+    # "→ ≥ 3" at 1 with every key level, groups the "N of M shown" chip could not reach
+    ((1, 600, 100), (1, 1)), ((1, 250, 100), (1, 1)), ((1, 149, 100), (1, 1)), ((1, 5, 100), (1, 1)), ((1, 100, 100), (1, 1)),
+    ((1, 6271, 0), (1, 1)), ((1, 0, 0), (1, 1)),
+    ((2, 600, 100), (12, 12)), ((2, 100, 100), (2, 2)), ((250, 6271, 6271), (250, 250)), ((250, 3536, 6271), (141, 141)),
+    ((250, 10, 6271), (1, 1)), ((5, 300, 600), (3, 3)), ((5, 599, 599), (5, 5)), ((5, 60, 0), (5, 5)), ((250, 60, 0), (250, 250)),
+    ((48, 175, 363), (23, 23))]
+# the browser tab's title over a payload: live's is the one the page has always set, the test realm's says so first
+DOC_TITLES = [({"season": "Midnight Season 2"}, ("Mythic+ Performance — Midnight Season 2", "PTR · Mythic+ Performance — Midnight Season 2")),
+              ({"season": "Midnight Season 3 (PTR)"}, ("Mythic+ Performance — Midnight Season 3 (PTR)", "PTR · Mythic+ Performance — Midnight Season 3 (PTR)")),
+              ({}, ("Mythic+ Performance — Midnight", "PTR · Mythic+ Performance — Midnight"))]
 LAGS = [  # (case, live's note, the test realm's note)
     ({"lag": 0.3}, "", ""),
     ({"lag": 3.0}, "", ""),
@@ -505,6 +550,11 @@ BOOTS = [
      {"search": "", "D": DL, "state": {"screen": None, "frameKey": 100, "merge": True}}, "ptr", ["live"], False, "Midnight Season 2", "", ["/wowlogs/?src=ptr"]),
     ("live, the screen open on a spec that fell off (no key): no place",
      {"search": "", "D": DL, "state": {"screen": True, "frameKey": None, "merge": True}}, "ptr", ["live"], False, "Midnight Season 2", "", ["/wowlogs/?src=ptr"]),
+    # the lean reading is the Gear tab's: held from another tab it is not handed over (the page itself never writes it there)
+    ("live, the screen open on Talents after the Gear tab's lean reading: the place goes without it",
+     {"search": "", "D": DL, "state": {"screen": True, "frameKey": 100, "merge": True}, "tab": "tal", "gearMode": "lean"}, "ptr", ["live"], False, "Midnight Season 2", "", ["/wowlogs/?src=ptr#cs=Rogue|Assassination.tal"]),
+    ("the test realm, the screen open on Enchants after the lean reading", {"search": "?src=ptr", "D": DL, "state": {"screen": True, "frameKey": 1, "merge": True}, "tab": "ench", "gearMode": "lean"},
+     "live", ["ptr"], True, "\u00a0", "hidden", ["/wowlogs/#cs=DeathKnight|Blood.ench"]),
 ]
 
 
@@ -569,9 +619,11 @@ TILE_CASES = [  # (name, source, payload) -> per tile: (image asked for first, i
         (None, None, "https://www.wowhead.com/item=555"), ("ptr/icons/8172309.jpg", "", None), (None, None, None),
         ("icons/inv_summerfest_firespirit.jpg", None, "https://www.wowhead.com/spell=1279599"), ("ptr/icons/8172309.jpg", None, "https://www.wowhead.com/spell=1329246"), (None, None, None)]),
 ]
-GEAR_BTN = [  # (source, the payload has item levels) -> the button's inline style
-    (("live", True), {"display": "", "visibility": ""}), (("live", False), {"display": "none", "visibility": ""}),
-    (("ptr", True), {"display": "", "visibility": ""}), (("ptr", False), {"display": "", "visibility": "hidden"}),
+GEAR_BTN = [  # (source, the payload has item levels) -> the button's inline style, whether it is held, its segment's margin
+    (("live", True), {"display": "", "visibility": "", "held": False, "margin": ""}),
+    (("live", False), {"display": "none", "visibility": "", "held": False, "margin": ""}),
+    (("ptr", True), {"display": "", "visibility": "", "held": False, "margin": ""}),
+    (("ptr", False), {"display": "", "visibility": "", "held": True, "margin": "60.09375px"}),
 ]
 # the untimed-runs hint: keys +10 to +13 in the newest seven days, an over-time run at +11 only
 HINT_ROWS = {"day": [20, 20, 19, 18, 17, 3], "key": [10, 11, 12, 13, 9, 14], "timed": [1, 0, 1, -1, 1, 1]}
@@ -688,6 +740,8 @@ TREND2 = trend_rows([(0, 0, [(0, 30), (1, 30)]), (2, 2, [(0, 30)])])
 TREND_ONE_LATE = trend_rows([(0, 0, [(0, 30), (1, 30)]), (1, 1, [(0, 30), (1, 30)]), (2, 2, [(0, 30)])])
 # eighteen groups with a reading at both resets, two with one only at the newest
 TREND_PAST_CAP = trend_rows([(c, s, [(0, 30), (1, 30)]) for c in range(3) for s in range(6)] + [(0, 6, [(0, 30)]), (1, 6, [(0, 30)])])
+# two resets (the weekly axis, a floor of 25): the second group holds exactly 25 parses at the older reset, the base
+TREND_AT_FLOOR = trend_rows([(0, 0, [(0, 30), (1, 30)]), (1, 1, [(0, 30), (1, 25)]), (2, 2, [(0, 30)])])
 TREND_CASES = [  # (name, case) -> (caption, lines drawn, grid cards)
     ("the lines view: three candidates, one of which draws nothing", {"rows": TREND3}, "Showing 2 of 3 groups.", 2, None),
     ("the grid view over the same three", {"rows": TREND3, "state": {"trendView": "grid"}}, "Showing 2 of 3 groups.", 0, 2),
@@ -701,7 +755,35 @@ TREND_CASES = [  # (name, case) -> (caption, lines drawn, grid cards)
     ("indexed past the cap: 18 groups can draw, 16 are drawn; of the four others two have no reading at the base",
      {"rows": TREND_PAST_CAP, "state": {"trendNorm": "ret"}}, "Showing 16 of 20 groups; 2 of the other 4 have no reading at day93.", 16, None),
     ("the same rows plain: every group draws, so only the cap leaves groups out", {"rows": TREND_PAST_CAP}, "Showing 16 of 20 groups.", 16, None),
+    # a group with exactly the parse floor at the base has a reading there: it is drawn and not counted as having none
+    ("indexed: a group with exactly the 25-parse floor at the base is indexed and drawn",
+     {"rows": TREND_AT_FLOOR, "state": {"trendNorm": "ret"}}, "Showing 2 of 3 groups; the other has no reading at day93.", 2, None),
 ]
+
+
+def trend_gen(n, seed=20261221):
+    """n ladders made up at random: 1 to 24 groups, each with 0 to 40 parses at each of up to three resets (three resets
+    of one day each make the axis daily, with a floor of 8; two make it weekly, with 25), read in every reading, both
+    views and both sorts. Nothing here says what the caption must be: one_count holds whatever the page writes"""
+    import random
+    rnd = random.Random(seed)
+    cases = []
+    for _ in range(n):
+        groups = []
+        dense, nb = rnd.choice((0.2, 0.5, 0.85, 0.95)), rnd.choice((2, 3))     # how many points clear a floor; resets on the axis
+        for c, s in rnd.sample([(c, s) for c in range(3) for s in range(7)], rnd.randint(1, 21)):
+            pts = [(b, rnd.choice((25, 26, 30, 40)) if rnd.random() < dense else rnd.choice((0, 0, 3, 7, 8, 9, 20, 24))) for b in range(nb)]
+            pts = [(b, k) for b, k in pts if k]
+            if pts:
+                groups.append((c, s, pts))
+        if not groups:
+            continue
+        cases.append({"rows": trend_rows(groups), "state": {"trendNorm": rnd.choice(("dps", "ret", "rank", "share")),
+                                                            "trendView": rnd.choice(("lines", "grid")), "trajSort": rnd.choice(("metric", "slope"))}})
+    return cases
+
+
+TREND_GEN = trend_gen(1000)
 
 
 def files_of(f):
@@ -712,6 +794,7 @@ payload = {"queries": [q for q, _ in QUERIES], "hrefs": [list(a) for a, _ in HRE
            "payloads": [p for p, _ in PAYLOADS], "metas": [x for x, _ in METAS], "keys": [list(a) for a, _ in KEYS],
            "names": [list(a) for a, _ in NAMES], "hashes": [h for h, _ in HASHES], "lists": LISTS,
            "places": [c for _, c, _ in PLACES], "gate": [list(a) for a, _ in GATE_CASES], "lags": [c for c, _, _ in LAGS],
+           "docTitles": [d for d, _ in DOC_TITLES],
            "loads": [{"name": n, "search": s, "files": files_of(f), "initThrows": bool(f.get("initThrows")), "refuse": bool(f.get("refuse"))}
                      for n, s, f, *_ in LOADS],
            "asks": [{"name": n, "search": s, "files": files_of(f), "refuse": bool(f.get("refuse"))} for n, s, f, *_ in ASKS],
@@ -721,7 +804,8 @@ payload = {"queries": [q for q, _ in QUERIES], "hrefs": [list(a) for a, _ in HRE
            "tileCases": [{"src": src, "pay": pay} for _, src, pay, _ in TILE_CASES], "tileItems": TILE_ITEMS,
            "gearBtn": [list(a) for a, _ in GEAR_BTN], "hintRows": HINT_ROWS,
            "verdict": [c for _, c, *_ in VERDICT], "thin": THIN, "wearers": WEARERS, "caps": [list(c) for c in CAPS],
-           "talRowWins": TAL_ROW_WINS, "shareCases": SHARE_CASES, "talNodes": TAL_NODES, "nameItems": NAME_ITEMS, "trendCases": [c for _, c, *_ in TREND_CASES]}
+           "talRowWins": TAL_ROW_WINS, "shareCases": SHARE_CASES, "talNodes": TAL_NODES, "nameItems": NAME_ITEMS, "trendCases": [c for _, c, *_ in TREND_CASES],
+           "trendGen": TREND_GEN}
 with tempfile.TemporaryDirectory() as td:
     pj, js = pathlib.Path(td) / "p.json", pathlib.Path(td) / "h.js"
     pj.write_text(json.dumps(payload)); js.write_text(HARNESS)
@@ -737,12 +821,13 @@ check(T["live"] == {"id": "live", "label": "Live", "base": "", "file": "data.jso
                     "minchars": 250, "maxchars": 1200, "keys": "top", "compMin": 20, "compMax": 100, "lagH": 3, "archon": True,
                     "gearHeld": False, "untimedHint": True, "csThin": 10, "csEntryMin": 3, "csShareN": False,
                     "lensHalf": 10, "lensFit": False},
-      f"live, as the page has opened since before there was a second source (its Top Comps slider's top and lens half-width the ones it always had): {T['live']}")
+      f"live, as the page has opened since before there was a second source (its gate scaled at 1, its Top Comps slider's top and lens half-width the ones it always had): {T['live']}")
 check(T["ptr"] == {"id": "ptr", "label": "PTR", "base": "ptr/", "file": "data.json", "sub": None,
-                   "minchars": 5, "maxchars": 50, "keys": "top", "compMin": 1, "compMax": 5, "lagH": 12, "archon": False,
+                   "minchars": 5, "maxchars": 48, "keys": "top", "compMin": 1, "compMax": 3, "lagH": 12, "archon": False,
                    "gearHeld": True, "untimedHint": False, "csThin": 1, "csEntryMin": 1, "csShareN": True,
                    "lensHalf": 25, "lensFit": True},
-      f"the test realm's record (the gate, both sliders' tops, the Top Comps minimum, the key range, the hours and the lens half-width settled on its first read, 2026-12-21): {T['ptr']}")
+      f"the test realm's record (the gate and 1 asking one character, both sliders' tops at the last position some view shows something, the Top Comps minimum, "
+      f"the key range, the hours and the lens half-width settled on its first read, 2026-12-21): {T['ptr']}")
 # live's record is what the static markup ships, so a live load draws nothing twice
 check(re.search(r'<b id="minchars-v"[^>]*>%d</b>' % T["live"]["minchars"], html) is not None
       and '<input type="range" id="minchars" min="1" max="%d" value="%d">' % (T["live"]["maxchars"], T["live"]["minchars"]) in html
@@ -774,10 +859,16 @@ for (x, want), g in zip(METAS, got["meta"]):
 # ---- the key range, the gate, the late-run sentence ---------------------------------------------------------
 for (a, want), g in zip(KEYS, got["keys"]):
     check(g == want, f"{a[0]} opens a ladder +{a[1]} to +{a[2]} on +{g['klo']} to +{g['khi']}")
-for (a, want), g in zip(GATE_CASES, got["gate"]):
-    check(g == want, f"minimum characters {a[0]}, {a[1]} in view against a reference of {a[2]}: a group needs {g}")
-check(all(g == 1 for (a, _), g in zip(GATE_CASES, got["gate"]) if a[0] == 1) and sum(1 for a, _ in GATE_CASES if a[0] == 1) >= 5,
-      "the slider's lowest setting is 1 in every view: no view scales it up")
+for (a, want), gl, gp in zip(GATE_CASES, got["gate"]["live"], got["gate"]["ptr"]):
+    check((gl, gp) == want, f"minimum characters {a[0]}, {a[1]} in view against a reference of {a[2]}: a group needs {gl} on live, {gp} on the test realm")
+check(all(g == 1 for (a, _), g in zip(GATE_CASES, got["gate"]["live"] + got["gate"]["ptr"]) if a[0] == 1)
+      and sum(1 for a, _ in GATE_CASES if a[0] == 1) >= 5 and all(a[1] > a[2] for a, _ in GATE_CASES[:2]),
+      "on both sources the slider's lowest setting is 1 in every view, also in views wider than the reference, where it scaled to 6 and 3")
+for (d, want), gl, gp in zip(DOC_TITLES, got["docTitle"]["live"], got["docTitle"]["ptr"]):
+    check((gl, gp) == want, f"the browser tab's title over {json.dumps(d)}: live {gl!r}, the test realm {gp!r}")
+check(all(t == "Mythic+ Performance — " + (d.get("season") or "Midnight") for (d, _), t in zip(DOC_TITLES, got["docTitle"]["live"]))
+      and "<title>Mythic+ Performance — Midnight</title>" in html,
+      "live's title is the one its page has always set (\"Mythic+ Performance — \" and the season), with no prefix; the static title is the one with no season")
 for (c, wl, wp), gl, gp in zip(LAGS, got["warn"]["live"], got["warn"]["ptr"]):
     check(gl == wl and gp == wp, f"retention {c}: live {gl!r}, the test realm {gp!r}")
 
@@ -824,8 +915,10 @@ for name, search, f, reqs, before, after in ASKS:
 for name, c, click, lit, drawn, sub, archon, assign in BOOTS:
     g = got["boot"][name]
     held = ["src-wait"] if "src=" in c["search"] else []
-    # the Compare: Gear button: untouched at boot on live; on the test realm unseen, in its place, until the payload shows item levels
-    gear = {"visibility": "hidden", "display": ""} if "src=ptr" in c["search"] else {"visibility": "", "display": ""}
+    # the Compare: Gear button: untouched at boot on live; on the test realm held out of its segment, its width kept
+    # beside it, until the payload shows item levels
+    gear = ({"visibility": "", "display": "", "held": True, "margin": "60.09375px"} if "src=ptr" in c["search"]
+            else {"visibility": "", "display": "", "held": False, "margin": ""})
     check(g["lit"] == lit and g["control"] is drawn and g["heroSub"] == sub and g["archon"] == archon and g["assign"] == assign
           and g["replace"] == [] and g["fetch"] == [] and g["waited"] == held and g["waiting"] == [] and g["gear"] == gear,
           f"{name}: lit {g['lit']}, " + ("drawn" if g["control"] else "hidden") + f", goes to {g['assign']}"
@@ -848,9 +941,17 @@ check(all(after == [] for q, w, src, after in H), f"{len(H)} addresses: nothing 
 # ---- item levels withheld: the Compare: Gear button ----------------------------------------------------------
 for (a, want), g in zip(GEAR_BTN, got["gearBtn"]):
     check(g == want, f"the Gear button on {a[0]}, a payload {'with' if a[1] else 'without'} item levels: "
-          + ("drawn" if g == {"display": "", "visibility": ""} else "not drawn (out of the flow)" if g["display"] == "none" else "held unseen in its place"))
-check(got["gearBtn"][3]["display"] == "" and got["gearBtn"][1]["visibility"] == "",
-      "the test realm never takes the button out of the flow (the switch beside it would move 60 px); live never hides it in place")
+          + ("drawn" if not g["held"] and g["display"] == "" else "not drawn (out of the flow)" if g["display"] == "none"
+             else f"held out of its segment, unseen, the segment's margin {g['margin']} (its width)"))
+check(got["gearBtn"][3]["display"] == "" and got["gearBtn"][3]["margin"] == "60.09375px" and not got["gearBtn"][1]["held"],
+      "the test realm holds the button out of its segment and keeps its width beside it (the switch beside it would move 60 px, "
+      "and held inside the segment's border it read as an empty fourth cell); live never holds it")
+check(got["gearSeq"] == [{"display": "", "visibility": "", "held": False, "margin": ""}] * 2,
+      "held at the boot and then given a payload with item levels, the button is back in its segment and the margin is gone")
+check(got["gearFont"] == ["60.09375px", "62.5px", True],
+      f"the fonts come in after the first measure: the margin is measured again ({got['gearFont']})")
+check('#cmpseg button.held{position:absolute; visibility:hidden; pointer-events:none}' in html,
+      "a held button is out of the segment's flow, unseen and unclickable (the rule the class switches on)")
 
 # ---- the test realm's own icons ----------------------------------------------------------------------------------
 for (a, want), g in zip(OWNS, got["own"]):
@@ -984,6 +1085,20 @@ def one_count(cap):
 
 _caps = CAPS_WANT + [g["caption"] for g in got["trend"]]
 check(all(one_count(x) for x in _caps), f"every caption is one sentence and counts each group it leaves out once ({len(_caps)} captions)")
+# the same rule over what the page writes on ladders nobody wrote a caption for: each caption one sentence that counts
+# every group it leaves out once, and its "Showing N" the cards or lines it drew
+_gen = [(c, g) for c, g in zip(TREND_GEN, got["trendGen"])]
+_bad = [(c["state"], g["caption"], g["lines"], g["grid"]) for c, g in _gen
+        if not one_count(g["caption"])
+        or (g["caption"] and int(re.match(r"Showing (\d+) of", g["caption"]).group(1)) != (g["grid"] if c["state"]["trendView"] == "grid" else g["lines"]))]
+_kinds = {k: sum(1 for c, g in _gen if k(c, g)) for k in (
+    lambda c, g: "no reading" in g["caption"], lambda c, g: "of the other" in g["caption"], lambda c, g: g["caption"].startswith("Showing") and ";" not in g["caption"],
+    lambda c, g: not g["caption"])}
+_n = list(_kinds.values())
+check(not _bad and len(_gen) >= 300 and all(x >= 10 for x in _n),
+      f"Trajectory over {len(_gen)} made-up ladders: every caption counts each group once and shows as many as it draws "
+      f"({_n[0]} name groups with no reading at the base, {_n[1]} of them a part of the rest, {_n[2]} count the cap alone, {_n[3]} draw every candidate)"
+      + (f"; wrong: {_bad[:3]}" if _bad else ""))
 
 print()
 if fails:

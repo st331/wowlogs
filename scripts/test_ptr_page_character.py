@@ -12,7 +12,8 @@ test realm's first real collection (870 runs), each RUN here:
     window wherever the lens sits. One or two parses in view (one reads as p50, two as p0 and p100) left it empty
     around most lenses, and the opening gate admits two there: on the test realm (SOURCES.lensFit) a window that
     holds no parse widens to its nearest parse. The band and the Spec Frame's stats block print the half-width
-    they used; the stats block prints no dps range over a window that holds no parse (live keeps such windows);
+    they used; the stats block prints no dps range over a window that holds no parse (live keeps such windows), and
+    prints it over a window of parses none of whose stats are known;
   * the Enchants table judges whether a slot can be enchanted at all over the view's gear-known parses, not over
     the lens window: a window of a few players none of whom enchanted a slot keeps the slot's row ("none 100%"), a
     window of two unenchanted players keeps every row, and a slot the view does not enchant has no row even where a
@@ -27,8 +28,11 @@ test realm's first real collection (870 runs), each RUN here:
     with its n beside it (SOURCES.csShareN), live's as it always printed;
   * a place restored from the address (a reload, a shared link, the switch of source) under the opening role filter
     that holds none of its rows selects the spec's own role, in place, once; a place that filter holds, a page with
-    every role, and a place the payload does not hold change no filter; no other filter changes, and nothing is
-    stored in the browser;
+    every role, and a place the payload does not hold change no filter; a place the opening chart does not list (the
+    gate leaves it off) opens all the same, merged or by hero tree; no other filter changes, and nothing is stored in
+    the browser;
+  * Crafted & embellishments: the head's share with its n on the test realm, a table over the unnamed remainder alone,
+    and no table of headers over no row; the Enchants tab over a window with nothing enchanted or crafted says so;
   * every wowhead address on the screen (item icons, Folio runes, talent nodes) is written by whURL with the
     payload's environment.
 
@@ -104,6 +108,8 @@ ENCH = "".join([const("CS_SLOT_LABEL"), const("ENCH_DEAD_SLOT"), const("bldEnV")
                 block("csSecOpen"), block("csThinHTML"), block("cmpCells"), block("sortState"), block("sortHead"),
                 block("sortRows"), block("csEnchHTML")])
 SCREEN = block("renderScreen")
+# the Crafted & embellishments section, over a model handed in (csCraftedModel reads the builds file; here its output is given)
+CRAFTED = "".join([const("CS_EMB_GENERIC"), const("CS_EMB_CAP"), block("csNBeside"), block("csCraftedHTML")])
 RESTORE = "".join([block("csParseHash"), block("csPlacePk"), block("csRestoreFromHash")])
 TILES = "".join([block("srcIconURL"), block("srcWhEnv"), block("whURL"), block("csIcoHTML"), block("folioRuneHTML")])
 
@@ -178,12 +184,16 @@ for(const id of ["live","ptr"]){
       return {text:strip(h), sub}; });
   }
   // ---- the Spec Frame's stats block: the half-width it used, the window it read, and its dps range
-  { const C={stats:["Haste","Crit"], all:["Haste","Crit"], scale:1, window:null, map:range(101), at:(r,s)=>100+r+s};
+  { let NOSTATS=false;   // a view whose parses carry no stat at all: the window holds parses, none of them stats-known
+    const C={stats:["Haste","Crit"], all:["Haste","Crit"], scale:1, window:null, map:range(101), at:(r,s)=>NOSTATS?0:100+r+s};
     const STATSC=C, dsfxA=()=>" ⚖", FRAME_A={groups:new Map()}, windowNote=()=>"";
 @@STATS@@
     o.stats=P.stats.map(([Y,p])=>{ DPS=range(Y).map(i=>1000+100*i); LIVE_IDX=range(Y); state.pctl=p;
       const h=frameLiveStatsHTML({}); state.pctl=50;
       return strip((h.match(/<div class="fsub">(.*?)<\/div>/)||[,""])[1]); });
+    o.statsNone=P.stats.map(([Y,p])=>{ DPS=range(Y).map(i=>1000+100*i); LIVE_IDX=range(Y); state.pctl=p; NOSTATS=true;
+      const h=frameLiveStatsHTML({}); state.pctl=50; NOSTATS=false;
+      return [...h.matchAll(/<div class="fsub">(.*?)<\/div>/g)].map(x=>strip(x[1])); });
   }
   // ---- the Spec Frame's foot: each count singular at one
   { const twoSided=()=>false, skillOn=()=>false, dpsLabel=()=>"Median DPS", dsfxA=()=>"", hasRating=false,
@@ -218,6 +228,20 @@ for(const id of ["live","ptr"]){
   }
 }
 
+// ---- the Crafted & embellishments section: its head's share with its n, and what its table holds
+for(const id of ["live","ptr"]){
+  const SRC=srcRecord(id), CS_THIN=@@THIN@@, CS_ENTRY_MIN=SRC.csEntryMin, SORTS=new Map(), screenSecClosed=new Set();
+  let MODEL=null;
+  const csCraftedModel=()=>MODEL, csIcoHTML=()=>"[icon]", csFoldPh=()=>"", itemNameHTML=e=>esc(e.n);
+@@ENCHHELP@@
+@@CRAFTED@@
+  out[id].crafted=P.crafted.map(c=>{ MODEL=c.M;
+    const h=csCraftedHTML({}, {vocab:{}, gearIdx:Array.from({length:c.M.total},(_,i)=>i)});
+    return {head:strip((h.match(/<span class="s">(.*?)<\/span>/)||[,""])[1]), table:/id="cs-embtbl"/.test(h),
+      rows:[...h.matchAll(/<tr[^>]*><td class="txt">(.*?)<\/td><td>(.*?)<\/td><td>(.*?)<\/td><\/tr>/g)].map(x=>strip(x[1])+" | "+x[2]+" | "+x[3]),
+      prev:strip((h.match(/<div id="cs-emb-prev">(.*?)<\/div>/)||[,""])[1])}; });
+}
+
 // ---- renderScreen: which windows draw the tabs and which print "no builds data"
 { let screenTab="gear", folioGone=false, FOLIOC={}, BUILDSC={}, buildsDead=false, __csCopy=[], __screenRemapPres=null, screenBaseS=null;
   const host={innerHTML:"", hidden:true};
@@ -227,11 +251,11 @@ for(const id of ["live","ptr"]){
   const D={}, CHART_KEYS=[], N=0, R={};
   let CASE=null;
   const csLadderHTML=()=>"[ladder]", frameCtx=()=>({g:CASE.g}), screenData=()=>CASE.d, csBandHTML=()=>"[band]",
-    csSubnavHTML=()=>"[tabs]", csGearPaneHTML=()=>"[gear]", csFolioHTML=()=>"[folio]", csEnchHTML=()=>"[ench]",
-    csCraftedHTML=()=>"", csNoEnchHTML=()=>"[noench]", csTalentsHTML=()=>"[tal]", wireScreen=()=>{}, resetScreenPerSpec=()=>{};
+    csSubnavHTML=()=>"[tabs]", csGearPaneHTML=()=>"[gear]", csFolioHTML=()=>"[folio]", csEnchHTML=()=>CASE.ench!=null?CASE.ench:"[ench]",
+    csCraftedHTML=()=>"", csNoEnchHTML=()=>"[noench]", csThinHTML=()=>"[under the floor]", csTalentsHTML=()=>"[tal]", wireScreen=()=>{}, resetScreenPerSpec=()=>{};
 @@SCREEN@@
-  out.screen=P.screen.map(c=>{ CASE={g:c.g?{n:c.win.length}:null, d:{win:c.win, gearIdx:c.gear, bldIdx:c.bld, folIdx:c.fol}};
-    screenTab="gear"; renderScreen(); return strip(host.innerHTML.replace(/<div class="cs-thin">(.*?)<\/div>/g,"[$1]")); });
+  out.screen=P.screen.map(c=>{ CASE={g:c.g?{n:c.win.length}:null, d:{win:c.win, gearIdx:c.gear, bldIdx:c.bld, folIdx:c.fol}, ench:c.ench};
+    screenTab=c.tab||"gear"; renderScreen(); return strip(host.innerHTML.replace(/<div class="cs-thin">(.*?)<\/div>/g,"[$1]")); });
 }
 
 // ---- a place restored from the address: the role filter it opens under
@@ -244,7 +268,7 @@ for(const id of ["live","ptr"]){
     const clsSpecs=new Map();
     for(let i=0;i<N;i++){ const cn=D.classes[R.cls[i]]; if(!clsSpecs.has(cn)) clsSpecs.set(cn,new Set()); clsSpecs.get(cn).add(D.specs[R.spec[i]]); }
     // the filters the page opens with: only the role may change, and only as the place decides
-    const state={screen:c.screen||null, merge:true, role:new Set(c.role), frameKey:null, minchars:5, klo:14, khi:19,
+    const state={screen:c.screen||null, merge:c.merge!==false, role:new Set(c.role), frameKey:null, minchars:5, klo:14, khi:19,
       weeksA:new Set([0]), weeksB:new Set(), dun:new Set(), reg:new Set(), timedOnly:true, pctl:50, compare:false, elite:false};
     const filters=()=>JSON.stringify(Object.entries(state).filter(([k])=>!["role","frameKey","screen"].includes(k))
       .map(([k,v])=>[k, v instanceof Set?[...v]:v]));
@@ -255,10 +279,12 @@ for(const id of ["live","ptr"]){
     const store=name=>({setItem:(k,v)=>calls.stored.push(name+" "+k), removeItem:k=>calls.stored.push(name+" -"+k),
       getItem:()=>null, clear:()=>calls.stored.push(name+" clear")});
     const localStorage=store("localStorage"), sessionStorage=store("sessionStorage");
-    // the chart lists every class*100+spec the role filter holds
+    // the chart lists every class*100+spec the role filter holds (by hero tree when they are split), but where the case's
+    // gate leaves some off: then it lists only those the case names (c.chart)
     let CHART_KEYS=[];
     const render=()=>{ calls.render++; const s=new Set();
-      for(let i=0;i<N;i++) if(!state.role.size||state.role.has(D.roles[R.role[i]])) s.add(R.cls[i]*100+R.spec[i]);
+      for(let i=0;i<N;i++) if(!state.role.size||state.role.has(D.roles[R.role[i]])){ const pk=R.cls[i]*100+R.spec[i];
+        if(!c.chart||c.chart.includes(pk)) s.add(state.merge?pk:pk*200+R.hero[i]); }
       CHART_KEYS=[...s]; };
     render(); calls.render=0;
     const chipGroup=(el,items,sel)=>calls.chips.push({el, items, on:items.filter(x=>sel.has(x)), same:sel===roleObj});
@@ -283,7 +309,8 @@ out.tiles=P.tiles.map(c=>{
 });
 console.log(JSON.stringify(out));
 """
-for k, v in {"@@BASE@@": BASE, "@@WINDOW@@": WINDOW, "@@OLD_WINDOW@@": OLD_WINDOW, "@@BAND@@": BAND, "@@STATS@@": STATS,
+ENCHHELP = "".join([block("csSecOpen"), block("cmpCells"), block("sortState"), block("sortHead"), block("sortRows")])
+for k, v in {"@@CRAFTED@@": CRAFTED, "@@ENCHHELP@@": ENCHHELP, "@@BASE@@": BASE, "@@WINDOW@@": WINDOW, "@@OLD_WINDOW@@": OLD_WINDOW, "@@BAND@@": BAND, "@@STATS@@": STATS,
              "@@FOOT@@": FOOT, "@@ENCH@@": ENCH, "@@SCREEN@@": SCREEN, "@@RESTORE@@": RESTORE, "@@TILES@@": TILES,
              "@@LENS@@": LENS_JS, "@@THIN@@": THIN_JS}.items():
     HARNESS = HARNESS.replace(k, v)
@@ -368,6 +395,9 @@ SCREEN_CASES = [
     ("a window of parses with no record", {"g": True, "win": [0], "gear": [], "bld": [], "fol": []}),
     ("a window that holds no parse", {"g": True, "win": [], "gear": [], "bld": [], "fol": []}),
     ("a spec with no parse in view", {"g": False, "win": [], "gear": [], "bld": [], "fol": []}),
+    # Enchants & Crafted: a window at or above the floor whose players wear no enchant and no crafted piece says so with its n
+    ("Enchants over a window with nothing enchanted or crafted", {"g": True, "win": [0, 1], "gear": [0, 1], "bld": [], "fol": [], "tab": "ench", "ench": ""}),
+    ("Enchants over a window with an enchant", {"g": True, "win": [0, 1], "gear": [0, 1], "bld": [], "fol": [], "tab": "ench"}),
 ]
 
 PLACE_CLASSES = ["DeathKnight", "Paladin", "Priest", "Rogue", "Warrior"]
@@ -387,9 +417,27 @@ RESTORE_CASES = [
     ("a number past the lists", {"hash": "#cs=4242.gear", "role": ["DPS"]}),
     ("not a place", {"hash": "#ptr", "role": ["DPS"]}),
     ("the screen is open already", {"hash": "#cs=203.gear", "role": ["DPS"], "screen": True}),
+    # a place the chart the page opens with does not list (the gate, a key range, a role): it returns all the same
+    ("a DPS place the opening chart does not list", {"hash": "#cs=301.gear", "role": ["DPS"], "chart": [4, 207, 400]}),
+    ("a tank's place the chart of its role does not list either", {"hash": "#cs=406.tal", "role": ["DPS"], "chart": [4]}),
+    ("hero talents split: a place the chart does not list opens on the hero tree of its first row", {"hash": "#cs=301.5.gear", "role": ["DPS"], "merge": False, "chart": [4]}),
 ]
 
+# Crafted & embellishments over a window's model: (name, model) -> what the head and the table hold
+def craft_model(total, any_n, emb, un_n=0, by_slot=()):
+    return {"bySlot": [{"slot": 1, "lab": lab, "c": c, "e": {"n": n, "cr": 1}} for lab, n, c in by_slot],
+            "emb": [{"name": n, "n": c} for n, c in emb], "sets": [[n] for n, c in emb for _ in range(c)],
+            "anyN": any_n, "oneN": any_n, "twoN": 0, "unN": un_n, "total": total}
+
+
+# windows of ten or more, so live's floor of 10 known parses is met and both sources draw the section
+CRAFTED_CASES = [
+    ("twelve players, five embellished with one piece each", craft_model(12, 5, [("Darkmoon Sigil", 3), ("Blessed Weapon Grip", 2)])),
+    ("ten players, the one embellished piece unnamed: the table holds the remainder alone", craft_model(10, 1, [], un_n=1)),
+    ("eleven players, a crafted neck and nobody embellished: no table of headers over no row", craft_model(11, 0, [], by_slot=[("Neck", "Crafted Neck", 4)])),
+]
 payload = {"windows": [list(w) for w, _ in WINDOWS], "oldCases": OLD_CASES, "bands": BANDS, "stats": STATS_CASES, "feet": FEET,
+           "crafted": [{"M": m} for _, m in CRAFTED_CASES],
            "ench": {"eslots": ESLOTS, "vocab": VOCAB, "open": ENCH_OPEN, "cases": [{"rows": r, "win": w} for _, r, w in ENCH_CASES]},
            "screen": [c for _, c in SCREEN_CASES],
            "restore": {"classes": PLACE_CLASSES, "specs": PLACE_SPECS, "rows": PLACE_ROWS, "cases": [c for _, c in RESTORE_CASES]},
@@ -452,6 +500,18 @@ check(L["stats"][0].startswith("players around p50 (lens ±10) · n=21 · ") and
 for src, O2 in (("live", L), ("ptr", T)):
     got = O2["stats"][1:]
     check(got == STATS_WANT[src][1:], f"{src}: over a small view the stats block prints the half-width it used, and no dps range over a window that holds no parse: {got}")
+# a window that holds parses none of whose stats are known: the window's dps range is printed (it is the window's), and
+# the block says there is no stats-known parse in it; only a window that holds no parse goes without the range
+STATS_NONE_WANT = {"live": [["players around p50 (lens ±10) · n=0 · 5,000–7,000 dps ⚖", "no stats-known parses in this window"], None, None, None],
+                   "ptr": [["players around p50 (lens ±25) · n=0 · 3,500–8,500 dps ⚖", "no stats-known parses in this window"],
+                           ["players around p50 (lens ±50) · n=0 · 1,000–1,100 dps ⚖", "no stats-known parses in this window"],
+                           ["players around p85 (lens ±35) · n=0 · 1,000–1,000 dps ⚖", "no stats-known parses in this window"],
+                           ["players around p30 (lens ±30) · n=0 · 1,000–1,060 dps ⚖", "no stats-known parses in this window"]]}
+for src, O2 in (("live", L), ("ptr", T)):
+    got = [g if w is not None else None for g, w in zip(O2["statsNone"], STATS_NONE_WANT[src])]
+    check(got == STATS_NONE_WANT[src], f"{src}: a window of parses with no stat known prints its dps range and says it holds no stats-known parse: {got}")
+check([g[0] for g in L["statsNone"][1:]] == STATS_WANT["live"][1:],
+      "live, the same small views with no stat known: a window that holds no parse has no range, as before: " + str([g[0] for g in L["statsNone"][1:]]))
 FOOT_WANT = ["1 parse · 1 run · 1 char · day0 – day6", "2 parses · 1 run · 2 chars · day0 – day6", "5 parses · 5 runs · 1 char · day0 – day6",
              "36 parses · 33 runs · 21 chars · day0 – day6", "1 parse · 1 run · 2 chars · day0 – day6"]
 for src, O2 in (("live", L), ("ptr", T)):
@@ -498,12 +558,32 @@ check(tables and all(e["sortCols"] == ["slot", "ench", "share", "n"] and e["sort
 check(all(re.search(r"\| n=[\d,]+$", a) for e in L["ench"] + T["ench"] for a in e["alts"]) and sum(len(e["alts"]) for e in L["ench"] + T["ench"]) == 2,
       "an opened Enchants row's alternatives print their share with their n (#27): " + str([a for e in T["ench"] for a in e["alts"]]))
 
+# ---- Crafted & embellishments ----------------------------------------------------------------------------
+CRAFTED_WANT = {  # (head, table drawn, rows) per source; the head's share carries its n on the test realm (#27)
+    "twelve players, five embellished with one piece each": {
+        "live": ("0 slots · 42% of players embellished", True, ["Darkmoon Sigil | 3 | 25.0%", "other named (1) | 2 | 16.7%"]),
+        "ptr": ("0 slots · 42% of players embellished n=5", True, ["Darkmoon Sigil | 3 | 25.0%", "Blessed Weapon Grip | 2 | 16.7%"])},
+    "ten players, the one embellished piece unnamed: the table holds the remainder alone": {
+        "live": ("0 slots · 10% of players embellished · naming degraded", True, ["unidentified | 1 | 10.0%"]),
+        "ptr": ("0 slots · 10% of players embellished n=1 · naming degraded", True, ["unidentified | 1 | 10.0%"])},
+    "eleven players, a crafted neck and nobody embellished: no table of headers over no row": {
+        "live": ("1 slot · 0% of players embellished", False, []),
+        "ptr": ("1 slot · 0% of players embellished n=0", False, [])},
+}
+for (name, _), lc, tc in zip(CRAFTED_CASES, L["crafted"], T["crafted"]):
+    for src, g in (("live", lc), ("ptr", tc)):
+        got = (g["head"], g["table"], g["rows"])
+        check(got == CRAFTED_WANT[name][src], f"{src}, Crafted & embellishments, {name}: {got}")
+check(all(g["prev"].startswith("carried by ") for g in L["crafted"] + T["crafted"]), "the prevalence line is there in every case, a table or none")
+
 # ---- renderScreen: tabs or "no builds data" ---------------------------------------------------------------
 SCREEN_WANT = {"a window of a Folio record alone": "[ladder][band][tabs][gear]",
                "a window of gear": "[ladder][band][tabs][gear]",
                "a window of parses with no record": "[ladder][band][no builds data for this spec yet]",
                "a window that holds no parse": "[ladder][band]",
-               "a spec with no parse in view": "[ladder][band]"}
+               "a spec with no parse in view": "[ladder][band]",
+               "Enchants over a window with nothing enchanted or crafted": "[ladder][band][tabs][noench]",
+               "Enchants over a window with an enchant": "[ladder][band][tabs][ench]"}
 for (name, _), got in zip(SCREEN_CASES, O["screen"]):
     check(got.replace(" ", "") == SCREEN_WANT[name].replace(" ", ""), f"the screen over {name}: {got}")
 
@@ -528,6 +608,15 @@ check(x["role"] == ["Tank"] and x["render"] == 1 and x["enter"] == [{"k": 2, "ta
 for name in ("a place this payload does not hold", "a number past the lists", "not a place", "the screen is open already"):
     x = r(name)
     check(x["role"] == ["DPS"] and x["render"] == 0 and not x["chips"] and not x["enter"], f"{name}: no filter changes and no screen opens {x['replace']}")
+x = r("a DPS place the opening chart does not list")
+check(x["role"] == ["DPS"] and x["render"] == 0 and not x["chips"] and x["enter"] == [{"k": 301, "tab": "gear", "onChart": False}] and not x["replace"],
+      f"a place the opening chart does not list opens all the same, no filter changed: {x['role']} {x['enter']}")
+x = r("a tank's place the chart of its role does not list either")
+check(x["role"] == ["Tank"] and x["render"] == 1 and x["enter"] == [{"k": 406, "tab": "tal", "onChart": False}],
+      f"a tank's place off its role's chart opens under Tank: {x['role']} {x['enter']}")
+x = r("hero talents split: a place the chart does not list opens on the hero tree of its first row")
+check(x["enter"] == [{"k": 301 * 200 + 0, "tab": "gear", "onChart": False}] and x["render"] == 0,
+      f"hero talents split, a place off the chart: the spec's first hero tree ({x['enter']})")
 check(r("a place this payload does not hold")["replace"] == ["/wowlogs/"] and r("not a place")["replace"] == [],
       "a place the payload does not hold is taken out of the address; an address with no place is left alone")
 check(all(x["filtersKept"] for x in O["restore"]),

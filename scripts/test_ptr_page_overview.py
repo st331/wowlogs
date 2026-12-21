@@ -23,9 +23,13 @@ page's own code:
     as the base, the thinnest one, and drew nothing. It now picks among the groups that draw a point, and indexes
     against the first bucket where any candidate has a reading, which its sentences name (renderTrend, run whole);
   * the Top Comps minimum's slider tops out at the source's compMax: 100 on live, as the static markup ships it, and
-    5 on the test realm, where no comp held more than three runs;
+    3 on the test realm, where no comp held more than three runs (at 4 and 5 no view of the first read showed a comp);
   * with both windows' dungeons named, Pulse's sub-line ran to a second line at 1920 and broke inside its reading's
-    label ("⚖ adjusted" / "DPS"): the label is kept whole with its separator.
+    label ("⚖ adjusted" / "DPS"): the label is kept whole with its separator;
+  * at the gate's top Pulse read "No groups in the current reset under these filters." under its own n of the reset,
+    and Trajectory "No groups pass the minimum-runs threshold" (a control the page does not have). Where the gate is
+    what empties them each now names it with the characters it asks, as the chart does; Pulse says what it said when
+    the reset itself holds nothing under the filters, or when the view holds none of the reset's groups.
 
 The review of the first round added cases its single wrong edits went through: render() sets the frames the ⚖ line
 reads before it writes the period note; one parse of a group in a dungeon without a par is named (#27); a group that
@@ -155,7 +159,8 @@ out.dn=P.dn.map(c=>{
 %(SORT_JS)s
 out.pulse=P.pulse.map(c=>{
   const D=c.D, R=c.R, N=R.dun.length, state={elite:false, merge:true, pctl:50, compMin:1};
-  const weekCounts=new Map(); for(const w of R.rbucket) weekCounts.set(w,(weekCounts.get(w)||0)+1);
+  // the payload's resets (every reset any row holds, whatever the filters leave): the rows' own, or those the case names
+  const weekCounts=new Map(); for(const w of (c.weeks||R.rbucket)) weekCounts.set(w,(weekCounts.get(w)||0)+1);
   const availWeeks=[...weekCounts.keys()].sort((a,b)=>a-b);
   const el=id=>({id, innerHTML:"", textContent:"", classList:{add(){}, remove(){}}, querySelectorAll:()=>[]});
   const els={"sec-pulse":el("sec-pulse"), pulse:el("pulse"), "pulse-sub":el("pulse-sub"), "pulse-note":el("pulse-note"), "pulse-caption":el("pulse-caption")};
@@ -164,11 +169,14 @@ out.pulse=P.pulse.map(c=>{
   const baseMasks=()=>({}), rowPass=()=>true, projSkip=()=>false, groupKey=i=>R.cls[i]*100+R.spec[i], dpsAt=i=>R.dps[i];
   const fmtDay=d=>"day"+d, DNI=c.dni?{on:true}:null, dnOn=()=>!!c.dnOn, dsfx=()=>"", labStamp=()=>"", gearOn=()=>false, ilvlAText=()=>"", render=()=>{}, jumpToComps=()=>{};
   const CLASS_COLORS={};
+  // the view's groups (period A's), which the gate reads: those named, else none; and its characters, from which the gate
+  // asks what the case gives (effMinFor here is a stand-in: the page's own scaling is held in test_ptr_page.py)
+  const FRAME_A=c.frameA?{groups:new Map(c.frameA.map(k=>[k,{}])), chars:7*(c.effMin||0)}:null, effMinFor=n=>n/7;
   let __pulse=null;
 %(KMIX_JS)s
 %(PULSE_JS)s
   renderPulse(c.gated.map(key=>({key})));
-  return {sub:els["pulse-sub"].innerHTML, rows:(els.pulse.innerHTML.match(/<tr data-k=/g)||[]).length};
+  return {sub:els["pulse-sub"].innerHTML, rows:(els.pulse.innerHTML.match(/<tr data-k=/g)||[]).length, cap:els["pulse-caption"].textContent};
 });
 
 // ---- Trajectory, run whole on made-up rows
@@ -260,10 +268,12 @@ NOTES = [  # Compare: Time's period note, after B's parse count
 
 
 def pulse_rows(now, prev):
-    """two specs; per window a list of dungeon indices, one parse each, the same for both specs"""
+    """two specs; per window a list of dungeon indices, one parse each, the same for both specs (or, given as
+    {spec: list}, each spec's own)"""
     R = {k: [] for k in ("dun", "cls", "spec", "hero", "deaths", "day", "rbucket", "dps", "key")}
-    for w, duns in ((0, now), (1, prev)):
+    for w, per in ((0, now), (1, prev)):
         for s in (0, 1):
+            duns = per.get(s, []) if isinstance(per, dict) else per
             for j, d in enumerate(duns):
                 R["dun"].append(d); R["cls"].append(s); R["spec"].append(s); R["hero"].append(0); R["deaths"].append(j % 3)
                 R["day"].append((0 if w == 0 else 7) + j % 7); R["rbucket"].append(w); R["dps"].append(500000 + 1000 * j + 7000 * s)
@@ -294,6 +304,24 @@ PULSE = [  # (name, this reset's parses by dungeon, last reset's, ⚖: None (no 
      FIRST_SUB + label("DPS as logged")),
     ("live's two weeks, ⚖ adjusting, no dungeons named: the label kept whole all the same", [0, 1, 2, 3] * 8, [3, 2, 1, 0] * 8, "on",
      "this reset (day0 – day6, n=64) vs last reset (day7 – day13, n=64)" + label("⚖ adjusted DPS")),
+]
+# Pulse with no row to list: the sentence names what empties it. (name, this reset's parses by dungeon, last reset's, the
+# groups the gate keeps, period A's groups, the characters the gate asks here, expected caption)
+PULSE_EMPTY = [
+    ("the gate leaves out both specs of the current reset (the test realm at its gate's top: the sub-line says n=60)", [0] * 30, [1] * 10,
+     [], [0, 101], 24, "No group in the current reset passes the gate (≥ 24 characters here)."),
+    ("the gate keeps one spec of the view, which has no run this reset, and leaves out the one that has", [0] * 30, [1] * 10,
+     [7], [0, 101, 7], 1700, "No group in the current reset passes the gate (≥ 1,700 characters here)."),
+    ("no run of the current reset under these filters (the payload holds the reset; the filters leave none of it)", [], [1] * 10,
+     [], [0, 101], 24, "No groups in the current reset under these filters."),
+    ("period A holds none of the current reset's specs: not the gate's doing, and said so with their number (the old sentence "
+     "said the reset held none, under the reset's own n)", [0] * 30, [1] * 10,
+     [], [], 1, "None of this reset's 2 groups is in the period in view."),
+    ("period A holds only the spec of last reset, not the one of this reset", {0: [0] * 30}, {1: [1] * 10},
+     [], [101], 1, "This reset's 1 group is not in the period in view."),
+    ("a spec of last reset only beside one of this reset the gate leaves out: the gate's doing (any such spec, not every)",
+     {0: [0] * 30}, {1: [1] * 10}, [], [0, 101], 24, "No group in the current reset passes the gate (≥ 24 characters here)."),
+    ("a board with rows: no sentence", [0] * 30, [1] * 10, [0, 101], [0, 101], 24, ""),
 ]
 
 
@@ -354,7 +382,10 @@ TREND = [  # (name, rows, state, gate, expected caption, card names, empty sente
     ("nothing clears the floor anywhere, plain", NONE_DRAWS, {}, 1, "", [], "No group clears the 8-parse floor at enough points to draw a line here."),
     ("nothing clears the floor anywhere, indexed: no reading to index against, no day named", NONE_DRAWS, {"trendNorm": "ret"}, 1, "", [],
      "No group has a reading to index against."),
-    ("no group passes the gate", DAYS, {}, 10 ** 9, "", [], "No groups pass the minimum-runs threshold under the current filters."),
+    ("no group passes the gate: the gate is named with the characters it asks here", DAYS, {}, 10 ** 9, "", [], "No group passes the gate (≥ 1,000,000,000 characters here)."),
+    ("the gate at 31 leaves out the ten groups of 30 characters, none of which can draw: the ten left are all drawn", DAYS, {}, 31, "", LOW, ""),
+    ("the gate one above the largest groups (S10 to S13 hold 92 characters, S14 to S19 82, S00 to S09 30): no group passes", DAYS, {}, 93, "", [],
+     "No group passes the gate (≥ 93 characters here)."),
     ("by key, plain", KEYS, {"trendAxis": "key"}, 1, "Showing 10 of 20 groups.", LOW, ""),
     ("by key, indexed: against +11, the lowest level where any candidate has a reading", KEYS, {"trendAxis": "key", "trendNorm": "ret"}, 1,
      "Showing 2 of 20 groups; the other 18 have no reading at +11.", ["S11 Mage", "S10 Mage"], ""),
@@ -376,7 +407,9 @@ payload = {
     "regions": [r for r, _ in REGIONS],
     "dn": [{"dungeons": PTR7, "dnOn": on, "DNI": dni, "A": a, "B": b} for _, on, dni, a, b, _ in DN],
     "mixDungeons": MIXD, "apart": [list(x) for x, _ in APART], "lead": [c for c, _ in LEAD], "notes": [list(x) for x, _ in NOTES],
-    "pulse": [{"D": PD, "R": pulse_rows(now, prev), "gated": [0, 101], "dni": dn is not None, "dnOn": dn == "on"} for _, now, prev, dn, _ in PULSE],
+    "pulse": [{"D": PD, "R": pulse_rows(now, prev), "gated": [0, 101], "dni": dn is not None, "dnOn": dn == "on"} for _, now, prev, dn, _ in PULSE]
+    + [{"D": PD, "R": pulse_rows(now, prev), "gated": gated, "frameA": fa, "effMin": em, "dni": False, "dnOn": False, "weeks": [0, 1]}
+       for _, now, prev, gated, fa, em, _ in PULSE_EMPTY],
     "trend": [{"D": TD, "R": trend_rows(rows), "state": st, "gate": gate} for _, rows, st, gate, *_ in TREND],
 }
 with tempfile.TemporaryDirectory() as td:
@@ -387,12 +420,12 @@ with tempfile.TemporaryDirectory() as td:
 got = json.loads(run.stdout)
 
 # ---- the Top Comps minimum's slider ------------------------------------------------------------------------
-check(got["table"] == {"live": 100, "ptr": 5}, f"the slider's top per source: {got['table']}")
+check(got["table"] == {"live": 100, "ptr": 3}, f"the slider's top per source: {got['table']}")
 C = got["compmin"]
 check(C["live"] == {"max": "100", "value": "20", "label": "20", "order": ["max", "value"]},
       f"live: the slider tops out at 100 and opens on 20, as it always has: {C['live']}")
-check(C["ptr"] == {"max": "5", "value": "1", "label": "1", "order": ["max", "value"]},
-      f"the test realm: the slider tops out at 5 and opens on 1, the top set before the value: {C['ptr']}")
+check(C["ptr"] == {"max": "3", "value": "1", "label": "1", "order": ["max", "value"]},
+      f"the test realm: the slider tops out at 3 and opens on 1, the top set before the value: {C['ptr']}")
 check('<b id="compmin-v">20</b><input type="range" id="compmin" min="1" max="100" value="20">' in html,
       "the static markup ships live's top and minimum, so nothing moves on a live load")
 
@@ -427,6 +460,10 @@ for (pair, want), g in zip(NOTES, got["note"]):
 check(got["count"] == [1, 5, 4, 0, 0, 0], f"a period's parses by dungeon add its groups' and skip a group without a mix: {got['count']}")
 check('? "B: "+describePeriod(state.weeksB)+(B?" · "+fmtInt(B.parses)+" parses":"")+dmixCompareNote(A,B)\n' in html
       and html.count("dmixCompareNote(") == 2, "Compare: Time's period note carries the two mixes after B's parse count, nowhere else")
+for (name, _, _, gated, fa, em, want), g in zip(PULSE_EMPTY, got["pulse"][len(PULSE):]):
+    check(g["cap"] == want and g["rows"] == (2 if want == "" else 0), f"Pulse, {name}: {g['rows']} rows, {g['cap']!r}")
+check(got["pulse"][len(PULSE)]["sub"].startswith("this reset (day0 – day6, n=60"),
+      "the board the gate empties still gives the reset's own n above the sentence that names the gate")
 for (name, _, _, dn, want), g in zip(PULSE, got["pulse"]):
     check(g["sub"] == want, f"Pulse, {name}: {g['sub']!r}")
     check(g["rows"] == 2, f"Pulse, {name}: the board still lists both specs ({g['rows']})")
