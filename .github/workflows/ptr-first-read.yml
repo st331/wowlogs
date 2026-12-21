@@ -1,0 +1,94 @@
+name: Test realm first read (one-off)
+
+# ONE-OFF. The first read of everything the test realm's zones hold on Warcraft Logs, run once, apart from the
+# hourly refresh, while the hourly run's own test-realm step is still being finished (owner, 2026-12-21: "read
+# as many reports as available already to populate the PTR toggle"; "It is fine to completely block live runs to
+# get this feature out sooner."). scripts/fetch_ptr.py reads for up to 40 minutes under the standing 70 % cap
+# (data/cadence.json, the governor in scripts/wcl_client.py) and keeps no reserve for the next live run;
+# scripts/build_ptr.py builds the test realm's site files from it.
+#
+# NOTHING READ HERE IS READ AGAIN. The collector writes its recovery seed (data/ptr/: the run list, the rows,
+# the gear, the names, the report list and the markers) and this workflow commits it. The hourly test-realm
+# step starts with no state of its own in the journals cache, finds the seed and restores from it, so it asks
+# Warcraft Logs only for what is newer. The whole folder the collector wrote, its raw answers included, is
+# also kept as an artifact for a week.
+#
+# It shares the refresh workflow's concurrency group, so it never runs beside a live refresh: dispatched while
+# one runs, it waits for it. This file is deleted once the hourly step has taken over.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wowlogs-refresh
+  cancel-in-progress: false
+
+jobs:
+  first-read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start the clock
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Cadence
+        id: cadence
+        run: python3 scripts/cadence.py github-output
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - run: pip install requests pandas orjson
+
+      - name: Read the test realm
+        env:
+          WCL_CLIENT_ID: ${{ secrets.WCL_CLIENT_ID }}
+          WCL_CLIENT_SECRET: ${{ secrets.WCL_CLIENT_SECRET }}
+          WCL_QUOTA_FRACTION: ${{ steps.cadence.outputs.quota_fraction }}
+          WCL_MAX_SLEEP_S: "20"
+        run: |
+          python3 scripts/ptr_source.py
+          timeout -k 20 2700 python -u scripts/fetch_ptr.py --minutes 40 \
+            || echo "::warning::the collector ended with exit $? (124 and 137: the 45-minute clock stopped it)"
+          echo "::group::fetch_health.txt"; cat data/processed/ptr/data/processed/fetch_health.txt 2>/dev/null; echo "::endgroup::"
+
+      - name: Build the test realm's site files
+        if: always()
+        run: |
+          timeout -k 10 600 python -u scripts/build_ptr.py || echo "::warning::the build ended with exit $?"
+          ls -la data/processed/ptr/site 2>/dev/null || true
+          echo "::group::build_health.txt"; cat data/processed/ptr/site/build_health.txt 2>/dev/null; echo "::endgroup::"
+          cat data/processed/ptr/site/meta.json 2>/dev/null; echo
+
+      - name: Keep everything it read
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ptr-first-read
+          path: |
+            data/processed/ptr
+            data/ptr
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Commit the recovery seed
+        if: always()
+        run: |
+          ls -la data/ptr 2>/dev/null || { echo "no seed written: nothing to commit"; exit 0; }
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/ptr
+          if git diff --cached --quiet; then echo "the seed is unchanged: nothing to commit"; exit 0; fi
+          git diff --cached --stat
+          git commit -q -m "Test realm: the recovery seed after the first read (one-off, run ${{ github.run_id }})"
+          for i in 1 2 3 4 5; do
+            if git pull -q --rebase origin "${{ github.ref_name }}" && git push -q origin "HEAD:${{ github.ref_name }}"; then
+              echo "seed committed and pushed"; exit 0; fi
+            echo "push attempt $i failed"; git rebase --abort 2>/dev/null || true; sleep $(( i * 10 ))
+          done
+          echo "::error::the seed could not be pushed; it is in the artifact ptr-first-read"; exit 1
