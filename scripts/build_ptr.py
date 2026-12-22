@@ -145,13 +145,6 @@ WITHHOLD_LEVELS = True
 # and iup on a vocabulary entry. What is built is searched for these before it is put in place.
 LEVEL_KEYS = ("ilvl", "il", "lv", "ibase", "iup")
 
-# Runs played on the players' own gear (measured 2026-12-21 on the first read). The test realm sets every character
-# to a template item level, 324, 367 or 380 by key level; 27 of its 870 runs (135 rows) were played on the players'
-# own gear instead, every player between item level 240 and 288, at about a quarter of the template's damage. They
-# are another game: they topped Top Comps and turned Pulse's words, and with item levels withheld nothing on the page
-# could tell them apart. A run with any player above 0 and under this item level is left out of the test realm's
-# figures and counted in its health file (ptr.own_gear.*); its rows stay in the journals. 0 is "not known".
-OWN_GEAR_BELOW = 300.0
 # The builder lists a spec's 40 most common talent builds and folds the rest into "other". On the first read that
 # was 21 % of the builds-known parses (a new tree, and few players settled on a build), with at most 144 distinct
 # builds in a spec; the build column is one byte. The test realm lists up to this many.
@@ -337,30 +330,6 @@ def clean_export(df):
         ids = code.astype("object").map(str) + ":" + df["fight_id"].astype("object").map(str)
         facts["runs_short"] = int(len(set(ids[bad]) & set(ids[keep])))
     return out, facts
-
-
-def drop_own_gear(df):
-    """(the rows without the runs played on the players' own gear, {"runs": n, "rows": n}). A run leaves when any
-    of its players has an item level above 0 and under OWN_GEAR_BELOW. The frame comes back untouched otherwise."""
-    facts = {"runs": 0, "rows": 0}
-    if not len(df) or "item_level" not in df.columns:
-        return df, facts
-    import pandas as pd
-    lv = pd.to_numeric(df["item_level"], errors="coerce")
-    low = ((lv > 0) & (lv < OWN_GEAR_BELOW)).to_numpy(dtype=bool)
-    if not low.any():
-        return df, facts
-    ids = df["report_code"].astype("object").map(str) + ":" + df["fight_id"].astype("object").map(str)
-    runs = set(ids[low])
-    out = ids.isin(runs).to_numpy(dtype=bool)
-    facts = {"runs": len(runs), "rows": int(out.sum())}
-    return df[~out].copy(), facts
-
-
-def own_gear_lines(facts) -> list[str]:
-    facts = facts or {"runs": 0, "rows": 0}
-    return [f"ptr.own_gear.below={OWN_GEAR_BELOW:g}", f"ptr.own_gear.runs={facts['runs']}",
-            f"ptr.own_gear.rows={facts['rows']}"]
 
 
 def export_lines(facts: dict) -> list[str]:
@@ -1097,7 +1066,9 @@ def prepare_builder(S, out_dir: pathlib.Path, notes: list[str]):
 
     def apply_retention(df, name, now=None):
         df, state["facts"] = clean_export(df)
-        df, state["own_gear"] = drop_own_gear(df)
+        # Runs played on the players' own gear are counted with the rest (owner, 2026-12-22: "Count them"). On the
+        # first read 27 of 870 runs had every player between item level 240 and 288 instead of the realm's template,
+        # at about a quarter of its damage; they were left out from 2026-12-21 until the owner's word.
         if WITHHOLD_LEVELS and "item_level" in df.columns:
             import pandas as pd
             lv = pd.to_numeric(df["item_level"], errors="coerce")
@@ -1307,7 +1278,7 @@ def run() -> int:
         payload_file = packed
     notes.append(f"ptr.payload_json_bytes={len(raw)}")
     known = {d: s for d, s in zip(payload["dungeons"], payload["pars"]) if s}
-    notes[:0] = export_lines(facts) + own_gear_lines(seen.get("own_gear"))
+    notes[:0] = export_lines(facts)
     notes.append("ptr.pars=" + ("|".join(f"{d}={s}" for d, s in known.items()) or "none"))
     notes.append("ptr.pars.none=" + ("|".join(d for d in payload["dungeons"] if d not in known) or "none"))
     stray = sorted(set(pars) - set(payload["dungeons"]))

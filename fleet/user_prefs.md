@@ -1237,9 +1237,10 @@
     - HOW IT ENDS. `data/ptr.json` with `enabled` false: nothing is read, nothing is built,
       the files leave the site and the control with them.
     - WHAT THE REAL DATA DECIDED, MINE (fleet/checklist.md items 359 to 362): runs played on the
-      players' own gear are left out of the test realm (27 of 870 on the first read, at a quarter
-      of the template's damage; counted in ptr/build_health.txt, said to the owner, shown again on
-      their word); item levels are withheld there; the test realm opens on the top band of keys,
+      players' own gear were left out of the test realm (27 of 870 on the first read, at a quarter
+      of the template's damage), said to the owner, who answered on 2026-12-22, asked whether they
+      should count: "Count them". They count with the rest since (checklist 368). Item levels are
+      withheld there; the test realm opens on the top band of keys,
       a gate of 5 with the slider's top at 48, Top Comps 1 to 3 (each slider's top the last
       position where some view still shows something; at 50 and 5 no view showed anything), the
       late-run line at 12 h, a lens window of ±25 and the Character screen's floors at 1 with

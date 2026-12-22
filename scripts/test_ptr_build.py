@@ -1580,42 +1580,23 @@ with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as tmp2
     start.pop("data/ptr.json", None)
     check(final == start, "after all eighteen cases every file outside data/processed/ptr is what it was")
 
-# ---- the runs played on the players' own gear, and the build list's cap (the coordinator's, 2026-12-21) --------
+# ---- the build list's cap (the coordinator's, 2026-12-21); and no run left out by its players' item level ----------
+# Runs played on the players' own gear were left out of the test realm from 2026-12-21 until the owner's word of
+# 2026-12-22, "Count them": the export's rows are the payload's (run 1 holds them row for row), and the one place the
+# wrapper reads an item level is to withhold it, the whole column, after counting it.
 try:
     import inspect
-    import pandas as pd
     import build_ptr as WR
-    rows = []
-    def run_rows(code, levels):
-        return [{"report_code": code, "fight_id": 1, "item_level": lv} for lv in levels]
-    rows += run_rows("ALLOWN", [260, 271.5, 288, 240, 255])          # a group on its own gear
-    rows += run_rows("ONEOWN", [260, 367, 367, 367, 367])            # one player on their own gear
-    rows += run_rows("TEMPLT", [380, 380, 380, 380, 384])            # the template, one a little above it
-    rows += run_rows("NOTKNOWN", [0, 0, 0, 0, 0])                    # no level known
-    rows += run_rows("EDGE", [300, 300, 300, 300, 300])              # at the line: not under it
-    frame = pd.DataFrame(rows)
-    kept, og = WR.drop_own_gear(frame)
-    left = sorted(set(kept["report_code"]))
-    check(og == {"runs": 2, "rows": 10} and left == ["EDGE", "NOTKNOWN", "TEMPLT"],
-          f"own gear: a run with any player above 0 and under {WR.OWN_GEAR_BELOW:g} leaves whole and is counted; the "
-          f"template, an unknown level and a level at the line stay ({og}, kept {left})")
-    same, og0 = WR.drop_own_gear(frame[frame["report_code"] == "TEMPLT"])
-    check(og0 == {"runs": 0, "rows": 0} and len(same) == 5, "own gear: a frame with none comes back as it was")
-    nocol, og1 = WR.drop_own_gear(frame.drop(columns=["item_level"]))
-    check(og1 == {"runs": 0, "rows": 0} and len(nocol) == len(frame), "own gear: no item_level column, nothing leaves")
-    check(WR.own_gear_lines(og) == [f"ptr.own_gear.below={WR.OWN_GEAR_BELOW:g}", "ptr.own_gear.runs=2",
-                                    "ptr.own_gear.rows=10"] and WR.own_gear_lines(None)[1] == "ptr.own_gear.runs=0",
-          "own gear: its health lines")
     src_pb = inspect.getsource(WR.prepare_builder)
-    i_own, i_drop = src_pb.find("drop_own_gear(df)"), src_pb.find('df.drop(columns=["item_level"])')
-    check(0 <= i_own < i_drop, "own gear: the runs leave in the builder's first consumer of the frame, BEFORE the item "
-                               "level column is withheld (after it nothing could tell them apart)")
     check("b.BUILDS_BUILD_CAP = BUILD_LIST_CAP" in src_pb and 144 < WR.BUILD_LIST_CAP <= 255,
           f"the test realm lists up to {WR.BUILD_LIST_CAP} builds a spec: over the first read's 144, inside one byte")
-    check("own_gear_lines(seen.get(\"own_gear\"))" in inspect.getsource(WR.run),
-          "own gear: the count reaches the health file")
+    src_all = inspect.getsource(WR)
+    check(not hasattr(WR, "drop_own_gear") and not hasattr(WR, "OWN_GEAR_BELOW") and "own_gear" not in src_all
+          and src_pb.count('df["item_level"]') == 1 and 'df = df.drop(columns=["item_level"])' in src_pb,
+          "no run is left out by its players' item level (owner, 2026-12-22: \"Count them\"): the wrapper reads the "
+          "level once, to count it before the column is withheld, and drops no row by it")
 except ImportError as e:
-    print(f"SKIP the own-gear checks: {e}")
+    print(f"SKIP the build list's cap and the item-level check: {e}")
 
 print("\nPASS" if not fails else f"\nFAILED ({fails} failures)")
 sys.exit(1 if fails else 0)
