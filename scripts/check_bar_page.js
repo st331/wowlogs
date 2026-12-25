@@ -1,12 +1,19 @@
 #!/usr/bin/env node
-// The top bar keeps one row with the Live | PTR switch drawn, at every width from 1366 to 1920 px.
+// The top bar keeps one row with the Live | PTR switch drawn, at every width from 1366 to 1920 px, in a reader's
+// browser: with its scrollbar drawn, and with a lens saved (the ★ chip) or not.
 //
 //   node scripts/check_bar_page.js <site URL>
 //
-// The owner reads the page at 1920x1080 and nothing in the bar may wrap or move. Two narrow-width rules leave the
-// switch its room (2026-12-21): the ⚖ chip shows its mark alone up to 1580 px and the wordmark its mark alone up to
-// 1470 px. At the widths live used before (1560 and 1366 px) the bar wrapped at 1561-1580 and 1367-1470 px with the
-// switch drawn, and no test reads a width: this check loads the page at each width below, 1080 high, a fresh load
+// The owner reads the page at 1920x1080 and nothing in the bar may wrap or move. Narrow-width rules leave the switch
+// its room: the ⚖ chip shows its mark alone up to 1675 px and the wordmark its mark alone up to 1560 px, a lens saved
+// or not (2026-12-25). The rules of 2026-12-21 (1580 and 1470 px) were measured the way
+// this check then loaded the page: Playwright hides scrollbars unless told otherwise, and no lens was saved. A
+// reader's browser draws a 15 or 17 px scrollbar (the page's html{scrollbar-color} gives it Chrome's standard one),
+// and there the lens chips and the Compare segment took a second row, cut by the window's top edge, at 1471-1478 and
+// 1581-1590 px, and with a lens saved at 1471-1543 and 1581-1656 px (1536 px is a 1920 screen at 125 %). So the
+// scrollbar is drawn here, and after the loads below the bar is walked, on each source, through every second width
+// from 1366 to 1700 px with a lens saved, without one, and without one in a browser that draws no scrollbar.
+// No test reads a width: this check loads the page at each width below, 1080 high, a fresh load
 // each, on live and, where the site publishes the test realm (ptr/meta.json with rows), on ?src=ptr. On live the switch
 // is drawn once ptr/meta.json answers with rows; where the site publishes none it must not be drawn at all. At each
 // width it holds: every child of the bar inside the bar's box (its height and its right edge), no two overlapping, no
@@ -25,7 +32,10 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const [url] = process.argv.slice(2);
 if (!url) { console.error('usage: node scripts/check_bar_page.js <site URL>'); process.exit(2); }
 const base = url.replace(/\/?$/, '/');
-const WIDTHS = [1366, 1400, 1440, 1470, 1471, 1500, 1560, 1561, 1565, 1570, 1575, 1580, 1600, 1680, 1920];
+const WIDTHS = [1366, 1400, 1440, 1478, 1495, 1496, 1500, 1536, 1543, 1560, 1561, 1590, 1600, 1608, 1609, 1656, 1675, 1676, 1680, 1920];
+const WALK = { from: 1366, to: 1700, step: 2 };
+const ARGS = (process.env.CHROMIUM_ARGS || '--no-proxy-server --no-sandbox').split(' ');
+const DRAWN = { args: ARGS, ignoreDefaultArgs: ['--hide-scrollbars'] };   // a reader's browser draws its scrollbars
 function measure() {
   const bar = document.getElementById('lensbar'), br = bar.getBoundingClientRect();
   const vis = el => { const s = getComputedStyle(el); return s.display !== 'none' && s.visibility !== 'hidden' && el.getClientRects().length > 0; };
@@ -68,7 +78,7 @@ function measure() {
 }
 (async () => {
   const host = new URL(base).hostname;
-  const browser = await chromium.launch({ args: (process.env.CHROMIUM_ARGS || '--no-proxy-server --no-sandbox').split(' ') });
+  let browser = await chromium.launch(DRAWN);
   const body = process.env.PAGE ? fs.readFileSync(process.env.PAGE) : null;
   // does the site publish the test realm: the one question live's page asks of it, asked here the same way
   let offered = false;
@@ -110,6 +120,35 @@ function measure() {
     if (grpMoved.length) { fails++; console.log('FAIL the Compare group moves between live and the test realm at ' + grpMoved.map(w => w + ' px (' + JSON.stringify(grp[''][w]) + ' and ' + JSON.stringify(grp.ptr[w]) + ')').join(', ')); }
     else console.log("the Compare group's label, segment and slot sit at the same place on both sources at all " + WIDTHS.length + ' widths');
   }
+  // the walks: one load per source and state, the window resized through the widths (the bar's rules are the window's)
+  const walk = async (src, lens, bars) => {
+    const ctx = await browser.newContext({ viewport: { width: WALK.to, height: 1080 }, deviceScaleFactor: 1 });
+    await ctx.addInitScript(v => { try { if (v) localStorage.setItem('wowlogs.lens.me', v); else localStorage.removeItem('wowlogs.lens.me'); } catch (e) {} }, lens);
+    const page = await ctx.newPage(); const what = (src || 'live') + (lens ? ', a lens saved' : ', no lens saved') + (bars ? '' : ', no scrollbar drawn');
+    page.on('pageerror', e => errs.push(what + ': ' + String(e).slice(0, 160)));
+    await page.route('**/*', r => { let h = ''; try { h = new URL(r.request().url()).hostname; } catch (e) {} return h === host ? r.continue() : r.abort(); });
+    if (body) await page.route(u => u.hostname === host && /\/(index\.html)?$/.test(u.pathname), r => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body }));
+    await page.goto(base + 'index.html' + (src ? '?src=' + src : ''), { waitUntil: 'load' });
+    await page.waitForFunction(() => document.getElementById('app').style.display !== 'none' && !!document.getElementById('showncount').textContent, null, { timeout: 120000 });
+    if (!src && offered) await page.waitForFunction(() => !document.getElementById('srcseg').hidden, null, { timeout: 15000 }).catch(() => {});
+    else await page.waitForTimeout(1500);
+    const st = await page.evaluate(() => ({ me: !document.getElementById('lens-me').hidden, bar: innerWidth - document.documentElement.clientWidth }));
+    const bad = []; let widths = 0;
+    if (st.me !== !!lens) bad.push('the ★ chip is ' + (st.me ? '' : 'not ') + 'drawn');
+    if (bars && st.bar < 1) bad.push('this browser drew no scrollbar: the walk would not be a reader\'s');
+    for (let w = WALK.from; w <= WALK.to; w += WALK.step) {
+      await page.setViewportSize({ width: w, height: 1080 }); await page.waitForTimeout(40);
+      const m = await page.evaluate(measure); widths++;
+      if (m.bad.length) bad.push(w + ' px: ' + m.bad.slice(0, 3).join('; '));
+    }
+    await ctx.close(); n++; if (bad.length) fails++;
+    console.log((bad.length ? 'FAIL ' : 'ok   ') + 'walk, ' + what + ' (scrollbar ' + st.bar + ' px): ' + widths + ' widths ' + WALK.from + '-' + WALK.to
+      + (bad.length ? ': ' + bad.length + ' with a fault: ' + bad.slice(0, 6).join(' | ') : ', one row at each'));
+  };
+  for (const src of offered ? ['', 'ptr'] : ['']) for (const lens of ['85', null]) await walk(src, lens, true);
+  await browser.close();
+  browser = await chromium.launch({ args: ARGS });   // Playwright's own default: scrollbars hidden, as a browser with overlay scrollbars lays the page out
+  for (const src of offered ? ['', 'ptr'] : ['']) await walk(src, null, false);
   if (errs.length) { fails++; console.log('page errors: ' + JSON.stringify(errs)); }
   console.log((fails ? 'FAIL ' : 'PASS ') + n + ' loads' + (offered ? ', the switch drawn on each' : ', no switch drawn') + '; ' + fails + ' with a fault in the bar');
   await browser.close();

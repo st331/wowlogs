@@ -19,7 +19,7 @@ Exits 1 on any mismatch. A dump written on another source than live (CHECK_SRC i
 skipped there for want of what they read (a second reset, a second region, key +22, item levels, the Archon replica):
 each is printed and counted on the last line, never checked as if it held nothing.
 """
-import collections, gzip, json, math, sys
+import collections, gzip, json, math, struct, sys
 if len(sys.argv) != 3: sys.exit("usage: python3 scripts/check_dn_oracle.py <data.json.gz | data.json> <dump.json>")
 _raw = open(sys.argv[1], "rb").read()      # the site serves the payload gzipped above 8 MB and plain below
 D = json.loads(gzip.decompress(_raw) if _raw[:2] == b"\x1f\x8b" else _raw); R = D["rows"]; N = len(R["dps"])
@@ -76,6 +76,12 @@ par, known = {}, {}
 for c, a in cells.items():
     a.sort(); n = len(a); m = med(a); par[c] = m; h = 0.98 * math.sqrt(n)
     known[c] = n >= 30 and m > 0 and m - a[max(0, math.floor(n / 2 - h))] <= 0.04 * m and a[min(n - 1, math.ceil(n / 2 + h))] - m <= 0.04 * m
+def f32(x):
+    """A factor as the page holds it: in 32 bits (a Float32Array). Held in 64 here, two adjusted values that are
+    all but equal can stand in the other order than on the page, and under a key-mix weighting the percentile
+    read between them then differs by more than rounding (2026-12-25, one figure of 26,468: Compare: Time, all roles,
+    keys 2-24, Paladin Retribution's p85 of period B, 421,582.45 on the page and 421,589.95 here)."""
+    return struct.unpack("f", struct.pack("f", x))[0]
 def factors(S0):
     S = [d for d in S0 if any(known.get((r, k, d)) for r in range(NR) for k in range(K))]
     F = {}; anyr = [False] * NR
@@ -88,7 +94,7 @@ def factors(S0):
             if not any((r, k, d) in cells for d in S): continue
             use = min(full, key=lambda g: (abs(g - k), g))          # nearest full level; a tie goes down
             bar = sum(par[(r, use, d)] for d in S) / len(S)
-            for d in S: F[(r, k, d)] = bar / par[(r, use, d)]
+            for d in S: F[(r, k, d)] = f32(bar / par[(r, use, d)])
     return S, F, anyr
 bad = 0; checked = 0
 def chk(view, who, name, page, exp, tol):

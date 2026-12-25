@@ -590,10 +590,19 @@ _bar = (ROOT / "scripts" / "check_bar_page.js").read_text(encoding="utf-8")
 assert "if (cr.right - bw - end > 0.5) bad.push(" in _bar and "Math.abs(at[''][w] - at.ptr[w]) > 0.5)" in _bar and "Math.abs(x - grp.ptr[w][i]) > 0.5))" in _bar, "check_bar_page.js holds the segment's end, the switch's place and the Compare group's place to half a pixel"
 # the Data Table over no row draws no heads that would sort nothing; the chart above says what emptied the view
 assert '  if(!rows.length){ $("tbl").innerHTML=""; $("tbl-sub").innerHTML=scopeLine("breakdown"); return; }\n' in html, "no Data Table heads over no row"
-# the bar keeps one row beside the switch (2026-12-21): the ⚖ chip shows its mark alone up to 1580 px and the wordmark its
-# mark alone up to 1470 px; at 1560 and 1366, the widths live used, the bar wrapped at 1561-1580 and 1367-1470 with the
-# switch drawn (scripts/check_bar_page.js measures it in a browser on both sources)
-assert "@media(max-width:1580px){#dnorm-chip .dn-l{display:none}}" in html and "@media(max-width:1470px){#lensbar .wordmark .full{display:none} #lensbar .wordmark .mark{display:inline; font-size:1.1rem}}" in html and "max-width:1560px" not in html, "the bar's two narrow-width rules leave room for the switch"
+# the bar keeps one row beside the switch in a reader's browser, which draws a scrollbar, and with a lens saved
+# (2026-12-25): the ⚖ chip shows its mark alone up to 1675 px and the wordmark its mark alone up to 1560 px, the widths
+# the bar needs with the saved-lens chip drawn, and the same for everyone: with widths of their own for a saved lens
+# the title collapsed under the pointer at the click that saved it. The widths of 2026-12-21 (1580 and 1470) were
+# measured with no scrollbar and no lens saved, and the lens chips and the Compare segment took a second row at
+# 1471-1478 and 1581-1590 px, with a lens saved at 1471-1543 and 1581-1656 px. From 1280 px no group of the bar can
+# take a second row, whatever the fonts; narrower, the bar wraps as it always has (with the net from 956 px the
+# Compare group left the window and the page scrolled sideways below 1083 px). The lens popover hangs from its group's
+# left edge wherever the title is at its mark, the condensed bar of a short window included
+# (scripts/check_bar_page.js measures it in a browser on both sources, with the scrollbar and with the lens)
+assert "@media(max-width:1675px){#dnorm-chip .dn-l{display:none}}" in html and "@media(max-width:1560px){#lensbar .wordmark .full{display:none} #lensbar .wordmark .mark{display:inline; font-size:1.1rem}\n  #lens-pop{right:auto; left:0}}" in html and "max-width:1580px" not in html and "max-width:1470px" not in html and "#lensbar:has(#lens-me" not in html, "the bar's two narrow-width rules leave room for the switch, a scrollbar and the saved-lens chip, and do not depend on the chip"
+assert "@media(min-width:1280px){\n  #lensbar>*{flex-shrink:0}\n  #lensbar .wordmark{flex-shrink:1; min-width:0; overflow:hidden; text-overflow:ellipsis}\n  #lens-chips,#cmpseg{flex-wrap:nowrap}\n}" in html and "@media(min-width:956px){\n  #lensbar>*" not in html, "from 1280 px no group of the bar is squeezed onto a second row: the title alone gives way"
+assert "  #lensbar .wordmark .mark{display:inline; font-size:1.1rem}\n  #lens-pop{right:auto; left:0}   /* the title at its mark" in html, "in the condensed bar too the lens popover hangs from its group's left edge"
 assert "const w=ilvlWindow(), v=Math.max(+e.target.min,Math.min(+e.target.value,w.top));" in html and "  ILW.top=hi;" in html and html.index("  ILW.top=hi;") < html.index("  if(hi<=lo) hi=lo+1;\n"), "the one-thumb item-level control cannot be set past the top level the window holds"
 assert "      if(d.win.length) h+='<div class=\"cs-thin\">no builds data for this spec yet</div>';" in html and html.count("no builds data for this spec yet</div>") == 1, "a lens window that holds no parse (a spec of two or four parses has none within ten points of p50) is said by the band, with its numbers; the sentence about missing records is for a window that holds parses and no record of them"
 assert '    $("keys-v").textContent=keys.length?"+"+state.klo+" – +"+state.khi:"";' in html, "no key range is named when the payload holds no key level"
@@ -719,9 +728,31 @@ assert _gk.count("const pairFold = async (fid, kind) => {") == 1 and _gk.count("
 _who = [w for w in ("coord" + "inator", "cla" + "ude", "op" + "us", "son" + "net", "anthr" + "opic", "sess" + "ion_0")]
 for _f in ("site/index.html", "scripts/test_ptr_page.py", "scripts/test_site_contract.py", "scripts/check_gear_page.js", "scripts/check_talent_page.js",
            "scripts/check_folio_page.js", "scripts/check_dn_oracle.js", "scripts/check_dn_oracle.py", "scripts/check_bar_page.js",
-           "scripts/test_ptr_page_character.py", "scripts/test_ptr_page_overview.py"):
+           "scripts/test_ptr_page_character.py", "scripts/test_ptr_page_overview.py", "scripts/check_text_overlap.js",
+           "scripts/test_chart_inlay.py", "scripts/test_trend_room.py", "scripts/test_change_strip_fit.py"):
     _t = (ROOT / _f).read_text(encoding="utf-8").lower()
     assert not any(w in _t for w in _who), "a comment of %s names a role, a model or a session: %s" % (_f, [w for w in _who if w in _t])
 print("review      : shares beside their n on the test realm; the floors applied where they are read; no Region box of one chip, no empty quick-compare row; the source stores nothing; the switch's own rules; no purple; the talent check skips a source with no node selections; By pair held without levels")
+
+# ---- TEXT OVER TEXT (owner, 2026-12-25: "the text on the bars seems to overlap and write over each other ... find all
+# the places it is happening then fix it, wherever it may be happening"). The chart's inside texts and tags, the
+# overlay's names and ticks and the change strip's fit are functions with tests of their own (test_chart_inlay.py,
+# test_trend_room.py, test_change_strip_fit.py); what is a rule of the style sheet or one line of script is held here,
+# and scripts/check_text_overlap.js holds all of it in a browser. Each line names what the page did before.
+import re as _re
+_zi = lambda sel: int(_re.search(_re.escape(sel) + r"\{[^}]*?z-index:(\d+)", html).group(1))
+assert _zi("#frame-pos") < _zi("#tip") < _zi("#upd-toast,#archon-toast"), "the tooltip is drawn above the Spec Frame and under the toasts (at 45 it lay under an open frame, docked where the tooltip is clamped to)"
+assert '.fblock[data-block="comps"] table.data th,.fblock[data-block="comps"] table.data td{padding-left:.4rem; padding-right:.4rem}' in html, "the frame's mini comps table stays inside its 375 px block (its last column was cut: STRENG)"
+assert ".fhead>b,.fhead>.fh,.fhead>button{flex:none; white-space:nowrap}\n.fhead>.fs{min-width:0}" in html, "in the frame's header the scope line alone gives way (the name, the hero talent and the button's label each broke onto two lines)"
+assert "#pulse .verd{color:var(--ink3); font-size:.74rem; white-space:normal}" in html and """+'<td class="txt verd">'+e.verdict.split(" · ").map(p=>esc(p).replace(/ /g,"&nbsp;")).join("&nbsp;· ")+'</td></tr>';""" in html, "Pulse's verdict folds between its parts and never inside one (one unbreakable line made the table wider than its wrap, whose edge cut the column)"
+_jc = html[html.index("function jumpToComps(k){"):html.index("/* ================= Spec Frame")]
+assert "scrollIntoView" not in _jc and 'block:"start"' not in html and 'if(el&&getComputedStyle(el).position==="sticky") foot+=el.offsetHeight;' in _jc and "window.scrollTo({top:Math.max(0,h.getBoundingClientRect().top+window.scrollY-foot), behavior:\"smooth\"});" in _jc, "an in-K-of-Q link lands Top Comps under the sticky bars (at the window's top its title and the table's heads lay behind them)"
+assert "#cs-trees.diff .ttn.dd.drk .ttr{bottom:3px}" in html and ".ttr{top:-3px; bottom:auto}" not in html, "a rank-down's pip keeps its own corner, lifted clear of the loss tick (on the top edge the node's chip hid its first digit)"
+assert ".cs-fold td.fi>*,.cs-fold td.fi2>*,.cs-lean td.lit>.gico{display:inline-flex; vertical-align:middle}" in html, "a lean row with no top piece draws its tile as a tile (a bare span was a 2 px bar, its dash on the name's first letter)"
+assert ".bldchip.base .mi,.bldchip.base .htag,.bldchip.base .med i,.bldchip.base .dcnt.dsame{color:#4a3b12}" in html and ".bldchip.base .pbtn:hover{border-color:#241d0e; color:#241d0e; background:transparent}" in html, "the base chip's own inks on its gold: the word base (1.9:1 in the page's grey) and unpin under the pointer (1.1:1 on the plain hover rule's dark ground)"
+assert ".bldchip.base .pbtn:focus-visible,.bldchip.base .cbtn:focus-visible{outline-color:#241d0e}" in html, "the base chip's buttons show keyboard focus in the chip's dark ink (the page's gold ring was 1.2:1 on the gold chip)"
+for _f in ("check_text_overlap.js", "check_bar_page.js"):
+    assert "ignoreDefaultArgs: ['--hide-scrollbars']" in (ROOT / "scripts" / _f).read_text(encoding="utf-8"), _f + " draws the browser's scrollbars: hidden, as Playwright leaves them, the page is laid out 15 px wider than a reader's, which is how the bar's second row and the rows past the window went unseen"
+print("overlap     : the tooltip above the frame; the frame's mini table and header; Pulse's verdict; the comp link's landing; the pip, the lean tile and the base chip; both browser checks draw scrollbars")
 
 print("\nPASS")

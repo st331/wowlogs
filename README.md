@@ -854,9 +854,14 @@ off the ratings, the export, the seed and its restore, and the collector as a pr
 files of known bytes), `test_ptr_build.py` (the test realm's build wrapper in a temporary copy, every file
 outside `data/processed/ptr` hashed before and after) and `test_ptr_workflow.py` (the test realm's two steps
 of `refresh.yml` run under bash against stand-ins on fast clocks, the daily commit's lines and the UI-only
-deploy in throwaway repositories, and where the steps sit pinned), `test_ptr_traits.py` (the test realm's talent trees read from recorded real answers, no network) and `test_ptr_page.py`, `test_ptr_page_character.py`, `test_ptr_page_overview.py` (the page's source mechanics and its test-realm settings, cut out of `site/index.html` and run under node). The workflow tests need PyYAML, the
+deploy in throwaway repositories, and where the steps sit pinned), `test_ptr_traits.py` (the test realm's talent trees read from recorded real answers, no network) and `test_ptr_page.py`, `test_ptr_page_character.py`, `test_ptr_page_overview.py` (the page's source mechanics and its test-realm settings, cut out of `site/index.html` and run under node), and the three that hold where text is placed by measure, each the page's own
+functions run under node over plain objects that stand in for the page's elements: `test_chart_inlay.py` (the Overview
+chart: a bar's inside text in the bar, after the value, on the bare track after a short bar or not drawn, and the
+dungeon tags drawn all or none against the window), `test_trend_room.py` (Trajectory's overlay: the stack of series names, the ticks named, the room the names
+take, the value axis's padding) and `test_change_strip_fit.py` (how many cards the Talents change strip shows beside
+its count). The workflow tests need PyYAML, the
 builder's need pandas and numpy.
-`test_dn_math.py`, `test_kmix_math.py`, `test_gear_levels.py`, `test_chart_order.py` and `test_retention_warn.py` need node and `test_dps_clock.py` the export: without them they print SKIP and
+`test_dn_math.py`, `test_kmix_math.py`, `test_gear_levels.py`, `test_chart_order.py`, `test_retention_warn.py`, `test_chart_inlay.py`, `test_trend_room.py` and `test_change_strip_fit.py` need node and `test_dps_clock.py` the export: without them they print SKIP and
 exit with status 3, which the loop above reports as SKIP, not ok.
 
 The 160 strings in `scripts/fixtures/talent_strings.json` stand on the talent trees of the game
@@ -874,7 +879,7 @@ B column against those; `python3 scripts/check_dn_oracle.py
 data.json.gz dump.json` recomputes all of it from the payload that site serves (download
 `<site URL>/data.json.gz`, or `<site URL>/data.json` when the site serves that instead: the
 builder ships the payload plain under 8 MB, which at three resets needs a very quiet week, and
-the check reads either) and the rule (25,504 values and 777 drawn cells on 2026-12-13, 0 mismatches). `PAGE=site/index.html` checks the working tree's page against the
+the check reads either) and the rule (25,504 values and 777 drawn cells on 2026-12-13, 0 mismatches). It holds the dungeon factors in 32 bits, as the page does: in 64, two adjusted values that are all but equal can stand in the other order, and a key-mix weighted percentile read between them then differs by a few DPS (one figure of 26,468 on 2026-12-25). `PAGE=site/index.html` checks the working tree's page against the
 live data before a push. Run it after any change to `aggregate`, `aggregateElite`, `dnFields`,
 `kmixStd`, `kmixPrev` or `renderPulse`: `test_dn_math.py` and `test_kmix_math.py` cover the maths, not what
 reads it.
@@ -922,13 +927,41 @@ serve in its place, and the check's "seen on the way" line counts the rows witho
 and the pooled rows with two that it met. Run it after any change to the Gear pane or to
 `builds_sidecar`'s item columns.
 
-`node scripts/check_bar_page.js <site URL>` loads the page at fifteen widths from 1366 to 1920
+`node scripts/check_bar_page.js <site URL>` loads the page at twenty widths from 1366 to 1920
 px (1080 high), a fresh load each, on live and, where the site publishes the test realm, on
 `?src=ptr`, and holds the top bar to one row at each: every control inside the bar, none over
 another, none wrapping its words or cut, the Compare segment's border ending at its last button
 drawn (the test realm holds its Gear button out of the segment, its width kept beside it), and the
 Live | PTR switch, where it is drawn, on the Compare segment's line one gap left of it and at the
 same place on live and on the test realm at each width; where the site publishes no test realm,
-the switch must not be drawn at all. Two narrow-width rules leave the switch its room (the ⚖ chip shows its
-mark alone up to 1580 px, the wordmark up to 1470 px; at 1560 and 1366 px the bar wrapped at
-1561-1580 and 1367-1470 px with the switch). Run it after any change to the bar.
+the switch must not be drawn at all. The browser draws its scrollbar, as a reader's does, and after
+the loads the bar is walked through every second width from 1366 to 1700 px on each source: with a
+lens saved (the ★ chip), without one, and without one in a browser that draws no scrollbar.
+Narrow-width rules leave the switch its room: the ⚖ chip shows its mark alone up to 1675 px and
+the wordmark up to 1560 px, a lens saved or not (one pair of widths for every reader: with a lower
+pair for those without a saved lens, saving one folded the title away under the pointer). (The
+rules of 2026-12-21, 1580 and 1470 px, were measured with no scrollbar drawn and no lens saved; in a
+reader's browser the lens chips and the Compare segment took a second row at 1471-1478 and 1581-1590
+px, and with a lens saved at 1471-1543 and 1581-1656 px.) Run it after any change to the bar.
+
+`node scripts/check_text_overlap.js <site URL> [probe ...]` walks the page for text drawn over
+text, or cut where it cannot be read, in a browser that draws its scrollbars, on live and, where
+published, the test realm. Nine probes, each of which fails on the page as it was before
+2026-12-25: `chart` (the Overview chart over about 410 views at five window widths: no text over text,
+no inside text wider than its bar, crossed by a tick mark where it had another place to stand, left
+undrawn where its bar or the bare track before its tick holds it, or unreadable on its ground, no
+row without a figure printing one, no row that widens the page),
+`overlay` and `grid` (Trajectory: every metric, axis, reading and sort under four filter sets at
+two widths: no text over text, every series name inside the drawing lit or not, the overlay
+drawn again when fonts arrive behind the Character screen, no card's figure cut), `pulse` (the table inside its wrap), `tip` (the tooltip above an open Spec Frame), `frame`
+(its mini comps table inside its block; its name, hero talent and button on one line), `jump`
+(an "in K of Q" link lands Top Comps under the sticky bars), `talents` (a rank-down's pip clear of
+its node's chip, the change strip's cards inside their rail, the base chip's texts readable at
+rest and under the pointer) and `lean` (a row with no top piece draws its tile). A probe that
+meets nothing to judge in the day's files says so and is counted as not judged, never as passed.
+It finds text over text with a detector of its own: one box per line of each text node, cut to
+what its clipping ancestors let through, two boxes overlapping when both are painted at the
+shared spot (glass counts as opaque). `PAGE=site/index.html` checks the working tree's page
+against the site's data; `FONTS=<dir>` serves the page's two web fonts from a local copy. About
+ten minutes. Run it after any change to the chart's rows, Trajectory, Pulse, the Spec Frame, the
+tooltip, the Talents tab or the lean ranking, and after any change to a width, a margin or a font.

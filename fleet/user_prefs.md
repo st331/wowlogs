@@ -1272,3 +1272,35 @@
     when A reads every reset a B that is A's period goes to last reset, so Compare never switches
     itself off. In the Archon replica, which reads its own 14 days, period A's chips are dimmed
     and out of play, as the Compare segment is.
+
+56. **TEXT IS NEVER DRAWN OVER TEXT, ANYWHERE ON THE PAGE (owner, 2026-12-25, with a screenshot of
+    the Overview chart's Average Deaths tab: "on certain situations, the text on the bars seems to
+    overlap and write over each other. here is an example, find ways to repro this, then find all
+    the places it is happening then fix it, wherever it may be happening.").** A bar shorter than
+    the small text inside it let that text run out of the bar and over the value printed after
+    it. What follows is mine:
+    - A text that does not fit its bar is printed after the value, in the page's dim ink. Where
+      the row would then leave the section's body it stands on the bare track after its bar,
+      when the row's tick stands far enough beyond the bar (the value stands after that tick).
+      It is not drawn only where the row has no room at all: on the day's files no row from
+      1380 px up, and 4 of 26,136 rows at 1280 px. Said to the owner.
+    - A tick mark that stands in a bar splits it: the text stands before or after the tick. It
+      is drawn over its tick only where the row has no other place for it, never left out for a
+      tick alone.
+    - "Wherever" is every view of the page, on live and on the test realm, in a browser as a
+      reader's (its scrollbar drawn). I took it to cover text that cannot be read where it
+      stands, not only two inks on one spot: text hidden under another box (a tooltip under the
+      Spec Frame, a pip under its node's chip), text pushed out of its box (the top bar's second
+      row, a series name past the drawing's edge), a figure eaten by an ellipsis, ink with no
+      contrast on its ground.
+    - Left as they are, each named to the owner: the Data Table scrolls sideways by design (15 or
+      16 columns), so its edge can fall inside a column; Top Comps and the Talents trees below
+      the minimum screen (#10), at 1366 and 1440 px; the tooltip, which can cover the row it
+      describes (its clamp keeps its last row on the screen); the top bar's right half, which
+      moves 15 px when the page's scrollbar comes or goes (the rankings to the Character screen
+      at 1920x1080), as it did before: keeping the scrollbar's room always would hold it still
+      and leave a bare 15 px strip beside the bar on a page too short to scroll, so it was asked
+      of the owner on 2026-12-25 and not done.
+    - The page's checks draw the browser's scrollbars from now on. Playwright hides them unless
+      told otherwise, and a page laid out 15 px wider than a reader's is how the bar's second row
+      and the rows that left the window went unseen on 2026-12-21.

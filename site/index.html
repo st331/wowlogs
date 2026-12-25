@@ -80,11 +80,28 @@ button,input,select{font-family:inherit}
   background:var(--accent-dim); font-weight:600}
 /* one dungeon in view: nothing to adjust, and the chip says so rather than pretend */
 #dnorm-chip.idle{opacity:.5}
-/* at 1580px and below the bar has no room for the words beside the Live | PTR switch: the mark stays, its title says the rest */
-@media(max-width:1580px){#dnorm-chip .dn-l{display:none}}
-/* the Live | PTR switch needs 131 px of the spacer (113 + one gap): below 1471px the wordmark gives way to its mark,
-   so the bar keeps one row at laptop widths (measured 2026-12-21: it wrapped at 1367-1463 and 1561-1577 px) */
-@media(max-width:1470px){#lensbar .wordmark .full{display:none} #lensbar .wordmark .mark{display:inline; font-size:1.1rem}}
+/* The bar keeps one row. What it holds needs, in px of the window less its scrollbar (measured 2026-12-25 with the
+   page's own fonts and the Live | PTR switch drawn): 1582 whole; 1468 with the ⚖ chip at its mark; 1178 with the
+   wordmark at its mark too; and 66 more with a lens saved (the ★ chip). The words beside ⚖ go at 1675 px and the
+   wordmark gives way to its mark at 1560 px: the widths the bar needs WITH a lens saved, a 17 px scrollbar and 8 px
+   to spare, and the same for everyone, so that saving a lens changes nothing in the bar but the chip it adds (with
+   widths of their own for a saved lens, the title collapsed under the pointer at the click that saved it). The
+   widths of 2026-12-21 (1580 and 1470) were measured in a browser that drew no scrollbar, with no lens saved: in a
+   reader's browser the lens chips and the Compare segment broke onto a second row, cut by the window's top edge, at
+   1471-1478 and 1581-1590 px, and with a lens saved at 1471-1543 and 1581-1656 px (1536 px is a 1920 screen at
+   125 %). Wherever the wordmark is at its mark the lens popover hangs from its group's left edge: from the right
+   one its 300 px box began left of the window. */
+@media(max-width:1675px){#dnorm-chip .dn-l{display:none}}
+@media(max-width:1560px){#lensbar .wordmark .full{display:none} #lensbar .wordmark .mark{display:inline; font-size:1.1rem}
+  #lens-pop{right:auto; left:0}}
+/* and whatever the fonts or the scrollbar of the day, no group of the bar is squeezed onto a second row: each keeps its
+   width and its one row, and the title alone gives way, cut with an ellipsis. From 1280 px, the narrowest window the
+   row fits with a lens saved; narrower, the bar is left to wrap as it always has */
+@media(min-width:1280px){
+  #lensbar>*{flex-shrink:0}
+  #lensbar .wordmark{flex-shrink:1; min-width:0; overflow:hidden; text-overflow:ellipsis}
+  #lens-chips,#cmpseg{flex-wrap:nowrap}
+}
 .frows td.fmix{text-align:left; color:var(--ink3); white-space:normal; padding-top:.18rem}
 .frows .dmx,.frows .nw{white-space:nowrap}
 /* the Key floor column starts beyond the strip a 1920 screen shows after p-spread: no lone "≥" under no header */
@@ -340,8 +357,18 @@ main{padding:34px 42px 72px; width:100%; max-width:1200px; min-width:0; margin:0
 .cmp .bbar{bottom:auto; height:12px}
 .bghost{position:absolute; top:14px; height:5px; border-radius:0;
   background:var(--ghost); min-width:2px}
+/* a bar's inside text (its inlay): in the bar only where the bar holds it, else after the value in the page's ink,
+   else on the bare track after the bar in that ink (.mid), else not drawn (fitInlays). Its digits keep one width in
+   every place, so a width measured in one holds in the others */
 .binlay{position:absolute; left:8px; top:50%; transform:translateY(-50%);
-  font-size:.67rem; font-weight:500; white-space:nowrap; pointer-events:none; z-index:1}
+  font-size:.67rem; font-weight:500; white-space:nowrap; pointer-events:none; z-index:1;
+  font-variant-numeric:normal; color:var(--inl)}
+.bval .binlay{position:static; transform:none; z-index:auto; margin-left:10px; color:var(--ink3)}
+.binlay.mid{color:var(--ink3)}
+.binlay.off{visibility:hidden}
+/* a space of no width that leads the text: read as text (copied, or spoken) the value and the text after it are two
+   words, not "0.26466,510 avg"; it takes no room, so the text measures the same in both places */
+.binlay .bsp{font-size:0}
 .cmp .binlay{top:6px}
 .btick{position:absolute; top:-2px; bottom:-2px; width:2.5px; background:var(--tickref);
   opacity:.9; border-radius:1px}
@@ -355,8 +382,12 @@ main{padding:34px 42px 72px; width:100%; max-width:1200px; min-width:0; margin:0
    dungeon up to "Den of Nalorakk" whole and still leaves p-spread on a 1920 screen in every view measured */
 .dmxtag.in{margin-left:0; display:inline-block; max-width:132px; overflow:hidden; text-overflow:ellipsis;
   white-space:nowrap; vertical-align:bottom}
-/* below the minimum screen the chart tag would widen the page: the table tag, the tooltip and the column stay */
-@media(max-width:1400px){.dmxtag:not(.in){display:none}}
+/* a chart tag that ends past the window widens the page (a reader's browser draws a scrollbar: the row "522,768
+   -0.9% 58% in Ruby Life Pools" ended 22 px past a 1440 px window, and the rule this replaces hid the tags by the
+   window's width alone, up to 1400 px). The tags are drawn when every row holds its own, all of them or none
+   (fitInlays), so a row without one never reads as a spec with no dungeon to name. The table's tag, the tooltip and
+   the column stay */
+#chart.notags .dmxtag{display:none}
 /* a section title never breaks under a long scope caption */
 .sec .t{flex:0 0 auto; white-space:nowrap}
 /* the chips' real checkboxes are 1px: show keyboard focus on the chip */
@@ -368,8 +399,10 @@ td .delta{font-size:.84rem} .delta.na{color:var(--ink3); font-weight:500}
 .na{color:var(--ink3)}
 .caption{color:var(--ink3); font-size:.76rem; margin-top:.8rem; line-height:1.6}
 /* bar tooltip — delayed, position-once, never cursor-following (owner prefs 1 & 7).
-   §GG surface: glass ground, 6px radius, layered shadow (solid fallback below) */
-#tip{position:fixed; z-index:45; background:var(--surface2); border:1px solid var(--line2);
+   §GG surface: glass ground, 6px radius, layered shadow (solid fallback below).
+   Above the Spec Frame (50) and under the toasts (60): at 45 it was drawn under an open frame, which is docked where
+   the tooltip is clamped to, and only its first rows could be read (68% of the tooltips shown with a frame open) */
+#tip{position:fixed; z-index:55; background:var(--surface2); border:1px solid var(--line2);
   border-radius:var(--r2); padding:.65rem .85rem; font-size:.78rem; pointer-events:none;
   display:none; max-width:320px; box-shadow:var(--gg-shadow)}
 @supports (backdrop-filter:blur(8px)) or (-webkit-backdrop-filter:blur(8px)){
@@ -397,6 +430,10 @@ td .delta{font-size:.84rem} .delta.na{color:var(--ink3); font-weight:500}
 #frame.first{animation:frameIn .16s ease}  /* first-open only; class removed on animationend */
 @keyframes frameIn{from{transform:translateY(8px); opacity:0}}
 .fhead{display:flex; align-items:baseline; gap:.5rem; margin-bottom:.45rem}
+/* a long scope line is the one thing that gives way in the header: every item shrank with it, and the name, the hero
+   talent and the button's label each broke onto a second line (three resets, hero talents split, Compare: Gear) */
+.fhead>b,.fhead>.fh,.fhead>button{flex:none; white-space:nowrap}
+.fhead>.fs{min-width:0}
 .fhead b{font:600 .84rem var(--font); color:var(--ink)}   /* Inter — NEVER --font-display */
 .fh{color:var(--ink3)} .fs{color:var(--ink3); font-size:.72rem; margin-left:auto}
 #frame-pin{background:var(--surface1); border:1px solid var(--line2); color:var(--ink3);
@@ -415,6 +452,9 @@ td .delta{font-size:.84rem} .delta.na{color:var(--ink3); font-weight:500}
   letter-spacing:.15em; color:var(--ink3); margin-bottom:.35rem}  /* Inter mini-caps */
 .fblock .foot{font-size:.7rem; color:var(--ink3); line-height:1.5; margin-top:.4rem}
 .fblock table.data{min-width:0}          /* mini table: override the 700px table floor */
+/* the mini comps table stays inside its block, 375 px once the frame draws its own scrollbar: with a rank of three
+   digits or the widest spec name its last column was cut ("STRENG", "+1") and a scrollbar appeared inside the frame */
+.fblock[data-block="comps"] table.data th,.fblock[data-block="comps"] table.data td{padding-left:.4rem; padding-right:.4rem}
 .fblock .fsub{font-size:.7rem; color:var(--ink3); line-height:1.5; margin-bottom:.35rem}
 .fblock .fnote{color:var(--ink3); font-size:.68rem; font-weight:400}
 .fblock table.frows{border-collapse:collapse}
@@ -478,7 +518,9 @@ table.data{border-collapse:collapse; width:100%; font-size:.83rem; min-width:700
   letter-spacing:.06em; margin-right:.15rem}
 /* pulse */
 #pulse td{font-size:.8rem}
-#pulse .verd{color:var(--ink3); font-size:.74rem; white-space:nowrap}
+/* the verdict folds between its parts and never inside one: as one unbreakable line it made the table wider than its
+   wrap, whose edge then cut the column ("… in 1 of 5 com": with hero talents split, 164 of 195 views at 1920) */
+#pulse .verd{color:var(--ink3); font-size:.74rem; white-space:normal}
 #pulse .rtag{font-size:.62rem; font-weight:700; text-transform:uppercase;
   letter-spacing:.1em; color:var(--amber); border:1px solid rgba(232,163,61,.4);
   border-radius:var(--r1); padding:.03rem .3rem}
@@ -539,7 +581,10 @@ footer{color:var(--ink3); font-size:.74rem; margin-top:3rem; line-height:1.7;
 .tcard:hover{border-color:var(--line2)}
 .tcard .tname{font-size:.75rem; font-weight:600; white-space:nowrap; overflow:hidden;
   text-overflow:ellipsis; margin-bottom:3px}
-.tcard .tval{color:var(--ink3); font-size:.7rem; font-weight:400}
+/* the card's figure on a line of its own: after the name on one line, a long name's ellipsis ate it ("3. Demonology
+   Warlock — Diabolist · 45…" reads as a value; with hero talents split, 631 of 634 grid views). The name alone is
+   shortened now, and its title carries it whole */
+.tcard .tval{display:block; overflow:hidden; text-overflow:ellipsis; color:var(--ink3); font-size:.7rem; font-weight:400}
 .tcard svg{display:block; width:100%}
 /* toasts (§15.12) — §GG layered elevation */
 #upd-toast,#archon-toast{position:fixed; right:20px; bottom:20px; z-index:60; display:flex;
@@ -754,7 +799,7 @@ a.whico{display:inline-flex; color:inherit; text-decoration:none;
    lines share the names' rhythm; the row bar starts after BOTH icons. Type
    stays .84rem — fit is never bought with smaller type (pref #10). */
 .cs-fold td.fi2{width:62px; padding-right:7px; white-space:nowrap}
-.cs-fold td.fi>*,.cs-fold td.fi2>*{display:inline-flex; vertical-align:middle}   /* a bare .gico (pinned rows) needs a box in either cell */
+.cs-fold td.fi>*,.cs-fold td.fi2>*,.cs-lean td.lit>.gico{display:inline-flex; vertical-align:middle}   /* a bare .gico (pinned rows; a lean row with no top piece) needs a box: without one the tile was a 2 px bar and its dash lay on the name's first letter */
 .cs-fold td.fi2>*+*{margin-left:3px}
 .cs-fold.pair tbody tr{background-position:66px 100%}
 .cs-fold.pair .fnm,.cs-fold.pair td.fe div{line-height:1.1rem}
@@ -1191,12 +1236,15 @@ table.cs-tal+#cs-impwrap{margin:.45rem 0 .65rem}
    suppressed on plain adds, drops and swaps (it said nothing the chip does
    not) and survives on rank moves and on unchanged taken nodes, neutral-inked
    so no third and fourth red/green token lands on one node. It now sits inside
-   the plate footprint; on a rank-DOWN it moves to the free top-right corner,
-   because the bottom edge of that plate is where its own tick is drawn. */
+   the plate footprint; on a rank-DOWN it is lifted 6 px in its own corner,
+   because the bottom edge of that plate is where its own tick is drawn. (It
+   was moved to the top edge, which is not free: the node's − chip stands on
+   it, and on a node under 40 px the chip hid the pip's first digit, "2→1"
+   read "→1".) */
 #cs-trees.diff .ttr{color:var(--ink2); border-color:var(--line2);
   background:var(--surface2)}
 #cs-trees.diff .ttn.dv .ttr{color:var(--ink)}
-#cs-trees.diff .ttn.dd.drk .ttr{top:-3px; bottom:auto}
+#cs-trees.diff .ttn.dd.drk .ttr{bottom:3px}
 /* THE LATTICE, quieted. 83 champagne strokes at 3.34:1 and 19 green newl
    strokes wore the addition's own hue as long strokes the eye follows, and
    competed with the marks; wasl at 1.54:1 was a channel that did not exist for
@@ -1229,10 +1277,11 @@ table.cs-tal+#cs-impwrap{margin:.45rem 0 .65rem}
    Do not "complete" that list. */
 .bldchip.base{background:var(--metal); color:#241d0e; border-color:var(--metal-line)}
 .bldchip.base .bl,.bldchip.base .sh,.bldchip.base .med{color:#241d0e}
-.bldchip.base .mi,.bldchip.base .htag,.bldchip.base .med i{color:#4a3b12}
+.bldchip.base .mi,.bldchip.base .htag,.bldchip.base .med i,.bldchip.base .dcnt.dsame{color:#4a3b12}   /* "base": the page's muted grey was 1.9:1 on the gold */
 .bldchip.base:hover{border-color:var(--metal-line); color:#241d0e}
 .bldchip.base .pbtn{border-color:#4a3b12; color:#241d0e; background:transparent}
-.bldchip.base .pbtn:hover{border-color:#241d0e; color:#241d0e}
+.bldchip.base .pbtn:hover{border-color:#241d0e; color:#241d0e; background:transparent}   /* the plain hover rule below gave it the dark ground: "unpin" was dark ink on it, 1.1:1 */
+.bldchip.base .pbtn:focus-visible,.bldchip.base .cbtn:focus-visible{outline-color:#241d0e}   /* the page's gold focus ring was 1.2:1 on the gold chip */
 /* The one affordance that starts the whole diff. It shipped as quiet as the
    copy button beside it and the owner could not find it, so it now reads as
    the chip's action: accent ink on an accent rim at rest, champagne on hover.
@@ -1369,6 +1418,7 @@ table.data.dl-t{min-width:820px}   /* must out-specify table.data's 700, or the
   #lensbar{gap:12px}
   #lensbar .wordmark .full{display:none}
   #lensbar .wordmark .mark{display:inline; font-size:1.1rem}
+  #lens-pop{right:auto; left:0}   /* the title at its mark: the popover from its group's left edge, as at 1560 px and below */
   .skpi i{display:none}
   #strip{padding:.3rem 0}
   /* the reserved sub-slot shrinks with the bar but stays reserved */
@@ -2605,6 +2655,30 @@ $("timedseg").querySelectorAll("button").forEach(b=>{
     render();
   };
 });
+// The chart's inside texts and dungeon tags are placed by measure (fitInlays): measured again when the chart's width
+// changes (a section unfolded), when the window's does (the chart keeps its 960 px while the room beside it goes),
+// and when the fonts arrive, whose glyphs are not the fallback's width. The Trajectory overlay sizes its margin to
+// its names by the same glyphs (trendNameRoom), so it is drawn again with them.
+if(typeof ResizeObserver!=="undefined"){
+  const ro=new ResizeObserver(()=>fitInlays());
+  ro.observe($("chart"));
+  ro.observe(document.documentElement);   // the page's scrollbar coming or going narrows the window with no resize event
+}
+window.addEventListener("resize",()=>fitInlays());
+/* Fonts that arrive while the Character screen is open: the rankings behind it are not laid out, so nothing of theirs
+   can be measured then, and nothing told them afterwards (the overlay kept the margin measured with the fallback's
+   glyphs: 246 px where 250 were due). They are remembered, and exitScreen() measures with them on the way back. */
+let fontsLate=false;
+function fontsIn(){
+  if(state.screen){ fontsLate=true; return; }
+  fitInlays();
+  const tb=$("sec-trajectory");
+  if(D&&state.trendView==="lines"&&tb&&!tb.hidden) renderTrend();
+}
+if(document.fonts){
+  if(document.fonts.ready) document.fonts.ready.then(fontsIn);
+  if(document.fonts.addEventListener) document.fonts.addEventListener("loadingdone",fontsIn);
+}
 // SVG width depends on box width; re-render whenever the Trajectory section is
 // visible in Overlay view (recast of the old Trend-tab-only condition).
 let __rsz=null;
@@ -4553,8 +4627,14 @@ function jumpToComps(k){
   syncCompSpecUI();
   openSection("comps");
   if(COMPS_A) renderComps(COMPS_A);
+  // under the page's sticky bars, not behind them: at the window's top the section's title, its sub-line, the spec
+  // select and the table's heads all landed under the glass (12 of 12 clicks, live and the test realm)
   const h=document.querySelector('.sec[data-sec="comps"]');
-  if(h) h.scrollIntoView({behavior:"smooth", block:"start"});
+  if(h){
+    let foot=8;
+    for(const id of ["lensbar","strip"]){ const el=$(id); if(el&&getComputedStyle(el).position==="sticky") foot+=el.offsetHeight; }
+    window.scrollTo({top:Math.max(0,h.getBoundingClientRect().top+window.scrollY-foot), behavior:"smooth"});
+  }
 }
 
 /* ================= Spec Frame — "the Ledger Rail" (docked inspector) =================
@@ -5781,6 +5861,7 @@ function exitScreen(){
   // returning lands on the clean rankings, no frame left behind (owner
   // 2026-08-30 — "the popup is no longer relevant or needed")
   closeFrame();
+  if(fontsLate){ fontsLate=false; fontsIn(); }   // fonts arrived while this screen was open: the rankings are measured with them now
   requestAnimationFrame(()=>window.scrollTo(0,screenReturnY));
 }
 function resetScreenPerSpec(){          // active tab alone persists (§3.2.3)
@@ -8460,37 +8541,8 @@ function wireScreen(host,ctx,d){
     });
     const more=rail.querySelector("[data-cmore]");
     if(more) more.onclick=()=>{ screenDlOpen=true; renderScreen() };
-    /* ---- THE FIT CAP. csChangeStripHTML emits every changed talent; here is
-       where the ones that do not fit the measure are folded away. The rail is
-       ~1030px inside the 1116px measure (pref #2) and a card is ~200px, so
-       roughly five fit — which is the spec's own common case. What is folded
-       goes into .cmore, which lives OUTSIDE the rail, is therefore always on
-       screen, and prints the count that was actually folded. Two passes,
-       because .cmore is a flex sibling and showing it narrows the rail: fit
-       with it hidden, and only if something is left over show it and fit
-       again. Nothing here moves on hover or animates (prefs #3, #7). ---- */
     const rl=rail.querySelector(".crail");
-    if(rl&&more){
-      const cs=[...rl.querySelectorAll(".ccard")];
-      more.hidden=true;
-      cs.forEach(c=>c.classList.remove("hid"));
-      const gp=parseFloat(getComputedStyle(rl).columnGap)||0;
-      const cw=cs.map(c=>c.getBoundingClientRect().width);
-      // at least one card is always shown: a single card wider than the whole
-      // rail is a clipped card, not an empty strip
-      const nfit=w=>{ let used=0,n=0;
-        for(let i=0;i<cs.length;i++){ const t=used+(n?gp:0)+cw[i];
-          if(t>w+0.5) break; used=t; n++ }
-        return Math.max(1,Math.min(n,cs.length)) };
-      // a rail measured at zero is a rail that is not laid out yet; fold
-      // nothing rather than folding everything
-      let n=(cs.length&&rl.clientWidth>50)?nfit(rl.clientWidth):cs.length;
-      if(n<cs.length){ more.hidden=false; n=nfit(rl.clientWidth) }
-      cs.forEach((c,i)=>c.classList.toggle("hid",i>=n));
-      const held=cs.length-n;
-      more.hidden=!(held>0);
-      if(held>0) more.textContent="+"+held+" more · open the diff ledger";
-    }
+    if(rl&&more) csFitRail(rl,more);
   }
   // the game build a written export string is laid out on, in its button's tooltip
   const game=d&&d.vocab&&d.vocab.game;
@@ -8649,6 +8701,123 @@ function wireSort(host,st,rerender){
       rerender();
     };
   });
+}
+/* ---- THE FIT CAP of the Talents change strip. csChangeStripHTML emits every changed talent; here is
+   where the ones that do not fit the measure are folded away. The rail is
+   ~1030px inside the 1116px measure (pref #2) and a card is ~200px, so
+   roughly five fit — which is the spec's own common case. What is folded
+   goes into .cmore, which lives OUTSIDE the rail, is therefore always on
+   screen, and prints the count that was actually folded. .cmore is a flex
+   sibling and showing it narrows the rail: fit with it hidden, and only if
+   something is left over show it and fit again, the button holding the count
+   it will print. (It was fitted while the button read "+0 more": a count of
+   two digits then widened the button by a digit and the last card overran the
+   rail, cut at its edge over a scrollbar.) Each pass can only fold more, so
+   it ends. Nothing here moves on hover or animates (prefs #3, #7). ---- */
+function csFitRail(rl,more){
+  const cs=[...rl.querySelectorAll(".ccard")];
+  more.hidden=true;
+  cs.forEach(c=>c.classList.remove("hid"));
+  const gp=parseFloat(getComputedStyle(rl).columnGap)||0;
+  const cw=cs.map(c=>c.getBoundingClientRect().width);
+  // at least one card is always shown: a single card wider than the whole
+  // rail is a clipped card, not an empty strip
+  const nfit=w=>{ let used=0,n=0;
+    for(let i=0;i<cs.length;i++){ const t=used+(n?gp:0)+cw[i];
+      if(t>w+0.5) break; used=t; n++ }
+    return Math.max(1,Math.min(n,cs.length)) };
+  // a rail measured at zero is a rail that is not laid out yet; fold
+  // nothing rather than folding everything
+  let n=(cs.length&&rl.clientWidth>50)?nfit(rl.clientWidth):cs.length;
+  if(n<cs.length){
+    more.hidden=false;
+    for(;;){
+      more.textContent="+"+(cs.length-n)+" more · open the diff ledger";
+      const m=nfit(rl.clientWidth); if(m>=n) break; n=m;
+    }
+  }
+  cs.forEach((c,i)=>c.classList.toggle("hid",i>=n));
+  const held=cs.length-n;
+  more.hidden=!(held>0);
+  if(held>0) more.textContent="+"+held+" more · open the diff ledger";
+  return n;
+}
+/* Where a bar's inside text (its inlay) is drawn. A bar shorter than its text let the text run out of the bar and
+   over the value printed after it, and over the dungeon tag after that, in the bar's own ink, which on the page's
+   ground can be unreadable (owner, 2026-12-25: "the text on the bars seems to overlap and write over each other";
+   on the day's files, 187 of 357 chart views, every tab among them: the short bars are the best rows of Average
+   Deaths, the small groups of Unique Characters, the healers and tanks of the DPS tabs). The text is "in" the bar
+   where a run of the bar holds it with its margins; else "out", after the value, when the row then ends inside the
+   limit; else "mid", after the bar, where the track is empty from the bar's end to a tick that stands beyond it
+   (the value stands after that tick, so a short bar far from its tick leaves the track between them bare: the text
+   stood there before, in the bar's ink); else "in" all the same when the bar as a whole holds it, its tick behind
+   a letter (the lesser fault than no text); else "off", not drawn (the tooltip and the Data Table hold its
+   figures). All widths are px. */
+const INLAY_PAD=8, INLAY_GAP=10;   // the text's margin inside a bar (the CSS left of .binlay), and before it after a value (.bval .binlay)
+const TAG_GAP=8, VIEW_PAD=6;       // a dungeon tag's margin after the value (.dmxtag), and the room a row's end keeps to the window's edge
+/* inlaySpot: where in its bar the text stands: its left edge in px from the bar's, or -1 where the bar has no run that
+   holds it with its two margins. A tick mark that stands in the bar (the mark of the tab's other figure) splits the
+   bar into two runs, and the text takes the first that holds it: drawn through the text, the tick crossed a letter
+   (at a low lens the percentile's tick stands near the bar's start: 8 of 22 rows of the test realm's Average DPS).
+   `tick` is the mark's left and right edge in px from the bar's left, or null. A tick inside the text's own margin
+   at the bar's start, or beyond the bar's end, is in nothing's way. */
+function inlaySpot(barW,textW,tick){
+  const need=textW+2*INLAY_PAD;
+  if(!tick||tick[1]<=INLAY_PAD||tick[0]>=barW) return need<=barW?INLAY_PAD:-1;
+  if(need<=tick[0]) return INLAY_PAD;
+  if(need<=barW-tick[1]) return tick[1]+INLAY_PAD;
+  return -1;
+}
+function inlayPlace(barW,textW,outEnd,limit,tick){
+  if(inlaySpot(barW,textW,tick)>=0) return "in";
+  if(outEnd<=limit) return "out";
+  if(tick&&barW+2*INLAY_GAP+textW<=tick[0]) return "mid";   // a gap after the bar, the text, a gap before the tick
+  return textW+2*INLAY_PAD<=barW?"in":"off";
+}
+/* Every row of the chart: measured, then placed. The widths are the browser's, so this runs after the rows are in
+   the page, and again whenever the chart's width, the window or the fonts change (the listeners below render()'s
+   wiring). A chart that is not laid out (its section folded away) is left alone: it is measured when it comes back.
+   The dungeon tags first: a row that ends past the window with its tag (the window less its scrollbar) widens the
+   page, so the tags are drawn when every row holds its own and not at all otherwise. Then each inside text, against
+   the row as it then stands: after the value only when the row still ends inside the section's body. The tags are
+   measured drawn; then one pass of reads and one of writes. */
+function fitInlays(){
+  const chart=$("chart");
+  if(!chart||!chart.clientWidth) return;
+  chart.classList.remove("notags");
+  const view=document.documentElement.clientWidth-VIEW_PAD;
+  const limit=Math.min(chart.parentNode.getBoundingClientRect().right,view);   // the section's body
+  const jobs=[];
+  let tags=true;
+  for(const row of chart.querySelectorAll(".brow")){
+    const val=row.querySelector(".bval"); if(!val) continue;
+    const inl=row.querySelector(".binlay"), bar=row.querySelector(".bbar"), tag=val.querySelector(".dmxtag");
+    const tw=inl?inl.getBoundingClientRect().width:0, out=!!inl&&inl.parentNode===val;
+    // the row's end with its tag and without its inside text, and what the tag takes of it
+    const end=val.getBoundingClientRect().right-(out?tw+INLAY_GAP:0);
+    const tagW=tag?tag.getBoundingClientRect().width+TAG_GAP:0;
+    if(tag&&end>view) tags=false;
+    // the bar's width, and where its tick mark stands in it
+    let barW=0, tick=null;
+    if(inl){
+      const b=bar.getBoundingClientRect(), tk=row.querySelector(".btick"); barW=b.width;
+      if(tk){ const t=tk.getBoundingClientRect(); tick=[t.left-b.left,t.right-b.left]; }
+    }
+    jobs.push({inl,bar,val,tw,end,tagW,barW,tick});
+  }
+  chart.classList.toggle("notags",!tags);
+  for(const j of jobs){
+    if(!j.inl||!j.tw) continue;   // no text, or one that measures nothing (it is not drawn): nothing to place
+    // where the row would end with the text after the value: the value's end, then the gap and the text
+    const where=inlayPlace(j.barW,j.tw,(tags?j.end:j.end-j.tagW)+INLAY_GAP+j.tw,limit,j.tick);
+    if(where==="out"){ if(j.inl.parentNode!==j.val) j.val.insertBefore(j.inl,j.val.querySelector(".dmxtag")); }   // before the dungeon tag, which ends the row
+    else if(j.inl.parentNode!==j.bar) j.bar.appendChild(j.inl);
+    // in the bar: at its start, or past a tick that stands in the text's way there; "mid": a gap after the bar's end
+    const spot=where==="in"?inlaySpot(j.barW,j.tw,j.tick):where==="mid"?j.barW+INLAY_GAP:-1;
+    j.inl.style.left=spot>INLAY_PAD?spot+"px":"";
+    j.inl.classList.toggle("mid",where==="mid");
+    j.inl.classList.toggle("off",where==="off");
+  }
 }
 function render(){
   if(!D) return;   // Lens Bar is inert until data arrives
@@ -8847,14 +9016,15 @@ function render(){
     bar.style.left=bl+"%"; bar.style.width=Math.max(br-bl,.2)+"%";
     if(!isFinite(v)) bar.style.display="none";
     bar.style.background=color;
-    if(tab.inlay&&!cmpA){
+    if(tab.inlay&&!cmpA&&isFinite(v)){   // a row with no figure has no bar, so no text inside one: built all the same, it was moved after the dash
       const inl=document.createElement("span"); inl.className="binlay";
-      inl.style.color=ink(color);
+      inl.style.setProperty("--inl",ink(color));   // the bar's ink; after the value the text takes the page's (CSS)
       inl.textContent=tab.inlay==="deaths"
         ? r.a.adeaths.toFixed(2)+" avg deaths · "+r.a.deathless.toFixed(0)+"% deathless"
         : fmtInt(r.a.avg)+" avg · "+fmtInt(r.a.med)+" "+dpsLabel().toLowerCase()
           +(state.proj&&r.a.rmed!=null
             ? " (was "+fmtInt(r.a.ravg)+" / "+fmtInt(r.a.rmed)+")" : "");
+      inl.insertAdjacentHTML("afterbegin",'<span class="bsp"> </span>');   // two words beside the value, in text too (CSS)
       bar.appendChild(inl);
     }
     track.appendChild(bar);
@@ -8900,6 +9070,7 @@ function render(){
     bar.onclick=()=>openFrame(r.key); lspan.onclick=()=>openFrame(r.key);
     chart.appendChild(row);
   }
+  fitInlays();   // each bar's inside text: in the bar where it fits, after the value where it does not
   let cap=tab.rating?ratingCoverage():"";
   if(ranked.length>CHART_MAX) cap+=" Showing "+CHART_CUT+" of "+ranked.length+" groups.";
   $("chart-caption").textContent=cap.trim();
@@ -9137,7 +9308,7 @@ function renderPulse(rowsGated){
           +'filtered to it">in '+e.pres+' of '+pres.den+'</span>')
         :'<span class="na">–</span>')+'</td>'
       +'<td class="txt">'+(e.isNew?'<span class="rtag">new</span>':"")+'</td>'
-      +'<td class="txt verd">'+esc(e.verdict)+'</td></tr>';
+      +'<td class="txt verd">'+e.verdict.split(" · ").map(p=>esc(p).replace(/ /g,"&nbsp;")).join("&nbsp;· ")+'</td></tr>';
   }
   host.innerHTML=h+"</tbody>";
   wireSort(host,st,render);   // this board re-slices the page, as it always has
@@ -9360,6 +9531,58 @@ function renderComps(A){
 }
 
 /* ---------------- Trajectory (peer section; the Trend tab's relocated target) ---------------- */
+/* The overlay's placements that are a matter of room (owner, 2026-12-25: text written over text, "wherever it may be
+   happening"). Pure, so a test holds each without a browser.
+   trendStack: the series names stand right of the plot, each at the height of its line's last point and at least
+   `pitch` px under the name above it. Where the last points bunch at the foot of the plot the stack ran through the
+   axis's last tick and out of the drawing, below which nothing is painted ("Arms Warrior" over "Dec 25" and three of
+   eleven names gone: Overlay, Unique Characters, the page as it opens). It is pushed back up from the plot's floor,
+   keeping its pitch: TREND_MAX names of 14 px are 224 px of a 328 px plot. */
+function trendStack(ends,pitch,floor){
+  ends.sort((a,b)=>a.y-b.y);
+  for(let i=1;i<ends.length;i++) if(ends[i].y-ends[i-1].y<pitch) ends[i].y=ends[i-1].y+pitch;
+  for(let i=ends.length-1,lim=floor;i>=0;i--,lim-=pitch) if(ends[i].y>lim) ends[i].y=lim;
+  return ends;
+}
+/* trendTicks: which of the axis's n buckets are named, dx px apart: every step-th, and always the last. A regular
+   tick too near the last gives way to it: both were printed, into each other ("335336" on the item-level axis at
+   keys +4 to +7). TREND_TICK_GAP is the widest label, a date's 36 px, and 8 px of air. */
+const TREND_TICK_GAP=44;
+function trendTicks(n,dx){
+  const step=Math.ceil(n/8), last=n-1, out=[];
+  for(let i=0;i<n;i++) if(i===last||(i%step===0&&(last-i)*dx>=TREND_TICK_GAP)) out.push(i);
+  return out;
+}
+/* trendNameRoom: the px the series names take right of the plot: the widest of them as drawn when lit (bold, and
+   with the dash mark a class's second spec carries), its 10 px lead and 4 px of air; never under the 190 px the
+   merged names were given. With hero talents split a name carries its hero talent, and 180 px cut it short at the
+   drawing's edge ("Assassination Rogue — Deathstalk": 583 of 629 such views). `measure` gives a text's width. */
+const TREND_MR=190;
+function trendNameRoom(names,measure){
+  let w=0; for(const n of names) w=Math.max(w,measure("┄ "+n));
+  return Math.max(TREND_MR,Math.ceil(w)+14);
+}
+/* trendGlyphs: a text's width in the overlay's own glyphs, bold as a lit name is. A canvas measures them without
+   drawing anything; where there is none, a rough 7 px a letter. */
+function trendGlyphs(box){
+  const c=document.createElement("canvas").getContext("2d");
+  if(!c) return t=>t.length*7;
+  c.font="700 11px "+getComputedStyle(box).fontFamily;
+  return t=>c.measureText(t).width;
+}
+/* trendMarkLeft: the tuning mark's word stands right of its hairline, unless the hairline is so near the plot's right
+   edge that the word would be written across the series names, which begin 10 px beyond that edge; then it stands
+   left of the line (a pass dated on the axis's newest day: "tuning" over "Blood DeathKnight", Deathless %).
+   TREND_MARK_W is the word's 32 px, its 4 px lead and air. */
+const TREND_MARK_W=40;
+function trendMarkLeft(x,plotRight){ return x+TREND_MARK_W>plotRight; }
+/* trendPad: the padding of the value axis. A spread of rounding noise is no spread: two series at 100 and
+   100.00000000000001 were drawn at the top and at the foot of the plot under five labels that all read "100%"
+   (test realm, healers by key level, Retention). */
+function trendPad(ymin,ymax){
+  const span=ymax-ymin;
+  return span>1e-9*Math.max(1,Math.abs(ymax))?span*0.08:1;
+}
 function renderTrend(){
   const box=$("trendbox");
   let mt=TABS.find(t=>t.id===state.trendMetric)||TABS[0];
@@ -9574,7 +9797,7 @@ function renderTrend(){
   }
   const weeks=buckets;   // x positions are indices into buckets
   const W=Math.max(box.clientWidth||900,480), H=380;
-  const ML=70, MR=190, MT=18, MB=34;
+  const ML=70, MT=18, MB=34;   // the right margin, MR, is sized to the names drawn, once they are known
   const DASHES=["","5,4","2,3","9,3,2,3"];   // 1st..4th spec of the same class
   const seen={};
   let series=top.map(([key,t])=>{
@@ -9610,9 +9833,10 @@ function renderTrend(){
     :norm==="share"?(v=>v.toFixed(1)+"%")
     :norm==="ret"?(v=>Math.round(v)+"%")
     :mt.fmt;
+  const MR=trendNameRoom(series.map(s=>s.name),trendGlyphs(box));   // the names' room, by the glyphs they are drawn with
   let ymin=1e18,ymax=-1e18;
   series.forEach(s=>s.pts.forEach(p=>{ymin=Math.min(ymin,p.v);ymax=Math.max(ymax,p.v)}));
-  const pad=(ymax-ymin)*0.08||1; ymin-=pad; ymax+=pad;
+  const pad=trendPad(ymin,ymax); ymin-=pad; ymax+=pad;
   if(norm==="dps"){
     if((useDeaths||useChars)&&ymin<0) ymin=0;   // neither of these goes negative
     if(mt.id==="deathless"&&ymax>100) ymax=100;
@@ -9672,8 +9896,9 @@ function renderTrend(){
     svg+=`<line x1="${ML}" y1="${y}" x2="${W-MR}" y2="${y}" stroke="rgba(234,227,208,.08)"/>`;
     svg+=`<text x="${ML-8}" y="${y+4}" text-anchor="end" fill="#908B80">${axf(v)}</text>`;
   }
+  const named=new Set(trendTicks(buckets.length,buckets.length>1?(W-ML-MR)/(buckets.length-1):0));
   buckets.forEach((b,xi)=>{
-    if(xi%Math.ceil(buckets.length/8)&&xi!==buckets.length-1) return;
+    if(!named.has(xi)) return;
     svg+=`<text x="${xs(xi)}" y="${H-10}" text-anchor="middle" fill="#908B80">${
       esc(bLabel(b))}</text>`;
   });
@@ -9688,7 +9913,9 @@ function renderTrend(){
     if(xi>=0){
       const x=xs(xi);
       svg+=`<line x1="${x}" y1="${MT}" x2="${x}" y2="${H-MB}" stroke="rgba(232,163,61,.5)" stroke-dasharray="3,3"/>`;
-      svg+=`<text x="${x+4}" y="${MT+10}" fill="#908B80">tuning</text>`;
+      svg+=trendMarkLeft(x,W-MR)
+        ?`<text x="${x-4}" y="${MT+10}" text-anchor="end" fill="#908B80">tuning</text>`
+        :`<text x="${x+4}" y="${MT+10}" fill="#908B80">tuning</text>`;
     }
   }
   const ends=[];
@@ -9705,8 +9932,7 @@ function renderTrend(){
     const last=s.pts[s.pts.length-1];
     ends.push({y:ys(last.v), name:s.name, color:s.color, dash:!!s.dash, si});
   });
-  ends.sort((a,b)=>a.y-b.y);
-  for(let i=1;i<ends.length;i++) if(ends[i].y-ends[i-1].y<14) ends[i].y=ends[i-1].y+14;
+  trendStack(ends,14,H-MB);
   for(const e of ends)
     svg+=`<text x="${W-MR+10}" y="${e.y+4}" fill="${e.color}" data-si="${e.si}">${
       e.dash?"┄ ":""}${esc(e.name)}</text>`;
@@ -9769,8 +9995,8 @@ function renderTrendGrid(box,series,weeks,ymin,ymax,mt,vfmt,inv,lastLbl){
     for(const p of s.pts)
       mini+=`<circle cx="${xs(p.xi).toFixed(1)}" cy="${ys(p.v).toFixed(1)}" r="2.6" fill="${s.color}"/>`;
     mini+="</svg>";
-    html+=`<div class="tcard"><div class="tname" style="color:${s.color}">${si+1}. ${esc(s.name)}`
-      +` <span class="tval">· ${esc(vfmt(last.v))} ${
+    html+=`<div class="tcard"><div class="tname" style="color:${s.color}" title="${escA(s.name)}">${si+1}. ${esc(s.name)}`
+      +` <span class="tval">${esc(vfmt(last.v))} ${
         esc(lastLbl?lastLbl(last):"latest")}</span></div>${mini}</div>`;
   });
   box.innerHTML=html+"</div>";

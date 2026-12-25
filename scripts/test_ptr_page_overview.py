@@ -110,7 +110,12 @@ KMIX_JS = "".join([const("DN_K"), block("kmixHist"), block("kmixW"), block("wqp"
 PULSE_JS = "".join([block("pulseThinTitle"), block("pulseVerdict"), block("renderPulse")])
 TREND_CONST = "".join(re.search(r"^const %s = [^\n]*\n" % n, html, re.M).group(0)
                       for n in ("TREND_MAX", "TREND_KEY_FLOOR", "TREND_KEY_MINP", "TREND_ILVL_MINP", "TREND_ILVL_SHARE"))
-TREND_JS = "".join([block("renderTrend"), block("trendCap"), block("renderTrendGrid")])
+# the overlay's placements by room (trendStack, trendTicks, trendNameRoom, trendPad), which renderTrend calls: the page's
+# own, and a stand-in for the one that measures glyphs on a canvas, which node has not
+TREND_ROOM_JS = ("".join(re.search(r"^const %s=\d+;[^\n]*\n" % k, html, re.M).group(0) for k in ("TREND_TICK_GAP", "TREND_MR", "TREND_MARK_W"))
+                 + block("trendStack") + block("trendTicks") + block("trendNameRoom") + block("trendPad") + line("trendMarkLeft")
+                 + "function trendGlyphs(){ return t=>t.length*6.5 }\n")
+TREND_JS = "".join([TREND_ROOM_JS, block("renderTrend"), block("trendCap"), block("renderTrendGrid")])
 
 HARNESS = r"""
 const P=JSON.parse(require('fs').readFileSync(process.argv[2],'utf8'));

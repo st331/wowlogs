@@ -152,7 +152,12 @@ assert m, "the ledger's icon not found in the page"
 LEDGER_JS = m.group(0)
 NAMES_JS = line("esc") + block("itemNameHTML") + block("enchNameHTML")
 # Trajectory, the whole of it, and the constants it reads
-TREND_JS = line("esc") + line("fmtInt") + block("renderTrend") + block("trendCap")
+# the overlay's placements by room (trendStack, trendTicks, trendNameRoom, trendPad), which renderTrend calls: the page's
+# own, and a stand-in for the one that measures glyphs on a canvas, which node has not
+TREND_ROOM_JS = ("".join(re.search(r"^const %s=\d+;[^\n]*\n" % k, html, re.M).group(0) for k in ("TREND_TICK_GAP", "TREND_MR", "TREND_MARK_W"))
+                 + block("trendStack") + block("trendTicks") + block("trendNameRoom") + block("trendPad") + line("trendMarkLeft")
+                 + "function trendGlyphs(){ return t=>t.length*6.5 }\n")
+TREND_JS = line("esc") + line("fmtInt") + TREND_ROOM_JS + block("renderTrend") + block("trendCap")
 TREND_CONST = "".join(re.search(r"^const %s = [^;\n]+;[^\n]*\n" % k, html, re.M).group(0) for k in ("TREND_MAX", "TREND_KEY_FLOOR", "TREND_KEY_MINP", "TREND_ILVL_MINP", "TREND_ILVL_SHARE"))
 m = re.search(r"^const CS_THIN=([^;\n]+);[^\n]*\n", html, re.M)
 assert m, "the Character screen's thin floor not found in the page"
