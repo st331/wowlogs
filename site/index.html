@@ -41,20 +41,17 @@
     inset 0 1px 0 rgba(255,255,255,.06);
 }
 *{box-sizing:border-box; margin:0}
-/* The scrollbar's room is kept whether the page is long enough to scroll or not. At 1920x1080 the rankings scroll and
-   the Character screen does not, and the top bar's right half (the Live | PTR switch, the Compare group) stood 15 px
-   further right there; at 2560x1440 opening a section moved it 15 px left (owner, 2026-12-26: "Fix bar shift"). A
-   page too short to scroll shows that room as a bare strip beside the bar. Where the browser's own scrollbars lie
-   over the page (a touch screen; Chrome and Firefox on a Mac by default) there is no room to keep and nothing
-   changes. */
-html{scrollbar-color:#3A362E var(--bg0); scrollbar-gutter:stable}
-/* A browser that does not know scrollbar-color (Safari before 26.2) draws the page's own 10 px scrollbar instead (the
-   ::-webkit-scrollbar rules below), which takes its room whenever the page scrolls, on a Mac too; and WebKit keeps
-   the system scrollbar's room, not the page's: none at all where the system's lie over the page. The bar would
-   still move there, by 10 px. In such a browser the page's scrollbar is always present, so its room is always its
-   own; its track is clear, and a page too short to scroll shows the same bare strip. (By WebKit's source and by
-   this rule tried in a browser with scrollbar-color taken off; not seen in a Safari.) */
-@supports not (scrollbar-color:auto){ html{overflow-y:scroll} }
+/* The page's scrollbar is always there, so its room is always kept, whether the page is long enough to scroll or
+   not. At 1920x1080 the rankings scroll and the Character screen does not, and the top bar's right half (the
+   Live | PTR switch, the Compare group) stood a scrollbar's width further right there; at 2560x1440 opening a
+   section moved it that far left (owner, 2026-12-26: "Fix bar shift"). On a page too short to scroll the browser
+   draws the scrollbar idle: its track in the page's colour and no thumb. Where the browser's own scrollbars lie over
+   the page (a touch screen; a Mac with a trackpad) there is no room to keep and nothing is drawn.
+   Not scrollbar-gutter:stable, which kept the room for half a day (owner, the same day: "I use Safari"): WebKit keeps
+   that room and paints nothing in it (its bug 282941). In WebKit 2.52.6 with scrollbars always shown the strip stood
+   black beside the bar on every screen too short to scroll; a scrollbar that is there paints its own track, in that
+   engine and in Chromium. Measured in WebKitGTK, which is Safari's engine and not Safari on a Mac. */
+html{scrollbar-color:#3A362E var(--bg0); overflow-y:scroll}
 body{color:var(--ink); font:16px/1.5 var(--font);
   -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
   background:
@@ -70,6 +67,13 @@ button,input,select{font-family:inherit}
 ::-webkit-scrollbar-thumb:hover{background:#46413A}
 ::-webkit-scrollbar-track{background:transparent}
 ::-webkit-scrollbar-corner{background:transparent}
+/* The five rules above draw the scrollbars of a browser that does not know scrollbar-color (Safari before 26.2, or on
+   a macOS before 26), 10 px wide and never lying over the page. Under the page's own scrollbar WebKit paints its
+   window's colour, white, not the page's: through the clear track it stood white beside the thumb on every long
+   page, and a page too short to scroll would be a white strip from top to bottom. WebKit reads the parts of the
+   page's own scrollbar from body, not from html (WebKitGTK 2.52.6 with scrollbar-color switched off: the rule on
+   html left the strip white, the rule on body coloured it). */
+body::-webkit-scrollbar-track, body::-webkit-scrollbar-corner{background:var(--bg0)}
 
 /* ============ sticky Lens Bar — §GG glass (solid fallback below) ============ */
 #lensbar{position:sticky; top:0; z-index:40; height:var(--barh);
@@ -2675,7 +2679,7 @@ $("timedseg").querySelectorAll("button").forEach(b=>{
 if(typeof ResizeObserver!=="undefined"){
   const ro=new ResizeObserver(()=>fitInlays());
   ro.observe($("chart"));
-  ro.observe(document.documentElement);   // a browser that keeps no room for the scrollbar (html{scrollbar-gutter}): its coming or going narrows the page with no resize event
+  ro.observe(document.documentElement);   // the page narrowing with no resize event: the system's scrollbars beginning to take room while the page is open, or a browser that does not keep the room (html{overflow-y})
 }
 window.addEventListener("resize",()=>fitInlays());
 /* Fonts that arrive while the Character screen is open: the rankings behind it are not laid out, so nothing of theirs
@@ -8798,8 +8802,9 @@ function fitInlays(){
   const chart=$("chart");
   if(!chart||!chart.clientWidth) return;
   chart.classList.remove("notags");
-  // the edge the page's content has: the root's own box. Not the root's clientWidth: where the scrollbar's room is
-  // kept (html{scrollbar-gutter}) and no scrollbar is drawn, Chromium counts that room in it, 15 px too many
+  // the edge the page's content has: the root's own box, which ends where the scrollbar's room begins in every
+  // engine. Not the root's clientWidth: where a room is kept and no scrollbar stands in it (scrollbar-gutter),
+  // Chromium counts that room in it, 15 px too many
   const view=document.documentElement.getBoundingClientRect().right-VIEW_PAD;
   const limit=Math.min(chart.parentNode.getBoundingClientRect().right,view);   // the section's body
   const jobs=[];

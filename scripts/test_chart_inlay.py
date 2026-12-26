@@ -26,8 +26,8 @@ px). The tags are placed by the same measure now, before the inside texts:
   * else none is drawn: all or none, so a row without a tag never reads as a spec with no dungeon to name;
   * a row that leaves the window without a tag is not the tags' doing and hides none;
   * the tags are measured drawn each time, so a chart whose tags are hidden gets them back when there is room;
-  * the window's edge is the root's own box: the page keeps the scrollbar's room on a page too short to scroll
-    (html{scrollbar-gutter}, 2026-12-26), and there Chromium's clientWidth counts that room.
+  * the window's edge is the root's own box, which ends where the scrollbar's room begins in every engine
+    (2026-12-26); Chromium's clientWidth counts a room kept with no scrollbar in it.
 
 The widths are a browser's, so this file stands a chart of plain objects in for the page's elements and gives them
 the widths; scripts/check_text_overlap.js holds the same thing in a real browser over the page's views. The two
@@ -89,8 +89,8 @@ const P=JSON.parse(require('fs').readFileSync(process.argv[2],'utf8'));
 let CHART=null;
 function $(id){ return id==="chart"?CHART:null }
 // the right edge the page's content has: the root's own box, which is what fitInlays reads. clientWidth answers 15 px
-// more here, as Chromium's does where the scrollbar's room is kept (html{scrollbar-gutter}) and no scrollbar is
-// drawn: a page that read it would fit its rows to an edge the content does not have. The box's width answers 40 px
+// more here, as Chromium's does where a room is kept for the scrollbar with none drawn in it (scrollbar-gutter):
+// a page that read it would fit its rows to an edge the content does not have. The box's width answers 40 px
 // more than its right edge, as on a page scrolled 40 px sideways: the rows are measured from the window's left too
 const document={documentElement:{getBoundingClientRect:()=>({right:CHART.c.view, width:CHART.c.view+40}), get clientWidth(){ return CHART.c.view+15 }}};
 // a chart of plain objects. A row: a bar of a width, its inside text of a width, a value whose own text has a width and

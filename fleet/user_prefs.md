@@ -1310,15 +1310,28 @@
     disappears?").** The Live | PTR switch and the Compare buttons stood 15 px further right
     wherever the page was too short to scroll: the Character screen at 1920x1080. What follows is
     mine:
-    - The page keeps the scrollbar's room always (`html{scrollbar-gutter:stable}`). On a page too
-      short to scroll that room is a bare 15 px strip beside the bar. Said to the owner with the
-      question, before they chose.
+    - The page's scrollbar is always there (`html{overflow-y:scroll}`), so its room is always
+      kept; on a page too short to scroll the browser draws it idle in that room. It was first
+      done with `scrollbar-gutter:stable`, an empty strip (said to the owner with the question,
+      before they chose), and changed the same day, when the owner said they read the page in
+      Safari (#58): WebKit keeps such a room and paints nothing in it.
     - It holds for every page and window, not the Character screen at 1920x1080 alone: the same
       15 px came and went between that screen's own tabs, and at 2560x1440 when a section or a
       Spec Frame was opened.
-    - Where the browser's own scrollbars lie over the page (a touch screen; Chrome and Firefox on
-      a Mac by default) there is no room to keep, and nothing changes there.
-    - Safari before 26.2 does not know `scrollbar-color` and draws the page's own 10 px scrollbar,
-      for which WebKit keeps no room. There the page keeps that scrollbar always present. This
-      is built from WebKit's source and from a stand-in, never seen in a Safari: said to the
-      owner, who has not said which browser they read the page in.
+    - Where the browser's own scrollbars lie over the page (a touch screen; a Mac with a
+      trackpad) there is no room to keep, nothing is drawn, and nothing changes there.
+    - Safari before 26.2 does not know `scrollbar-color` and draws the page's own 10 px
+      scrollbar, always there too. Its track is the page's colour: WebKit paints white under it.
+
+58. **THE OWNER READS THE PAGE IN SAFARI (2026-12-26: "I use Safari", their answer to "Do you read
+    the page in Safari on a Mac?").** Every browser check until that day drove Chromium. What
+    follows is mine:
+    - What the page draws is looked at in WebKit, Safari's engine, before it ships:
+      `scripts/check_webkit_page.py` for the top bar and the scrollbar's room, and the text
+      check, the bar check and the figures check through `scripts/webkit_shim.js`.
+    - WebKitGTK is that engine with GTK's scrollbars and FreeType's glyphs. It is not Safari on
+      a Mac. What only a Mac can show is said to the owner as not seen, and asked of them when
+      it matters; it is never reported as checked.
+    - Which Safari, and whether their Mac always shows scrollbars, the owner has not said. Both
+      engines and both scrollbar settings are held to the same rule, so the page does not
+      depend on the answer.

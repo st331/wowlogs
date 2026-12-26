@@ -168,8 +168,8 @@ async function getJsonGz(page, name) {
     const m = await page.evaluate(() => {
       const el = document.getElementById('cs-trees'), host = document.getElementById('charscreen');
       return { cls: el.className, scrollW: el.scrollWidth, clientW: el.clientWidth, hostW: host.clientWidth,
-        // the page against the edge its content has (the root's own box), not the window: the page keeps the
-        // scrollbar's room (html{scrollbar-gutter}), so a page up to 15 px too wide would still be narrower than the window
+        // the page against the edge its content has (the root's own box), not the window: the page's scrollbar is
+        // always there (html{overflow-y:scroll}), so a page up to 15 px too wide would still be narrower than the window
         docW: document.documentElement.scrollWidth, winW: Math.ceil(document.documentElement.getBoundingClientRect().width),
         ids: [...el.querySelectorAll('.ttn[data-nd]')].map((x) => +x.dataset.nd),
         panes: [...el.querySelectorAll('.ttpane')].map((p) => Math.round(p.getBoundingClientRect().width)) };

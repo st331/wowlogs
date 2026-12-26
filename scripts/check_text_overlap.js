@@ -179,8 +179,8 @@ function toolkit(detectSrc) {
     // the chart as it stands: the detector, and the three measures the detector cannot take
     async chart() {
       const r = await T.judge('#chart'); if (r.error) return r;
-      // the page's right edge is the root's own box: the page keeps the scrollbar's room (html{scrollbar-gutter}),
-      // and where no scrollbar is drawn Chromium's clientWidth counts that room, 15 px the content does not have
+      // the page's right edge is the root's own box, which ends where the scrollbar's room begins in every engine
+      // (Chromium's clientWidth counts a room kept with no scrollbar in it, 15 px the content does not have)
       const de = document.documentElement; const lay = de.getBoundingClientRect().right; r.rows = $$('#chart .brow').length; r.wide = [];
       for (const i of $$('#chart .bbar > .binlay:not(.off):not(.mid)')) { const b = i.parentNode.getBoundingClientRect().width, w = i.getBoundingClientRect().width; if (w + 16 > b + 0.5) r.wide.push('"' + i.textContent + '" (' + w.toFixed(0) + ' px) in a bar of ' + b.toFixed(0) + ' px'); }
       // a tick mark through a text in its bar: a fault wherever the text had another place to stand (a run of the bar
@@ -314,8 +314,8 @@ function toolkit(detectSrc) {
           return out;
         }, w));
       }
-      // a window too tall for the page to scroll: the scrollbar's room is kept all the same, so the rows must be fitted
-      // to the edge they have in a window that scrolls (fitted to clientWidth they ran 15 px on, into that room)
+      // a window too tall for the page to scroll: the scrollbar stands idle in its room all the same, so the rows must
+      // be fitted to the edge they have in a window that scrolls (fitted to an edge 15 px on, they ran into that room)
       const tall = [];
       for (const w of [1440, 1400]) {
         beat(tag + ' chart in a window ' + w + ' px wide and too tall to scroll'); await page.setViewportSize({ width: w, height: 6000 }); await page.waitForTimeout(150);
