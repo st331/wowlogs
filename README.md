@@ -937,11 +937,14 @@ same place on live and on the test realm at each width; where the site publishes
 the switch must not be drawn at all. The browser draws its scrollbar, as a reader's does, and after
 the loads the bar is walked through every second width from 1366 to 1700 px on each source: with a
 lens saved (the ★ chip), without one, and without one in a browser that draws no scrollbar.
-Then three windows on each source are taken through the page beginning and ceasing to scroll (the
-Data Table opened and folded, a Spec Frame opened and closed, the Character screen entered, each of
-its tabs, and left) and the bar must stand still: the page's scrollbar is always there, idle on a
+Then four windows on each source (1440x900 among them) are taken through the page beginning and
+ceasing to scroll (the Data Table opened and folded, a Spec Frame and the lens popover opened and
+closed, the Character screen entered, each of its tabs, and left, Compare: Time switched on and
+off) and the bar must stand still: the page's scrollbar is always there, idle on a
 page too short to scroll (`html{overflow-y:scroll}`), without which the bar's right half stood 15 px
-further right there. Two more loads stand in for a browser that does not know `scrollbar-color`
+further right there. On the long page of the Data Table, scrolled 400 px, the bar must stay at the
+window's top and the strip under it: with the root's overflow set, an overflow on body would make
+body their scroller. Two more loads stand in for a browser that does not know `scrollbar-color`
 (Safari before 26.2), which draws the page's own 10 px scrollbar: with the property taken off, the
 room must be those 10 px throughout and the scrollbar's track and corner the page's colour.
 Narrow-width rules leave the switch its room: the ⚖ chip shows its mark alone up to 1675 px and
@@ -953,15 +956,18 @@ px, and with a lens saved at 1471-1543 and 1581-1656 px.) Run it after any chang
 
 `python3 scripts/check_webkit_page.py <site URL>` loads the page in WebKit, Safari's engine, which
 the owner reads the page in (2026-12-26: "I use Safari") and the other browser checks, driving
-Chromium, cannot show. Twenty loads in WebKitGTK, one process each: an engine that knows
+Chromium, cannot show. Twenty-six loads in WebKitGTK, one process each: an engine that knows
 `scrollbar-color` and one with it switched off (Safari before 26.2, which draws the page's own
-scrollbar), the system's scrollbars always shown and lying over the page, three windows, and the
-test realm where published, drawn without WebKit's compositor (14 loads) and, scrollbars always
-shown, with it, as Safari always draws (6). Each takes the bar check's walk, and at every step the bar stands
+scrollbar), the system's scrollbars always shown and lying over the page, four windows, and the
+test realm where published, drawn without WebKit's compositor (18 loads) and, scrollbars always
+shown, with it, as Safari always draws (8). Each takes the bar check's walk, and at every step the bar stands
 where it stood, the scrollbar's room is the same number of px, and every pixel of that room, read
-off the screen, is of the page's scrollbar colours. It fails on the page of 2026-12-25 (the bar
+off the screen, is of the page's scrollbar colours; without the compositor the room of a screen
+too short to scroll is the page's ground itself and a screen that scrolls shows a thumb; a room
+is taken wherever scrollbars are always shown, the page's own scrollbar takes its 10 px, and the
+sticky bars stay with the window on a long page. It fails on the page of 2026-12-25 (the bar
 moves 21 px, or 10) and on the page as first repaired with `scrollbar-gutter:stable`, whose kept
-room WebKit does not paint (13 loads of 20). Without the compositor that room is black every
+room WebKit does not paint (16 loads of 26). Without the compositor that room is black every
 time and the window's white shows under the page's own scrollbar; with it the room is the grey
 of GTK's window where the page opens too short to scroll and a leftover picture of the last
 scrollbar after a screen that scrolled, and the white does not show at all. WebKitGTK is WebKit
@@ -969,7 +975,7 @@ with GTK's scrollbars, not Safari on a Mac: the Mac's own scrollbar is not seen 
 `xvfb-run` and a python with gi, GTK 3 and WebKit2 4.1 (apt:
 `xvfb gir1.2-gtk-3.0 gir1.2-webkit2-4.1`; `WEBKIT_PYTHON=<path>` if it is not `python3.12` or
 `python3`). `PAGE=site/index.html` loads the working tree's page against the site's data. About
-three minutes. Run it after any change to the scrollbar's rules or to the top bar.
+five minutes. Run it after any change to the scrollbar's rules or to the top bar.
 
 `PLAYWRIGHT=$PWD/scripts/webkit_shim.js node scripts/check_text_overlap.js <site URL>` runs that
 check in WebKit instead of Chromium, and so for `check_bar_page.js` and `check_dn_oracle.js`, the
@@ -979,7 +985,7 @@ server's own events. `WK_OFF=CSSScrollbarColor` is Safari before 26.2. It fulfil
 `PAGE` and `FONTS` are not served: give it a URL that serves the page wanted. The bar check's two
 stand-in loads fail there by their own premise (WebKit does not swap a running page's scrollbar for
 the page's own; `WK_OFF` is that engine), and under `WK_OFF` its two walks without a scrollbar
-fail by theirs (the page's own scrollbar never lies over the page): 52 of its 54 loads are the
+fail by theirs (the page's own scrollbar never lies over the page): 54 of its 56 loads are the
 ones to read either way. Needs what
 `check_webkit_page.py` needs and `xdotool`. Run the text check this way after any change to what
 the chart draws: the owner reads the page in Safari.

@@ -28,8 +28,11 @@
 // the Character screen does not, and in a taller window the page as it opens does not scroll until the Data Table is
 // opened; the switch, the Compare group and the bar's right edge stood 15 px further right wherever no scrollbar was
 // drawn. The page's scrollbar is always there now (html{overflow-y:scroll}), idle on a page too short to scroll;
-// three windows on each source are taken through those steps, a Spec Frame opened and closed and each tab of the
-// Character screen among them (its Talents tab scrolls at 1920x1080, the others do not). A window in which the page
+// four windows on each source (1440x900 among them, where a rule for small windows would show) are taken through
+// those steps, a Spec Frame and the lens popover opened and closed, each tab of the Character screen (its Talents
+// tab scrolls at 1920x1080, the others do not) and Compare: Time switched on and off among them; and on the long
+// page of the Data Table, scrolled 400 px, the bar stays at the window's top and the strip under it (with the
+// root's overflow set, any overflow on body would make body their scroller). A window in which the page
 // neither begins nor ceases to scroll judges nothing. Two more loads stand in for a browser that does not know
 // scrollbar-color (Safari before 26.2), which draws the page's own 10 px scrollbar: with scrollbar-color taken off
 // this browser draws it too, and there its room must be those 10 px throughout and its track and corner the page's
@@ -193,9 +196,16 @@ function measure() {
     const pos = () => page.evaluate(() => { const de = document.documentElement, x = q => { const e = document.querySelector(q); return e && e.getClientRects().length ? +e.getBoundingClientRect().left.toFixed(2) : null; };
       return { scrolls: de.scrollHeight > de.clientHeight, room: innerWidth - Math.round(de.getBoundingClientRect().width), at: ['#lens-grp', '#lens-read', '#archon-chip', '#dnorm-chip', '#srcseg', '#cmp-grp', '#cmpseg'].map(x).concat(+document.getElementById('lensbar').getBoundingClientRect().right.toFixed(2)) }; });
     const steps = [['as it opens', await pos()]];
-    for (const name of ['the Data Table opened', 'folded again']) { await page.click('.sec[data-sec="breakdown"]'); await page.waitForTimeout(400); steps.push([name, await pos()]); }
+    await page.click('.sec[data-sec="breakdown"]'); await page.waitForTimeout(400); steps.push(['the Data Table opened', await pos()]);
+    // the long page scrolled: the sticky bars stay with the window (they would not, were body given an overflow of its own)
+    const sticky = await page.evaluate(async () => { scrollTo({ top: 400, left: 0, behavior: 'instant' }); await new Promise(r => setTimeout(r, 250));
+      const b = document.getElementById('lensbar').getBoundingClientRect(), s = document.getElementById('strip').getBoundingClientRect();
+      const o = { y: Math.round(scrollY), bar: +b.top.toFixed(2), strip: +(s.top - b.bottom).toFixed(2), shown: s.height > 0 };
+      scrollTo({ top: 0, left: 0, behavior: 'instant' }); await new Promise(r => setTimeout(r, 150)); return o; });
+    await page.click('.sec[data-sec="breakdown"]'); await page.waitForTimeout(400); steps.push(['folded again', await pos()]);
     await page.evaluate(() => openFrame(CHART_KEYS[1])); await page.waitForTimeout(400); steps.push(['a Spec Frame opened', await pos()]);
     await page.evaluate(() => closeFrame()); await page.waitForTimeout(300); steps.push(['closed', await pos()]);
+    for (const name of ['the lens popover opened', 'the lens popover closed']) { await page.evaluate(() => document.getElementById('lens-read').click()); await page.waitForTimeout(300); steps.push([name, await pos()]); }
     // the owner's own case is the rankings to the Character screen: a load in which the screen is not entered, or its
     // builds never arrive, has not looked at it and is a fault, not a pass (it passed in silence: found by review)
     const inScreen = await page.evaluate(() => { state.frameKey = CHART_KEYS[0]; enterScreen(); return !!state.screen; });
@@ -208,6 +218,13 @@ function measure() {
       for (const t of await page.evaluate(() => [...document.querySelectorAll('#cs-tabs button')].filter(b => b.getClientRects().length && !b.classList.contains('on')).map(b => b.dataset.t))) {
         await page.evaluate(t => { const b = [...document.querySelectorAll('#cs-tabs button')].find(b => b.dataset.t === t); if (b) b.click(); }, t); await page.waitForTimeout(500); steps.push(['its tab ' + t, await pos()]); }
       await page.evaluate(() => exitScreen()); await page.waitForTimeout(500); steps.push(['back on the rankings', await pos()]);
+      // Compare: Time, where the source holds two resets to compare (the button is drawn and can be pressed)
+      const press = a => page.evaluate(a => { const b = document.querySelector('#cmpseg button[data-a="' + a + '"]'); if (!b || !b.getClientRects().length || b.disabled) return false; b.click(); return true; }, a);
+      if (await press('time')) {
+        await page.waitForTimeout(400); steps.push(['Compare: Time on', await pos()]);
+        await page.evaluate(() => { state.frameKey = CHART_KEYS[0]; enterScreen(); }); await page.waitForTimeout(900); steps.push(['the Character screen under it', await pos()]);
+        await page.evaluate(() => exitScreen()); await press('off'); await page.waitForTimeout(500); steps.push(['back, Compare off', await pos()]);
+      }
     }
     await ctx.close(); n++;
     const first = steps[0][1], names = ['the lens group', 'the lens readout', 'the Archon chip', 'the ⚖ chip', 'the switch', 'the Compare group', 'the Compare segment', 'the bar\'s right edge'];
@@ -217,12 +234,13 @@ function measure() {
     room = [...new Set(steps.map(([, p]) => p.room))];
     if (room.length > 1) moved.push('the scrollbar\'s room is ' + room.join(' and ') + ' px in turn');
     if (notSeen) moved.push(notSeen);
+    if (sticky.y > 0 && (Math.abs(sticky.bar) > 0.5 || (sticky.shown && Math.abs(sticky.strip) > 0.5))) moved.push('on the long page scrolled ' + sticky.y + ' px the top bar stands at ' + sticky.bar + ' px and the strip ' + sticky.strip + ' px under it: they do not stay with the window');
     const tale = steps.map(([name, p]) => name + (p.scrolls ? ' (scrolls)' : ' (does not scroll)')).join(', ');
     if (moved.length) { fails++; shifted++; } else if (flips) judged++;
     console.log((moved.length ? 'FAIL ' : flips ? 'ok   ' : 'not judged  ') + 'the page beginning and ceasing to scroll, ' + what + ': '
       + (moved.length ? moved.length + ' faults: ' + moved.slice(0, 4).join(' | ') : flips ? 'the bar stands still through ' + flips + ' such changes, the scrollbar\'s room ' + room[0] + ' px throughout' : 'the page neither began nor ceased to scroll') + ' — ' + tale);
   };
-  for (const src of offered ? ['', 'ptr'] : ['']) for (const [W, H] of [[1920, 1080], [1920, 1400], [2560, 1440]]) await still(src, W, H);
+  for (const src of offered ? ['', 'ptr'] : ['']) for (const [W, H] of [[1920, 1080], [1920, 1400], [2560, 1440], [1440, 900]]) await still(src, W, H);
   for (const [W, H] of [[1920, 1080], [2560, 1440]]) await still('', W, H, true);
   if (!judged && !shifted) { fails++; console.log('FAIL the page beginning and ceasing to scroll: in no window tried did it do either, so nothing was judged'); }
   await browser.close();

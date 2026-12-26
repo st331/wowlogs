@@ -760,7 +760,24 @@ for _f in ("check_text_overlap.js", "check_bar_page.js"):
 _rules = _re.sub(r"/\*.*?\*/", "", html, flags=_re.S)   # the style sheet's statements, not its remarks
 assert _re.search(r"^html\{scrollbar-color:#3A362E var\(--bg0\); overflow-y:scroll\}$", html, _re.M) and html.count("overflow-y:scroll") == 1, "the page's scrollbar is always there, so its room is kept on a page too short to scroll and nothing in the top bar moves when the page begins or ceases to scroll"
 assert not _re.search(r"scrollbar-gutter\s*:", _rules) and "scrollbarGutter" not in html and "@supports not (scrollbar-color" not in html, "no rule keeps an empty room for the scrollbar: WebKit paints nothing in it"
-assert [_v for _l in _rules.split("\n") if _re.match(r"\s*(html|:root)\b[^{]*\{", _l) for _v in _re.findall(r"overflow(?:-[xy])?\s*:\s*([a-z]+)", _l)] == ["scroll"] and "documentElement.style.overflow" not in html, "one rule on the root sets its overflow, and nothing takes the scrollbar away again"
+# Every rule of the style sheets with the elements it is for, whatever @media or @supports block it stands in: a
+# rule kept to the letter can be undone by a later one, by one on a line that does not begin with html, or by
+# standing inside "@media print" (the review of 387 passed all three by the pins as first written). These are
+# tripwires for a plain edit; what the page does is held by the browser checks.
+_css = _re.sub(r"/\*.*?\*/", "", "\n".join(_re.findall(r"<style[^>]*>(.*?)</style>", html, _re.S)), flags=_re.S)
+_blocks = [(_m.start(), [_x.strip() for _x in _m.group(1).split(",")], _m.group(2)) for _m in _re.finditer(r"([^{}]+)\{([^{}]*)\}", _css)]
+def _for(_name):   # the rules whose subject is that element itself, and how deep in blocks each stands
+    _hit = _re.compile(r"(^|[\s>+~])" + _name + r"([.:#\[][^\s>+~]*)?$")
+    return [(_css[:_at].count("{") - _css[:_at].count("}"), _sels, _body) for _at, _sels, _body in _blocks if any(_hit.search(_x) for _x in _sels)]
+_over = lambda _rs: [_v for _d, _sels, _body in _rs for _v in _re.findall(r"overflow(?:-[xy])?\s*:\s*([a-z]+)", _body)]
+assert _over(_for("html") + _for(":root")) == ["scroll"] and [_d for _d, _sels, _body in _for("html") if "overflow" in _body] == [0], "one rule sets the root's overflow, it stands in no @media or @supports block, and no other rule for the root takes the scrollbar away again"
+assert _over(_for("body")) == [], "body sets no overflow: with the root's own overflow set, body's would no longer be the window's, body would become the sticky bars' scroller, and the top bar and the strip would scroll away with the page"
+assert not _re.search(r"\.style\.overflow[XY]?\s*=", html) and not _re.search(r"setProperty\(\s*[\"']overflow", html) and not _re.search(r"[\"']scrollbar-gutter[\"']", html), "no script sets an overflow or a gutter: the root's scrollbar is the style sheet's alone"
+assert len(_re.findall(r"scrollbar-color\s*:", _css)) == 1 and not _re.search(r"scrollbar-width\s*:", _css), "the scrollbar's colours are named once, and nothing narrows or removes the scrollbar (scrollbar-width)"
+_own = sorted(_x for _at, _sels, _body in _blocks for _x in _sels if "::-webkit-scrollbar" in _x)
+assert _own == sorted(["::-webkit-scrollbar", "::-webkit-scrollbar-thumb", "::-webkit-scrollbar-thumb:hover", "::-webkit-scrollbar-track", "::-webkit-scrollbar-corner", "body::-webkit-scrollbar-track", "body::-webkit-scrollbar-corner"]), "the page's own scrollbar is drawn by seven rules and no eighth (a track piece, a width for the root's alone, a second track colour in some window)"
+assert all(_l in html for _l in ("\n::-webkit-scrollbar-thumb{background:#3A362E; border-radius:4px; border:2px solid #1C1914}\n", "\n::-webkit-scrollbar-thumb:hover{background:#46413A}\n", "\n::-webkit-scrollbar-track{background:transparent}\n", "\n::-webkit-scrollbar-corner{background:transparent}\n")), "the page's own scrollbar keeps its thumb, its thumb under the pointer, and the clear track and corner of every scrollbar but the page's"
+assert [_d for _d, _sels, _body in _for("body") if "::-webkit-scrollbar-track" in " ".join(_sels)] == [0], "the track rule of the page's own scrollbar stands in no @media or @supports block"
 assert "\n::-webkit-scrollbar{width:10px; height:10px}\n" in html and "\nbody::-webkit-scrollbar-track, body::-webkit-scrollbar-corner{background:var(--bg0)}\n" in html, "a browser that does not know scrollbar-color (Safari before 26.2) draws the page's own 10 px scrollbar, and WebKit paints its window's white under it: its track and corner are the page's colour, on body, where WebKit reads them"
 assert "\nbody{color:var(--ink); font:16px/1.5 var(--font);\n" in html and "    var(--bg0);\n  background-attachment:fixed}\n" in html and "theme-color" not in html, "the scrollbar's second colour is the colour body is filled with: Safari on macOS 26 paints no track of its own (WebKit bug 314751), and the scrollbar's room there shows the colour WebKit keeps behind the page"
 assert "documentElement.clientWidth" not in html and "const view=document.documentElement.getBoundingClientRect().right-VIEW_PAD;" in html, "the chart fits its rows to the root's own box, which ends where the scrollbar's room begins in every engine (where a room is kept with no scrollbar in it, Chromium's clientWidth counts that room, 15 px the content does not have)"
@@ -784,7 +801,10 @@ for _src, _name, _lines in (
                                     "say(tl.length ? !tb.length : null,",
                                     "if (Date.now() - beatAt > STALL) { console.error('CHECK FAILED TO RUN: the page has not answered for '")),
     (_bar, "check_bar_page.js", ("if (!bars && st.room !== 0) bad.push(",
-                                 "for (const src of offered ? ['', 'ptr'] : ['']) for (const [W, H] of [[1920, 1080], [1920, 1400], [2560, 1440]]) await still(src, W, H);",
+                                 "for (const src of offered ? ['', 'ptr'] : ['']) for (const [W, H] of [[1920, 1080], [1920, 1400], [2560, 1440], [1440, 900]]) await still(src, W, H);",
+                                 "const sticky = await page.evaluate(async () => { scrollTo({ top: 400, left: 0, behavior: 'instant' });",
+                                 "if (sticky.y > 0 && (Math.abs(sticky.bar) > 0.5 || (sticky.shown && Math.abs(sticky.strip) > 0.5))) moved.push(",
+                                 "for (const name of ['the lens popover opened', 'the lens popover closed']) {", "if (await press('time')) {",
                                  "for (const [W, H] of [[1920, 1080], [2560, 1440]]) await still('', W, H, true);",
                                  "if (moved.length) { fails++; shifted++; } else if (flips) judged++;",
                                  "if (!judged && !shifted) { fails++;",
@@ -795,7 +815,7 @@ for _src, _name, _lines in (
                                  "if (o.bar !== 10) own.push(", "if (o.track !== o.bg0) own.push(", "if (o.corner !== o.bg0) own.push(",
                                  "const moved = own.slice();")),
     (_wk, "check_webkit_page.py", ('ENGINES = (("knows scrollbar-color", []), ("does not know scrollbar-color", ["CSSScrollbarColor"]))',
-                                   "WINDOWS = ((1920, 1080), (1920, 1400), (2560, 1440))", "ABOVE = 60 ",
+                                   "WINDOWS = ((1920, 1080), (1920, 1400), (2560, 1440), (1440, 900))", "ABOVE = 60 ", "LIT = 20 ",
                                    'Gtk.Settings.get_default().set_property("gtk-overlay-scrolling", bool(cfg["overlay"]))',
                                    "for overlay in (False, True):", 'loads.append((ei, overlay, W, H, "", False))', 'if offered: loads.append((ei, False, 1920, 1080, "ptr", False))',
                                    'loads.append((ei, False, W, H, "", True))', 'st.set_hardware_acceleration_policy(Policy.ALWAYS if cfg["compositor"] else Policy.NEVER)',
@@ -803,8 +823,17 @@ for _src, _name, _lines in (
                                    'env=dict(os.environ, LIBGL_ALWAYS_SOFTWARE="1"))',
                                    'if found != set(cfg["off"]): res["faults"].append(',
                                    'pb = Gdk.pixbuf_get_from_window(win.get_window(), W - p["room"], 0, p["room"], H)',
-                                   "hi = [g + ABOVE for g in ground]; off = 0; eg = None",
-                                   "if any(c[k] < ground[k] - 3 or c[k] > hi[k] for k in range(3)):",
+                                   "hi = [g + ABOVE for g in ground]; off = 0; eg = None; lit = 0",
+                                   'idle = not cfg["compositor"] and not p["scrolls"]',
+                                   "if (any(abs(c[k] - ground[k]) > 3 for k in range(3)) if idle and xx else any(c[k] < ground[k] - 3 or c[k] > hi[k] for k in range(3))):",
+                                   "if xx and c[0] >= ground[0] + LIT: lit += 1",
+                                   "Gdk.Display.get_default().get_default_seat().get_pointer().warp(win.get_screen(), 5, H - 5)",
+                                   'res["sticky"] = js("""scrollTo({ top: 400, left: 0, behavior: \'instant\' });',
+                                   'for name in ("the lens popover opened", "the lens popover closed"):', 'if js(press % "time"):',
+                                   "elif model_off and rooms != [10]: faults.append(", "elif not overlay and rooms == [0]: faults.append(",
+                                   'if p["room"] and p["scrolls"] and not compositor and not p.get("lit"): faults.append(',
+                                   'if not k: faults.append("the sticky bars were not looked at")',
+                                   'elif k["y"] > 0 and (abs(k["bar"]) > 0.5 or (k["shown"] and abs(k["strip"]) > 0.5)): faults.append(',
                                    'if not js("state.frameKey = CHART_KEYS[0]; enterScreen(); return !!state.screen;"): res["faults"].append("the Character screen was not entered")',
                                    'if f.get("color") is not (not model_off): faults.append(',
                                    "if v is not None and first[\"at\"][i] is not None and abs(v - first[\"at\"][i]) > 0.5: faults.append(",

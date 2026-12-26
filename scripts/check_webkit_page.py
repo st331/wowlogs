@@ -19,18 +19,29 @@ Safari shows). Two things showed without it on the day the scrollbar's room was 
 The page's scrollbar is always there now (html{overflow-y:scroll}) and the page's own one has a track of the page's
 colour (body::-webkit-scrollbar-track). This check loads the page in WebKitGTK, one process a load, as two engines
 (one that knows scrollbar-color, one with that property switched off), with the system's scrollbars always shown and
-lying over the page, in three windows, and on the test realm where the site publishes it: 14 loads without the
-compositor, and 6 more with it (both engines, the three windows, scrollbars always shown). Each load takes the top
-bar check's walk: the page as it opens, the Data Table opened and folded, a Spec Frame opened and closed, the
-Character screen, each of its tabs, and back. At every step it holds:
+lying over the page, in four windows (1440x900, where a rule for small windows would show, among them), and on the
+test realm where the site publishes it: 18 loads without the compositor, and 8 more with it (both engines, the four
+windows, scrollbars always shown). Each load takes the top bar check's walk and more: the page as it opens, the
+Data Table opened and folded, a Spec Frame opened and closed, the lens popover opened and closed, the Character
+screen, each of its tabs, and back; then Compare: Time switched on, the Character screen under it, and off again.
+At every step it holds:
   - the lens group, the lens readout, the Archon chip, the dungeon chip, the Live | PTR switch, the Compare group,
     the Compare segment and the bar's right edge stand within 0.5 px of where they stood as the page opened;
   - the scrollbar's room (the window's width less the root's box) is the same number of px;
   - every pixel of that room, read off the screen, is of the page's scrollbar colours: no darker than the page's
-    ground (--bg0) and no more than 60 above it a channel (the thumb is 34 above it, 46 under the pointer, and the
-    hairline GTK's own scrollbar draws down its edge 38; the white stood 231 above it, the black 24 below, and the
-    grey of GTK's window, which shows with the compositor in a kept room never painted, 222 above);
+    ground (--bg0) and no more than 60 above it a channel (the thumb is 34 above it, and the hairline GTK's own
+    scrollbar draws down its edge 38; the white stood 231 above it, the black 24 below, and the grey of GTK's window,
+    which shows with the compositor in a kept room never painted, 222 above). The pointer is kept off the scrollbar:
+    under it the page's own thumb is 46 above the ground and GTK's 118, and GTK's is black while pressed;
+  - without the compositor, on a step too short to scroll, the room is the page's ground itself (within 3 a
+    channel; the first column, GTK's hairline, aside), and on a step that scrolls a thumb is drawn in it. With the
+    compositor GTK draws a thumb the whole length of a page too short to scroll, and a picture off the screen may
+    lag a step, so there the colours alone are held;
   - the page does not scroll sideways, and raised no error.
+And over a load: where the system's scrollbars are always shown a room is taken, and where the engine draws the
+page's own scrollbar it is that scrollbar's 10 px; and on the long page of the Data Table, scrolled 400 px, the top
+bar stays at the window's top and the strip under it stays under it (with the root's overflow set, any overflow
+on body would make body their scroller and they would scroll away).
 A load in which the page neither begins nor ceases to scroll judges nothing of the bar; one at least must.
 
 WebKitGTK is WebKit's engine with GTK's scrollbars, not Safari on a Mac: what the Mac's own scrollbar looks like is
@@ -44,9 +55,10 @@ import json, os, subprocess, sys, tempfile, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 ENGINES = (("knows scrollbar-color", []), ("does not know scrollbar-color", ["CSSScrollbarColor"]))
-WINDOWS = ((1920, 1080), (1920, 1400), (2560, 1440))
+WINDOWS = ((1920, 1080), (1920, 1400), (2560, 1440), (1440, 900))
 NAMES = ("the lens group", "the lens readout", "the Archon chip", "the ⚖ chip", "the switch", "the Compare group", "the Compare segment", "the bar's right edge")
-ABOVE = 60   # a channel above the page's ground: the thumb is 34, under the pointer 46, the edge of GTK's own scrollbar 38; white is 231
+ABOVE = 60   # a channel above the page's ground: the thumb is 34, the edge of GTK's own scrollbar 38; white is 231, GTK's window 222
+LIT = 20     # a channel above the ground from which a pixel counts as a thumb's
 
 POS = r"""
 const de = document.documentElement;
@@ -118,14 +130,16 @@ def one(cfg):
         if p["room"] > 0:   # the room's pixels as the screen holds them
             pb = Gdk.pixbuf_get_from_window(win.get_window(), W - p["room"], 0, p["room"], H)
             px, rs, nc = pb.get_pixels(), pb.get_rowstride(), pb.get_n_channels()
-            hi = [g + ABOVE for g in ground]; off = 0; eg = None
+            hi = [g + ABOVE for g in ground]; off = 0; eg = None; lit = 0
+            idle = not cfg["compositor"] and not p["scrolls"]   # there the room is the ground itself, GTK's hairline aside
             for y in range(H):
                 for xx in range(p["room"]):
                     o = y * rs + xx * nc; c = (px[o], px[o + 1], px[o + 2])
-                    if any(c[k] < ground[k] - 3 or c[k] > hi[k] for k in range(3)):
+                    if (any(abs(c[k] - ground[k]) > 3 for k in range(3)) if idle and xx else any(c[k] < ground[k] - 3 or c[k] > hi[k] for k in range(3))):
                         off += 1
                         if eg is None: eg = "rgb(%d,%d,%d) at %d,%d" % (c + (W - p["room"] + xx, y))
-            p["px"] = p["room"] * H; p["off"] = off; p["eg"] = eg
+                    if xx and c[0] >= ground[0] + LIT: lit += 1
+            p["px"] = p["room"] * H; p["off"] = off; p["eg"] = eg; p["idle"] = idle; p["lit"] = lit
         res["steps"].append([name, p])
 
     def main():
@@ -147,10 +161,17 @@ def one(cfg):
                 composited: matchMedia('(-webkit-transform-3d)').matches, switch: !document.getElementById('srcseg').hidden };""")
             res["facts"] = f; g = f["ground"]
             step("as it opens", g)
-            for name in ("the Data Table opened", "folded again"):
-                js("document.querySelector('.sec[data-sec=\"breakdown\"]').click(); return 1;"); step(name, g)
+            js("document.querySelector('.sec[data-sec=\"breakdown\"]').click(); return 1;"); step("the Data Table opened", g)
+            # the long page scrolled: the sticky bars stay with the window
+            res["sticky"] = js("""scrollTo({ top: 400, left: 0, behavior: 'instant' }); await new Promise(r => setTimeout(r, 250));
+              const b = document.getElementById('lensbar').getBoundingClientRect(), s = document.getElementById('strip').getBoundingClientRect();
+              const o = { y: Math.round(scrollY), bar: +b.top.toFixed(2), strip: +(s.top - b.bottom).toFixed(2), shown: s.height > 0 };
+              scrollTo({ top: 0, left: 0, behavior: 'instant' }); await new Promise(r => setTimeout(r, 150)); return o;""")
+            js("document.querySelector('.sec[data-sec=\"breakdown\"]').click(); return 1;"); step("folded again", g)
             js("openFrame(CHART_KEYS[1]); return 1;"); step("a Spec Frame opened", g)
             js("closeFrame(); return 1;"); step("closed", g)
+            for name in ("the lens popover opened", "the lens popover closed"):
+                js("document.getElementById('lens-read').click(); return 1;"); step(name, g)
             # the owner's own case is the rankings to the Character screen: a load that does not reach it has not looked
             if not js("state.frameKey = CHART_KEYS[0]; enterScreen(); return !!state.screen;"): res["faults"].append("the Character screen was not entered")
             else:
@@ -160,17 +181,24 @@ def one(cfg):
                 for t in js("return [...document.querySelectorAll('#cs-tabs button')].filter(b => b.getClientRects().length && !b.classList.contains('on')).map(b => b.dataset.t);"):
                     js("const b = [...document.querySelectorAll('#cs-tabs button')].find(b => b.dataset.t === %s); if (b) b.click(); return 1;" % json.dumps(t)); step("its tab " + t, g)
                 js("exitScreen(); return 1;"); step("back on the rankings", g)
+                # Compare: Time, where the source holds two resets to compare (the button is drawn and can be pressed)
+                press = "const b = document.querySelector('#cmpseg button[data-a=\"%s\"]'); if (!b || !b.getClientRects().length || b.disabled) return false; b.click(); return true;"
+                if js(press % "time"):
+                    step("Compare: Time on", g)
+                    js("state.frameKey = CHART_KEYS[0]; enterScreen(); return 1;"); wait(600); step("the Character screen under it", g)
+                    js("exitScreen(); return 1;"); js(press % "off"); step("back, Compare off", g)
         except Exception as e:
             res["faults"].append("the load did not finish: " + str(e)[:300])
         return finish()
 
     win.show_all(); win.move(0, 0); win.resize(W, H)
+    Gdk.Display.get_default().get_default_seat().get_pointer().warp(win.get_screen(), 5, H - 5)   # off the scrollbar, on nothing that answers a pointer
     GLib.timeout_add(300, main)
     GLib.timeout_add_seconds(420, lambda: (res["faults"].append("the load did not finish in 420 s"), finish())[1])
     Gtk.main()
 
 
-def judge(r, model_off, compositor):
+def judge(r, model_off, compositor, overlay):
     """The faults of one load and whether it judged the bar (the page began or ceased to scroll in it)."""
     faults = list(r["faults"]); st = r["steps"]
     if not st: return faults or ["nothing was measured"], 0, None
@@ -183,10 +211,16 @@ def judge(r, model_off, compositor):
             if v is not None and first["at"][i] is not None and abs(v - first["at"][i]) > 0.5: faults.append("%s: %s at %s, was at %s" % (name, NAMES[i], v, first["at"][i]))
     rooms = sorted(set(p["room"] for _, p in st))
     if len(rooms) > 1: faults.append("the scrollbar's room is " + " and ".join(map(str, rooms)) + " px in turn")
+    elif model_off and rooms != [10]: faults.append("the page's own scrollbar takes %d px, not its 10" % rooms[0])
+    elif not overlay and rooms == [0]: faults.append("no room is taken for a scrollbar though the system's are always shown: none is drawn")
     for name, p in st:
         if p["over"] > 0: faults.append("%s: the page scrolls %d px sideways" % (name, p["over"]))
-        if p.get("off"): faults.append("%s: %d of %d px of the scrollbar's room are not of the page's scrollbar colours, the first %s" % (name, p["off"], p["px"], p["eg"]))
+        if p.get("off"): faults.append("%s: %d of %d px of the scrollbar's room are not %s, the first %s" % (name, p["off"], p["px"], "the page's ground, on a screen too short to scroll" if p.get("idle") else "of the page's scrollbar colours", p["eg"]))
+        if p["room"] and p["scrolls"] and not compositor and not p.get("lit"): faults.append(name + ": the page scrolls and no thumb is drawn in the scrollbar's room")
         for e in p["errs"]: faults.append(name + ": the page raised " + e)
+    k = r.get("sticky")
+    if not k: faults.append("the sticky bars were not looked at")
+    elif k["y"] > 0 and (abs(k["bar"]) > 0.5 or (k["shown"] and abs(k["strip"]) > 0.5)): faults.append("on the long page scrolled %d px the top bar stands at %s px and the strip %s px under it: they do not stay with the window" % (k["y"], k["bar"], k["strip"]))
     answered = sorted(set(o["host"] for o in r["outside"] if o["answered"]))
     if answered: faults.append("a host other than the site's answered: " + ", ".join(answered))
     flips = sum(1 for i in range(1, len(st)) if st[i][1]["scrolls"] != st[i - 1][1]["scrolls"])
@@ -234,7 +268,7 @@ def main():
     with ThreadPoolExecutor(max_workers=int(os.environ.get("JOBS") or 4)) as ex: results = list(ex.map(run, range(len(loads))))
     fails = judged = 0
     for (ei, overlay, W, H, src, comp), r in zip(loads, results):
-        faults, flips, rooms = judge(r, ENGINES[ei][1], comp)
+        faults, flips, rooms = judge(r, ENGINES[ei][1], comp, overlay)
         what = "%s, a WebKit that %s, drawn %s its compositor, the system's scrollbars %s, %dx%d" % (src or "live", ENGINES[ei][0], "with" if comp else "without", "lying over the page" if overlay else "always shown", W, H)
         if faults: fails += 1
         elif flips: judged += 1
