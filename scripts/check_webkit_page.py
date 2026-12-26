@@ -4,15 +4,23 @@
     python3 scripts/check_webkit_page.py <site URL>
 
 The owner reads the page in Safari (2026-12-26: "I use Safari"), and the other browser checks drive Chromium, which
-cannot show what WebKit draws. Two things it drew wrong on the day the scrollbar's room was first kept:
-  - with scrollbar-gutter:stable, WebKit kept the room and painted nothing in it (its bug 282941): black from top to
-    bottom beside the bar on every screen too short to scroll, where the system's scrollbars are always shown;
-  - a WebKit that does not know scrollbar-color (Safari before 26.2) draws the page's own 10 px scrollbar, and under
-    it paints its window's white: white through the clear track on every long page.
+cannot show what WebKit draws. WebKit is drawn here in two ways: WITHOUT its compositor (hardware acceleration
+off), where what the engine leaves unpainted shows the same way every time, and WITH it, as Safari always draws
+(the first pictures of the day were all taken without it, and two of the three things they showed are not what
+Safari shows). Two things showed without it on the day the scrollbar's room was first kept:
+  - with scrollbar-gutter:stable, WebKit kept the room and did not paint it (its bug 282941): black from top to
+    bottom beside the bar on every screen too short to scroll, where the system's scrollbars are always shown.
+    With its compositor, as Safari draws, the same room went on showing the scrollbar of the screen before, thumb
+    and all: a picture nobody redraws, in the page's own colours, which no rule about colours can tell from a
+    scrollbar. The black is that fault where it can be seen;
+  - a WebKit that does not know scrollbar-color (Safari before 26.2) draws the page's own 10 px scrollbar, and
+    without its compositor paints its window's white under it: white through the clear track on every long page.
+    With its compositor the page's ground shows there, so this one is no fault in Safari; it is held all the same.
 The page's scrollbar is always there now (html{overflow-y:scroll}) and the page's own one has a track of the page's
 colour (body::-webkit-scrollbar-track). This check loads the page in WebKitGTK, one process a load, as two engines
 (one that knows scrollbar-color, one with that property switched off), with the system's scrollbars always shown and
-lying over the page, in three windows, and on the test realm where the site publishes it. Each load takes the top
+lying over the page, in three windows, and on the test realm where the site publishes it: 14 loads without the
+compositor, and 6 more with it (both engines, the three windows, scrollbars always shown). Each load takes the top
 bar check's walk: the page as it opens, the Data Table opened and folded, a Spec Frame opened and closed, the
 Character screen, each of its tabs, and back. At every step it holds:
   - the lens group, the lens readout, the Archon chip, the dungeon chip, the Live | PTR switch, the Compare group,
@@ -20,12 +28,14 @@ Character screen, each of its tabs, and back. At every step it holds:
   - the scrollbar's room (the window's width less the root's box) is the same number of px;
   - every pixel of that room, read off the screen, is of the page's scrollbar colours: no darker than the page's
     ground (--bg0) and no more than 60 above it a channel (the thumb is 34 above it, 46 under the pointer, and the
-    hairline GTK's own scrollbar draws down its edge 38; the white stood 231 above it and the black 24 below);
+    hairline GTK's own scrollbar draws down its edge 38; the white stood 231 above it, the black 24 below, and the
+    grey of GTK's window, which shows with the compositor in a kept room never painted, 222 above);
   - the page does not scroll sideways, and raised no error.
 A load in which the page neither begins nor ceases to scroll judges nothing of the bar; one at least must.
 
 WebKitGTK is WebKit's engine with GTK's scrollbars, not Safari on a Mac: what the Mac's own scrollbar looks like is
-not seen here. PAGE=<file> loads that index.html in place of the site's. JOBS=<n> loads at a time (4).
+not seen here (with its compositor GTK's draws a thumb the whole length of a page too short to scroll; without it,
+the track alone). PAGE=<file> loads that index.html in place of the site's. JOBS=<n> loads at a time (4).
 Needs xvfb-run and a python with gi, GTK 3 and WebKit2 4.1 (apt: xvfb gir1.2-gtk-3.0 gir1.2-webkit2-4.1);
 WEBKIT_PYTHON=<path> names it if it is not this one, python3.12 or python3. Requests leave for the site's own host
 only. Exit 0 when every load holds, 1 when one does not or the check could not run, 2 on a bad call.
@@ -55,13 +65,14 @@ def one(cfg):
     from gi.repository import Gtk, Gdk, GLib, WebKit2
     W, H = cfg["W"], cfg["H"]
     res = {"webkit": "%d.%d.%d" % (WebKit2.get_major_version(), WebKit2.get_minor_version(), WebKit2.get_micro_version()), "steps": [], "faults": [], "outside": []}
+    Policy = WebKit2.HardwareAccelerationPolicy
     Gtk.Settings.get_default().set_property("gtk-overlay-scrolling", bool(cfg["overlay"]))
     host = urllib.parse.urlsplit(cfg["url"]).hostname
     ctx = WebKit2.WebContext.new_ephemeral()
     # every host but the site's goes to an address nothing listens on
     ctx.get_website_data_manager().set_network_proxy_settings(WebKit2.NetworkProxyMode.CUSTOM, WebKit2.NetworkProxySettings.new("http://127.0.0.1:9", [host]))
     st = WebKit2.Settings()
-    st.set_hardware_acceleration_policy(WebKit2.HardwareAccelerationPolicy.NEVER)
+    st.set_hardware_acceleration_policy(Policy.ALWAYS if cfg["compositor"] else Policy.NEVER)
     feats = WebKit2.Settings.get_all_features(); found = set()
     for i in range(feats.get_length()):
         f = feats.get(i)
@@ -133,7 +144,7 @@ def one(cfg):
             wait(1800)
             f = js("""const c = document.createElement('i'); c.style.color = 'var(--bg0)'; document.body.appendChild(c); const g = getComputedStyle(c).color; c.remove();
               return { ground: g.match(/\\d+/g).slice(0, 3).map(Number), color: CSS.supports('scrollbar-color', 'auto'), oy: getComputedStyle(document.documentElement).overflowY,
-                switch: !document.getElementById('srcseg').hidden };""")
+                composited: matchMedia('(-webkit-transform-3d)').matches, switch: !document.getElementById('srcseg').hidden };""")
             res["facts"] = f; g = f["ground"]
             step("as it opens", g)
             for name in ("the Data Table opened", "folded again"):
@@ -159,12 +170,13 @@ def one(cfg):
     Gtk.main()
 
 
-def judge(r, model_off):
+def judge(r, model_off, compositor):
     """The faults of one load and whether it judged the bar (the page began or ceased to scroll in it)."""
     faults = list(r["faults"]); st = r["steps"]
     if not st: return faults or ["nothing was measured"], 0, None
     f = r.get("facts") or {}
     if f.get("color") is not (not model_off): faults.append("this engine " + ("knows" if f.get("color") else "does not know") + " scrollbar-color: not the engine the load was to be")
+    if f.get("composited") is not compositor: faults.append("this load drew " + ("with" if f.get("composited") else "without") + " the compositor: not the way it was to draw")
     first = st[0][1]
     for name, p in st[1:]:
         for i, v in enumerate(p["at"]):
@@ -201,25 +213,29 @@ def main():
     for ei, (ename, off) in enumerate(ENGINES):
         for overlay in (False, True):
             for W, H in WINDOWS:
-                loads.append((ei, overlay, W, H, ""))
-        if offered: loads.append((ei, False, 1920, 1080, "ptr"))
+                loads.append((ei, overlay, W, H, "", False))
+        if offered: loads.append((ei, False, 1920, 1080, "ptr", False))
+    for ei, (ename, off) in enumerate(ENGINES):   # and as Safari draws: with the compositor, where a room is to be kept
+        for W, H in WINDOWS:
+            loads.append((ei, False, W, H, "", True))
     tmp = tempfile.mkdtemp(prefix="webkit_check_")
 
     def run(i):
-        ei, overlay, W, H, src = loads[i]
+        ei, overlay, W, H, src, comp = loads[i]
         out = os.path.join(tmp, "%d.json" % i)
-        cfg = {"url": base + "index.html" + ("?src=" + src if src else ""), "W": W, "H": H, "overlay": overlay, "off": ENGINES[ei][1], "out": out, "page": os.environ.get("PAGE") or None}
-        try:
-            subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 2600x1500x24", py, os.path.abspath(__file__), "--one", json.dumps(cfg)], capture_output=True, timeout=600)
+        cfg = {"url": base + "index.html" + ("?src=" + src if src else ""), "W": W, "H": H, "overlay": overlay, "off": ENGINES[ei][1], "compositor": comp, "out": out, "page": os.environ.get("PAGE") or None}
+        try:   # the compositor draws by software here: no graphics card is asked for
+            subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 2600x1500x24 +extension GLX", py, os.path.abspath(__file__), "--one", json.dumps(cfg)],
+                           capture_output=True, timeout=600, env=dict(os.environ, LIBGL_ALWAYS_SOFTWARE="1"))
             with open(out) as f: return json.load(f)
         except Exception as e:
             return {"faults": ["the load did not run: " + str(e)[:200]], "steps": [], "outside": [], "webkit": "?"}
 
     with ThreadPoolExecutor(max_workers=int(os.environ.get("JOBS") or 4)) as ex: results = list(ex.map(run, range(len(loads))))
     fails = judged = 0
-    for (ei, overlay, W, H, src), r in zip(loads, results):
-        faults, flips, rooms = judge(r, ENGINES[ei][1])
-        what = "%s, a WebKit that %s, the system's scrollbars %s, %dx%d" % (src or "live", ENGINES[ei][0], "lying over the page" if overlay else "always shown", W, H)
+    for (ei, overlay, W, H, src, comp), r in zip(loads, results):
+        faults, flips, rooms = judge(r, ENGINES[ei][1], comp)
+        what = "%s, a WebKit that %s, drawn %s its compositor, the system's scrollbars %s, %dx%d" % (src or "live", ENGINES[ei][0], "with" if comp else "without", "lying over the page" if overlay else "always shown", W, H)
         if faults: fails += 1
         elif flips: judged += 1
         tale = ", ".join(name + (" (scrolls)" if p["scrolls"] else " (does not scroll)") for name, p in r["steps"])

@@ -953,19 +953,23 @@ px, and with a lens saved at 1471-1543 and 1581-1656 px.) Run it after any chang
 
 `python3 scripts/check_webkit_page.py <site URL>` loads the page in WebKit, Safari's engine, which
 the owner reads the page in (2026-12-26: "I use Safari") and the other browser checks, driving
-Chromium, cannot show. Fourteen loads in WebKitGTK, one process each: an engine that knows
+Chromium, cannot show. Twenty loads in WebKitGTK, one process each: an engine that knows
 `scrollbar-color` and one with it switched off (Safari before 26.2, which draws the page's own
 scrollbar), the system's scrollbars always shown and lying over the page, three windows, and the
-test realm where published. Each takes the bar check's walk, and at every step the bar stands
+test realm where published, drawn without WebKit's compositor (14 loads) and, scrollbars always
+shown, with it, as Safari always draws (6). Each takes the bar check's walk, and at every step the bar stands
 where it stood, the scrollbar's room is the same number of px, and every pixel of that room, read
 off the screen, is of the page's scrollbar colours. It fails on the page of 2026-12-25 (the bar
-moves 21 px, or 10) and on the page as first repaired with `scrollbar-gutter:stable`, in whose
-kept room WebKit paints nothing: the strip stood black beside the bar, and white under the page's
-own scrollbar. WebKitGTK is WebKit with GTK's scrollbars, not Safari on a Mac: the Mac's own
-scrollbar is not seen here. Needs `xvfb-run` and a python with gi, GTK 3 and WebKit2 4.1 (apt:
+moves 21 px, or 10) and on the page as first repaired with `scrollbar-gutter:stable`, whose kept
+room WebKit does not paint (13 loads of 20). Without the compositor that room is black every
+time and the window's white shows under the page's own scrollbar; with it the room is the grey
+of GTK's window where the page opens too short to scroll and a leftover picture of the last
+scrollbar after a screen that scrolled, and the white does not show at all. WebKitGTK is WebKit
+with GTK's scrollbars, not Safari on a Mac: the Mac's own scrollbar is not seen here. Needs
+`xvfb-run` and a python with gi, GTK 3 and WebKit2 4.1 (apt:
 `xvfb gir1.2-gtk-3.0 gir1.2-webkit2-4.1`; `WEBKIT_PYTHON=<path>` if it is not `python3.12` or
 `python3`). `PAGE=site/index.html` loads the working tree's page against the site's data. About
-two minutes. Run it after any change to the scrollbar's rules or to the top bar.
+three minutes. Run it after any change to the scrollbar's rules or to the top bar.
 
 `PLAYWRIGHT=$PWD/scripts/webkit_shim.js node scripts/check_text_overlap.js <site URL>` runs that
 check in WebKit instead of Chromium, and so for `check_bar_page.js` and `check_dn_oracle.js`, the

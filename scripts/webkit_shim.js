@@ -76,7 +76,11 @@ class Page {
       evaluate: (fn, arg) => page.evaluate('(([s, n, a]) => { const all = [...document.querySelectorAll(s)]; return (' + src(fn) + ')(all[n < 0 ? all.length + n : n], a); })(' + JSON.stringify([sel, n, arg === undefined ? null : arg]) + ')') });
     return mk(0); }
   async screenshot(o) { await this._call('shot', { path: o.path }); }
-  async close() { if (this._started && !this._closed) { try { await this._call('close'); } catch (e) {} this._closed = true; try { this._p.stdin.end(); } catch (e) {} await sleep(50); try { this._p.kill(); } catch (e) {} } }
+  // the driver ends its window on 'close' and xvfb-run then takes its display down: wait for that (killed at once,
+  // xvfb-run left its Xvfb behind, one a page)
+  async close() { if (this._started && !this._closed) { const gone = new Promise(r => this._p.once('exit', r));
+    try { await this._call('close'); } catch (e) {} this._closed = true; try { this._p.stdin.end(); } catch (e) {}
+    if (await Promise.race([gone.then(() => false), sleep(5000).then(() => true)])) { try { this._p.kill(); } catch (e) {} } } }
 }
 class Context {
   constructor(b, o) { this._b = b; this._o = o || {}; this._pages = []; this._inits = []; }

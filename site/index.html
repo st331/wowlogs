@@ -44,13 +44,18 @@
 /* The page's scrollbar is always there, so its room is always kept, whether the page is long enough to scroll or
    not. At 1920x1080 the rankings scroll and the Character screen does not, and the top bar's right half (the
    Live | PTR switch, the Compare group) stood a scrollbar's width further right there; at 2560x1440 opening a
-   section moved it that far left (owner, 2026-12-26: "Fix bar shift"). On a page too short to scroll the browser
-   draws the scrollbar idle: its track in the page's colour and no thumb. Where the browser's own scrollbars lie over
-   the page (a touch screen; a Mac with a trackpad) there is no room to keep and nothing is drawn.
+   section moved it that far left (owner, 2026-12-26: "Fix bar shift"). On a page too short to scroll each browser
+   draws its scrollbar idle in its own way: Chromium the track and two arrow marks, GTK's WebKit a thumb the whole
+   length, the page's own scrollbar (below) its track alone. Where the browser's own scrollbars lie over the page (a
+   touch screen; a Mac with a trackpad) there is no room to keep and nothing is drawn.
+   The second colour of scrollbar-color is the page's ground and stays the colour body is filled with: Safari on
+   macOS 26 does not paint the track in it (WebKit bug 314751, closed as not to be fixed: the Mac's scrollbar has
+   no track of its own to colour), so the room shows the colour WebKit keeps behind the page, which is body's.
    Not scrollbar-gutter:stable, which kept the room for half a day (owner, the same day: "I use Safari"): WebKit keeps
-   that room and paints nothing in it (its bug 282941). In WebKit 2.52.6 with scrollbars always shown the strip stood
-   black beside the bar on every screen too short to scroll; a scrollbar that is there paints its own track, in that
-   engine and in Chromium. Measured in WebKitGTK, which is Safari's engine and not Safari on a Mac. */
+   that room and does not paint it (its bug 282941). In WebKitGTK 2.52.6 with scrollbars always shown, a screen too
+   short to scroll went on showing the scrollbar of the screen before it, thumb and all, a picture nobody redraws;
+   drawn without its compositor (as Safari never draws) the same strip stood black. A scrollbar that is there is the
+   engine's own to draw. Measured in WebKitGTK, which is Safari's engine and not Safari on a Mac. */
 html{scrollbar-color:#3A362E var(--bg0); overflow-y:scroll}
 body{color:var(--ink); font:16px/1.5 var(--font);
   -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
@@ -68,11 +73,12 @@ button,input,select{font-family:inherit}
 ::-webkit-scrollbar-track{background:transparent}
 ::-webkit-scrollbar-corner{background:transparent}
 /* The five rules above draw the scrollbars of a browser that does not know scrollbar-color (Safari before 26.2, or on
-   a macOS before 26), 10 px wide and never lying over the page. Under the page's own scrollbar WebKit paints its
-   window's colour, white, not the page's: through the clear track it stood white beside the thumb on every long
-   page, and a page too short to scroll would be a white strip from top to bottom. WebKit reads the parts of the
-   page's own scrollbar from body, not from html (WebKitGTK 2.52.6 with scrollbar-color switched off: the rule on
-   html left the strip white, the rule on body coloured it). */
+   a macOS before 26), 10 px wide and never lying over the page. A WebKit that draws without its compositor paints
+   its window's white under the page's own scrollbar: through the clear track that stood white beside the thumb on
+   every long page and from top to bottom of a page too short to scroll. With its compositor, as Safari draws, the
+   page's ground shows there and the rule below changes nothing. WebKit reads the parts of the page's own scrollbar
+   from body, not from html (WebKitGTK 2.52.6 with scrollbar-color switched off: the rule on html left the strip
+   white, the rule on body coloured it). */
 body::-webkit-scrollbar-track, body::-webkit-scrollbar-corner{background:var(--bg0)}
 
 /* ============ sticky Lens Bar — §GG glass (solid fallback below) ============ */

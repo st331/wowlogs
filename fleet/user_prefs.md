@@ -1321,7 +1321,9 @@
     - Where the browser's own scrollbars lie over the page (a touch screen; a Mac with a
       trackpad) there is no room to keep, nothing is drawn, and nothing changes there.
     - Safari before 26.2 does not know `scrollbar-color` and draws the page's own 10 px
-      scrollbar, always there too. Its track is the page's colour: WebKit paints white under it.
+      scrollbar, always there too. Its track is the page's colour: a WebKit that draws without
+      its compositor paints white under it (Safari does not draw that way and shows the page's
+      ground there either way).
 
 58. **THE OWNER READS THE PAGE IN SAFARI (2026-12-26: "I use Safari", their answer to "Do you read
     the page in Safari on a Mac?").** Every browser check until that day drove Chromium. What
@@ -1332,6 +1334,11 @@
     - WebKitGTK is that engine with GTK's scrollbars and FreeType's glyphs. It is not Safari on
       a Mac. What only a Mac can show is said to the owner as not seen, and asked of them when
       it matters; it is never reported as checked.
+    - Safari always draws with its compositor. What WebKit paints is looked at with the
+      compositor on before it is believed: the first pictures of 2026-12-26 were taken without
+      it and showed a black strip and a white one that Safari would not show.
     - Which Safari, and whether their Mac always shows scrollbars, the owner has not said. Both
       engines and both scrollbar settings are held to the same rule, so the page does not
       depend on the answer.
+    - On macOS 26 and later Safari paints no track for the page's scrollbar; its room shows the
+      colour behind the page. The scrollbar's second colour and body's ground stay one colour.

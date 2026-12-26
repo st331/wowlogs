@@ -762,6 +762,7 @@ assert _re.search(r"^html\{scrollbar-color:#3A362E var\(--bg0\); overflow-y:scro
 assert not _re.search(r"scrollbar-gutter\s*:", _rules) and "scrollbarGutter" not in html and "@supports not (scrollbar-color" not in html, "no rule keeps an empty room for the scrollbar: WebKit paints nothing in it"
 assert [_v for _l in _rules.split("\n") if _re.match(r"\s*(html|:root)\b[^{]*\{", _l) for _v in _re.findall(r"overflow(?:-[xy])?\s*:\s*([a-z]+)", _l)] == ["scroll"] and "documentElement.style.overflow" not in html, "one rule on the root sets its overflow, and nothing takes the scrollbar away again"
 assert "\n::-webkit-scrollbar{width:10px; height:10px}\n" in html and "\nbody::-webkit-scrollbar-track, body::-webkit-scrollbar-corner{background:var(--bg0)}\n" in html, "a browser that does not know scrollbar-color (Safari before 26.2) draws the page's own 10 px scrollbar, and WebKit paints its window's white under it: its track and corner are the page's colour, on body, where WebKit reads them"
+assert "\nbody{color:var(--ink); font:16px/1.5 var(--font);\n" in html and "    var(--bg0);\n  background-attachment:fixed}\n" in html and "theme-color" not in html, "the scrollbar's second colour is the colour body is filled with: Safari on macOS 26 paints no track of its own (WebKit bug 314751), and the scrollbar's room there shows the colour WebKit keeps behind the page"
 assert "documentElement.clientWidth" not in html and "const view=document.documentElement.getBoundingClientRect().right-VIEW_PAD;" in html, "the chart fits its rows to the root's own box, which ends where the scrollbar's room begins in every engine (where a room is kept with no scrollbar in it, Chromium's clientWidth counts that room, 15 px the content does not have)"
 # The checks' own statements, not their remarks: each line below is code that does the measuring, and the old measure
 # must be gone from the code (a phrase kept in a comment held the first form of these pins, found by review)
@@ -796,7 +797,10 @@ for _src, _name, _lines in (
     (_wk, "check_webkit_page.py", ('ENGINES = (("knows scrollbar-color", []), ("does not know scrollbar-color", ["CSSScrollbarColor"]))',
                                    "WINDOWS = ((1920, 1080), (1920, 1400), (2560, 1440))", "ABOVE = 60 ",
                                    'Gtk.Settings.get_default().set_property("gtk-overlay-scrolling", bool(cfg["overlay"]))',
-                                   "for overlay in (False, True):", 'if offered: loads.append((ei, False, 1920, 1080, "ptr"))',
+                                   "for overlay in (False, True):", 'loads.append((ei, overlay, W, H, "", False))', 'if offered: loads.append((ei, False, 1920, 1080, "ptr", False))',
+                                   'loads.append((ei, False, W, H, "", True))', 'st.set_hardware_acceleration_policy(Policy.ALWAYS if cfg["compositor"] else Policy.NEVER)',
+                                   "composited: matchMedia('(-webkit-transform-3d)').matches,", 'if f.get("composited") is not compositor: faults.append(',
+                                   'env=dict(os.environ, LIBGL_ALWAYS_SOFTWARE="1"))',
                                    'if found != set(cfg["off"]): res["faults"].append(',
                                    'pb = Gdk.pixbuf_get_from_window(win.get_window(), W - p["room"], 0, p["room"], H)',
                                    "hi = [g + ABOVE for g in ground]; off = 0; eg = None",
