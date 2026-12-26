@@ -25,7 +25,9 @@ px). The tags are placed by the same measure now, before the inside texts:
   * every tag is drawn when every row holds its own inside the window, less its scrollbar and a margin;
   * else none is drawn: all or none, so a row without a tag never reads as a spec with no dungeon to name;
   * a row that leaves the window without a tag is not the tags' doing and hides none;
-  * the tags are measured drawn each time, so a chart whose tags are hidden gets them back when there is room.
+  * the tags are measured drawn each time, so a chart whose tags are hidden gets them back when there is room;
+  * the window's edge is the root's own box: the page keeps the scrollbar's room on a page too short to scroll
+    (html{scrollbar-gutter}, 2026-12-26), and there Chromium's clientWidth counts that room.
 
 The widths are a browser's, so this file stands a chart of plain objects in for the page's elements and gives them
 the widths; scripts/check_text_overlap.js holds the same thing in a real browser over the page's views. The two
@@ -86,8 +88,11 @@ const P=JSON.parse(require('fs').readFileSync(process.argv[2],'utf8'));
 %(FIT)s
 let CHART=null;
 function $(id){ return id==="chart"?CHART:null }
-// the window less its scrollbar: what document.documentElement.clientWidth is in a browser
-const document={documentElement:{get clientWidth(){ return CHART.c.view }}};
+// the right edge the page's content has: the root's own box, which is what fitInlays reads. clientWidth answers 15 px
+// more here, as Chromium's does where the scrollbar's room is kept (html{scrollbar-gutter}) and no scrollbar is
+// drawn: a page that read it would fit its rows to an edge the content does not have. The box's width answers 40 px
+// more than its right edge, as on a page scrolled 40 px sideways: the rows are measured from the window's left too
+const document={documentElement:{getBoundingClientRect:()=>({right:CHART.c.view, width:CHART.c.view+40}), get clientWidth(){ return CHART.c.view+15 }}};
 // a chart of plain objects. A row: a bar of a width, its inside text of a width, a value whose own text has a width and
 // which starts where the bar ends, a dungeon tag or none. The value's right edge is what a browser would lay out: its
 // own text, then (when the inside text has been moved after it) the gap and that text, then the tag with its own gap.
@@ -314,6 +319,9 @@ check(traw[3]["notags"] is False and traw[5]["notags"] is False and traw[4]["not
       "with room the tags come back, and go and come again with the window")
 check(RAW["a long row without a tag"][0]["notags"] is False,
       "a row that leaves the window without a tag hides none: the tags that fit stay")
+check("  const view=document.documentElement.getBoundingClientRect().right-VIEW_PAD;\n" in fn("fitInlays") and "documentElement.clientWidth" not in html,
+      "the window's edge is the root's own box, not clientWidth: where the scrollbar's room is kept and no scrollbar is drawn, "
+      "clientWidth counts that room (the stand-in here answers 15 px more, so a page that read it fails the cases above)")
 e = R["the nearer of the two edges"]
 check(places(e[0]) == ["out", "out"] and places(e[1]) == ["out", "off"] and places(e[2]) == ["out", "off"] and places(e[3]) == ["out", "out"],
       f"an inside text goes after its value only inside the nearer of the section's edge and the window's ({[places(x) for x in e]})")

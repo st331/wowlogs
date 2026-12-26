@@ -1300,7 +1300,25 @@
       moves 15 px when the page's scrollbar comes or goes (the rankings to the Character screen
       at 1920x1080), as it did before: keeping the scrollbar's room always would hold it still
       and leave a bare 15 px strip beside the bar on a page too short to scroll, so it was asked
-      of the owner on 2026-12-25 and not done.
+      of the owner on 2026-12-25 and done on their word the day after (#57).
     - The page's checks draw the browser's scrollbars from now on. Playwright hides them unless
       told otherwise, and a page laid out 15 px wider than a reader's is how the bar's second row
       and the rows that left the window went unseen on 2026-12-21.
+
+57. **NOTHING IN THE TOP BAR MOVES WHEN THE PAGE'S SCROLLBAR COMES OR GOES (owner, 2026-12-26: "Fix
+    bar shift", their answer to "Should the top bar stay still when the page's scrollbar
+    disappears?").** The Live | PTR switch and the Compare buttons stood 15 px further right
+    wherever the page was too short to scroll: the Character screen at 1920x1080. What follows is
+    mine:
+    - The page keeps the scrollbar's room always (`html{scrollbar-gutter:stable}`). On a page too
+      short to scroll that room is a bare 15 px strip beside the bar. Said to the owner with the
+      question, before they chose.
+    - It holds for every page and window, not the Character screen at 1920x1080 alone: the same
+      15 px came and went between that screen's own tabs, and at 2560x1440 when a section or a
+      Spec Frame was opened.
+    - Where the browser's own scrollbars lie over the page (a touch screen; Chrome and Firefox on
+      a Mac by default) there is no room to keep, and nothing changes there.
+    - Safari before 26.2 does not know `scrollbar-color` and draws the page's own 10 px scrollbar,
+      for which WebKit keeps no room. There the page keeps that scrollbar always present. This
+      is built from WebKit's source and from a stand-in, never seen in a Safari: said to the
+      owner, who has not said which browser they read the page in.

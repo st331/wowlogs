@@ -65,7 +65,9 @@ const readPane = () => {
     head: ((document.querySelector('#charscreen .sec') || {}).textContent || '').replace(/\s+/g, ' ').trim(),
     thin: ((document.querySelector('#charscreen .cs-thin') || {}).textContent || '').trim(),
     tab: tab ? tab.textContent.replace(/\s+/g, ' ').trim() : null, lit: tab ? tab.classList.contains('on') : false,
-    table: !!document.querySelector('.cs-folio'), scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth };
+    // the page's width against the edge its content has, the root's own box: the page keeps the scrollbar's room
+    // (html{scrollbar-gutter}), and where none is drawn clientWidth counts that room, 15 px the content does not have
+    table: !!document.querySelector('.cs-folio'), scrollW: document.documentElement.scrollWidth, clientW: Math.ceil(document.documentElement.getBoundingClientRect().width) };
 };
 
 (async () => {

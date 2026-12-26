@@ -753,6 +753,50 @@ assert ".bldchip.base .mi,.bldchip.base .htag,.bldchip.base .med i,.bldchip.base
 assert ".bldchip.base .pbtn:focus-visible,.bldchip.base .cbtn:focus-visible{outline-color:#241d0e}" in html, "the base chip's buttons show keyboard focus in the chip's dark ink (the page's gold ring was 1.2:1 on the gold chip)"
 for _f in ("check_text_overlap.js", "check_bar_page.js"):
     assert "ignoreDefaultArgs: ['--hide-scrollbars']" in (ROOT / "scripts" / _f).read_text(encoding="utf-8"), _f + " draws the browser's scrollbars: hidden, as Playwright leaves them, the page is laid out 15 px wider than a reader's, which is how the bar's second row and the rows past the window went unseen"
-print("overlap     : the tooltip above the frame; the frame's mini table and header; Pulse's verdict; the comp link's landing; the pip, the lean tile and the base chip; both browser checks draw scrollbars")
+# the scrollbar's room is kept (owner, 2026-12-26: "Fix bar shift"): the top bar's right half stood 15 px further right
+# wherever the page was too short to scroll (the Character screen at 1920x1080)
+assert _re.search(r"^html\{scrollbar-color:#3A362E var\(--bg0\); scrollbar-gutter:stable\}$", html, _re.M), "the scrollbar's room is kept on a page too short to scroll, so nothing in the top bar moves when the scrollbar comes or goes"
+assert len(_re.findall(r"scrollbar-gutter\s*:", html)) == 1 and "scrollbarGutter" not in html, "one rule keeps the scrollbar's room, on the root, and nothing takes it back"
+assert "\n@supports not (scrollbar-color:auto){ html{overflow-y:scroll} }\n" in html and html.count("overflow-y:scroll") == 1, "a browser that does not know scrollbar-color (Safari before 26.2) draws the page's own 10 px scrollbar, for which WebKit keeps no room: there the scrollbar is always present, and nowhere else"
+assert "documentElement.clientWidth" not in html and "const view=document.documentElement.getBoundingClientRect().right-VIEW_PAD;" in html, "the chart fits its rows to the root's own box: with the scrollbar's room kept and no scrollbar drawn, Chromium's clientWidth counts that room, 15 px the content does not have"
+# The checks' own statements, not their remarks: each line below is code that does the measuring, and the old measure
+# must be gone from the code (a phrase kept in a comment held the first form of these pins, found by review)
+def _code(_f):
+    return "\n".join(_l for _l in (ROOT / "scripts" / _f).read_text(encoding="utf-8").split("\n") if not _l.lstrip().startswith("//"))
+_ov, _bar, _fo, _ta = _code("check_text_overlap.js"), _code("check_bar_page.js"), _code("check_folio_page.js"), _code("check_talent_page.js")
+for _src, _name, _lines in (
+    (_ov, "check_text_overlap.js", ("const de = document.documentElement; const lay = de.getBoundingClientRect().right;",
+                                    "const lim = Math.min(document.getElementById('chart').parentNode.getBoundingClientRect().right, lay - (typeof VIEW_PAD === 'number' ? VIEW_PAD : 0));",
+                                    "scrollTo({ left: 1e6, top: y0, behavior: 'instant' }); r.over = Math.round(scrollX);",
+                                    "r.win = +lay.toFixed(1); r.scrolls = de.scrollHeight > innerHeight;",
+                                    "for (const w of [1440, 1400]) {\n        beat(tag + ' chart in a window ' + w + ' px wide and too tall to scroll'); await page.setViewportSize({ width: w, height: 6000 });",
+                                    "for (let w = 1380; w <= 1460; w += 2) {\n        beat(tag + ' chart, the rows\\' facts in a tall window ' + w + ' px wide'); await page.setViewportSize({ width: w, height: 6000 });",
+                                    "const all = views.concat(narrow, tall),",
+                                    "const sw = all.concat(sweep).filter(v => v.over > 0 || v.end > v.win + 0.5)",
+                                    "const tg = all.concat(sweep).filter(v => v.tags === 'drawn' && v.end > v.win)",
+                                    "const tl = tall.concat(sweep).filter(v => !v.error && !v.scrolls), tb = tl.filter(v => v.over > 0 || (v.tags === 'drawn' && v.end > v.win))",
+                                    "say(tl.length ? !tb.length : null,",
+                                    "if (Date.now() - beatAt > STALL) { console.error('CHECK FAILED TO RUN: the page has not answered for '")),
+    (_bar, "check_bar_page.js", ("if (!bars) { await page.addStyleTag({ content: 'html{scrollbar-gutter:auto}' }); await page.waitForTimeout(100); }",
+                                 "if (!bars && st.room !== 0) bad.push(",
+                                 "for (const src of offered ? ['', 'ptr'] : ['']) for (const [W, H] of [[1920, 1080], [1920, 1400], [2560, 1440]]) await still(src, W, H);",
+                                 "for (const [W, H] of [[1920, 1080], [2560, 1440]]) await still('', W, H, true);",
+                                 "if (moved.length) { fails++; shifted++; } else if (flips) judged++;",
+                                 "if (!judged && !shifted) { fails++;",
+                                 "let notSeen = inScreen ? null : 'the Character screen was not entered';",
+                                 "if (!built) notSeen = 'the Character screen\\'s builds did not arrive in 30 s';",
+                                 "if (notSeen) moved.push(notSeen);",
+                                 "await page.addStyleTag({ content: 'html{scrollbar-color:auto}\\n' + branch });")),
+    (_fo, "check_folio_page.js", ("scrollW: document.documentElement.scrollWidth, clientW: Math.ceil(document.documentElement.getBoundingClientRect().width) };",
+                                  "if (closed.scrollW > closed.clientW) fail(")),
+    (_ta, "check_talent_page.js", ("docW: document.documentElement.scrollWidth, winW: Math.ceil(document.documentElement.getBoundingClientRect().width),",
+                                   "m.docW <= m.winW + 1")),
+):
+    for _l in _lines:
+        assert _l in _src, _name + " no longer holds this statement: " + _l
+for _src, _name in ((_ov, "check_text_overlap.js"), (_fo, "check_folio_page.js"), (_ta, "check_talent_page.js")):
+    assert "documentElement.clientWidth" not in _src.replace("innerWidth - document.documentElement.clientWidth", "") and "de.clientWidth" not in _src and "winW: window.innerWidth" not in _src, _name + " measures the page against the root's box: against clientWidth or the window a page 15 px too wide would pass where the scrollbar's room is kept"
+assert "const TAG_GAP=8, VIEW_PAD=6;" in html, "a row keeps 6 px to the page's edge and a dungeon tag 8 px after its value: the two figures fitInlays reckons with (no test read their values)"
+print("overlap     : the tooltip above the frame; the frame's mini table and header; Pulse's verdict; the comp link's landing; the pip, the lean tile and the base chip; both browser checks draw scrollbars; the scrollbar's room kept")
 
 print("\nPASS")

@@ -38,6 +38,8 @@
 // a reader's is how the rows that leave the window, and the bar's second row, went unseen.
 // PAGE=<file>: serve this local index.html in place of the site's, to check a page before it is deployed.
 // FONTS=<dir>: serve the page's two web fonts from a local copy (fonts.css and the files it names, "/" as "_").
+// A stage that does not answer for 10 minutes (STALL_MIN) ends the check with "CHECK FAILED TO RUN" and status 1: a
+// stalled browser, not a finding.
 // Exit 0 when every probe holds, 1 when one does not, 2 on a bad call. Needs Playwright with Chromium (PLAYWRIGHT=<module
 // path> if it is not resolvable as "playwright"). Requests leave for the site's own host only.
 const fs = require('fs');
@@ -163,15 +165,28 @@ function toolkit(detectSrc) {
       scrollTo(0, keep);
       return { boxes: out.boxes, overlaps: [...out.overlaps], faint: [...out.faint], spills: [...out.spills] };
     },
+    // the row facts alone, without the detector: how far the page scrolls sideways (asked of the page itself), the
+    // page's edge (the root's own box), where the longest row ends, whether the tags are drawn
+    fit() {
+      const de = document.documentElement, lay = de.getBoundingClientRect().right, r = {};
+      { const x0 = scrollX, y0 = scrollY; scrollTo({ left: 1e6, top: y0, behavior: 'instant' }); r.over = Math.round(scrollX); scrollTo({ left: x0, top: y0, behavior: 'instant' }); }
+      r.win = +lay.toFixed(1); r.scrolls = de.scrollHeight > innerHeight;
+      let end = 0, who = ''; for (const v of $$('#chart .bval')) { const x = v.getBoundingClientRect().right; if (x > end) { end = x; who = v.textContent.trim(); } }
+      r.end = +end.toFixed(1); r.who = who.slice(0, 60);
+      r.tags = $$('#chart .dmxtag').length ? (document.getElementById('chart').classList.contains('notags') ? 'none drawn' : 'drawn') : 'no tag';
+      return r;
+    },
     // the chart as it stands: the detector, and the three measures the detector cannot take
     async chart() {
       const r = await T.judge('#chart'); if (r.error) return r;
-      const de = document.documentElement; r.rows = $$('#chart .brow').length; r.wide = [];
+      // the page's right edge is the root's own box: the page keeps the scrollbar's room (html{scrollbar-gutter}),
+      // and where no scrollbar is drawn Chromium's clientWidth counts that room, 15 px the content does not have
+      const de = document.documentElement; const lay = de.getBoundingClientRect().right; r.rows = $$('#chart .brow').length; r.wide = [];
       for (const i of $$('#chart .bbar > .binlay:not(.off):not(.mid)')) { const b = i.parentNode.getBoundingClientRect().width, w = i.getBoundingClientRect().width; if (w + 16 > b + 0.5) r.wide.push('"' + i.textContent + '" (' + w.toFixed(0) + ' px) in a bar of ' + b.toFixed(0) + ' px'); }
       // a tick mark through a text in its bar: a fault wherever the text had another place to stand (a run of the bar
       // clear of the tick, or the room after the value); where it had none the page keeps it in the bar, the lesser fault
       r.ticks = []; r.lost = []; r.nofig = []; r.mids = [];
-      const lim = Math.min(document.getElementById('chart').parentNode.getBoundingClientRect().right, de.clientWidth - (typeof VIEW_PAD === 'number' ? VIEW_PAD : 0));
+      const lim = Math.min(document.getElementById('chart').parentNode.getBoundingClientRect().right, lay - (typeof VIEW_PAD === 'number' ? VIEW_PAD : 0));
       for (const i of $$('#chart .bbar > .binlay:not(.off):not(.mid)')) { const row = i.closest('.brow'), tk = row.querySelector('.btick'); if (!tk) continue;
         const a = i.getBoundingClientRect(), t = tk.getBoundingClientRect(), b = i.parentNode.getBoundingClientRect(); if (!(t.left < a.right - 0.5 && t.right > a.left + 0.5)) continue;
         const run = typeof inlaySpot === 'function' ? inlaySpot(b.width, a.width, [t.left - b.left, t.right - b.left]) >= 0 : true;
@@ -192,7 +207,9 @@ function toolkit(detectSrc) {
         if (getComputedStyle(i).color !== ink3) r.mids.push(who + ' is on the track in ' + getComputedStyle(i).color + ', not the page\'s ink for a text beside a value (' + ink3 + ')'); }
       for (const row of $$('#chart .brow')) { const bar = row.querySelector('.bbar'), i = row.querySelector('.binlay'); if (!bar || !i || getComputedStyle(bar).display !== 'none') continue;
         if (i.checkVisibility({ checkVisibilityCSS: true })) r.nofig.push(row.querySelector('.blbl').textContent + ' has no bar and prints "' + i.textContent.trim() + '"'); }
-      r.over = de.scrollWidth - de.clientWidth; r.win = de.clientWidth;
+      // wider than the window: by how far the page can be scrolled sideways, asked of the page itself
+      { const x0 = scrollX, y0 = scrollY; scrollTo({ left: 1e6, top: y0, behavior: 'instant' }); r.over = Math.round(scrollX); scrollTo({ left: x0, top: y0, behavior: 'instant' }); }
+      r.win = +lay.toFixed(1); r.scrolls = de.scrollHeight > innerHeight;
       let end = 0, who = ''; for (const v of $$('#chart .bval')) { const x = v.getBoundingClientRect().right; if (x > end) { end = x; who = v.textContent.trim(); } }
       r.end = +end.toFixed(1); r.who = who.slice(0, 60);
       r.places = { in: $$('#chart .bbar > .binlay:not(.off):not(.mid)').length, out: $$('#chart .bval > .binlay').length, mid: $$('#chart .binlay.mid').length, off: $$('#chart .binlay.off').length };
@@ -221,8 +238,15 @@ function toolkit(detectSrc) {
   console.log('the site ' + (offered ? 'publishes' : 'does not publish') + ' the test realm (ptr/meta.json)');
   const SRCS = offered ? ['', 'ptr'] : [''];
   let fails = 0, held = 0, unjudged = 0; const errs = [];
-  const say = (ok, msg) => { if (ok === null) { unjudged++; console.log('not judged  ' + msg); } else if (ok) { held++; console.log('ok    ' + msg); } else { fails++; console.log('FAIL  ' + msg); } };
+  // A browser that stalls is not a finding and must not look like a check still at work (seen once, 2026-12-26, with
+  // three browser jobs on four cores: the page stopped answering inside the chart probe and the check sat silent for
+  // 17 minutes). Every stage names itself, and the check gives up when one has not answered for STALL_MIN minutes.
+  const STALL = +(process.env.STALL_MIN || 10) * 60000; let stage = 'the start', beatAt = Date.now();
+  const beat = what => { stage = what; beatAt = Date.now(); };
+  setInterval(() => { if (Date.now() - beatAt > STALL) { console.error('CHECK FAILED TO RUN: the page has not answered for ' + Math.round(STALL / 60000) + ' minutes at "' + stage + '": a stalled browser, not a finding; run the check again'); process.exit(1); } }, 5000).unref();
+  const say = (ok, msg) => { beat('after "' + msg.slice(0, 70) + '"'); if (ok === null) { unjudged++; console.log('not judged  ' + msg); } else if (ok) { held++; console.log('ok    ' + msg); } else { fails++; console.log('FAIL  ' + msg); } };
   const open = async (src, width = 1920, height = 1080, hash = '') => {
+    beat((src || 'live') + ', a page being loaded at ' + width + 'x' + height);
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
     const page = await ctx.newPage(); const tag = (src || 'live');
     page.on('pageerror', e => errs.push(tag + ': ' + String(e).slice(0, 200)));
@@ -246,6 +270,7 @@ function toolkit(detectSrc) {
     /* ------------------------------------------------------------ chart */
     if (want('chart')) {
       const page = await open(src);
+      beat(tag + ' chart, the walk at 1920 px');
       const views = await page.evaluate(async () => {
         const out = [];
         for (const cfg of ['as it opens', 'gate 1', 'every role', 'everything', 'everything, hero talents split']) {
@@ -277,7 +302,7 @@ function toolkit(detectSrc) {
       });
       const narrow = [];
       for (const w of [1680, 1536, 1440, 1380]) {
-        await page.setViewportSize({ width: w, height: 1080 }); await page.waitForTimeout(150);
+        beat(tag + ' chart at ' + w + ' px'); await page.setViewportSize({ width: w, height: 1080 }); await page.waitForTimeout(150);
         narrow.push(...await page.evaluate(async w => {
           const out = [];
           for (const cfg of ['as it opens', 'everything, hero talents split']) for (const cmp of [false, true]) {
@@ -289,7 +314,38 @@ function toolkit(detectSrc) {
           return out;
         }, w));
       }
-      const all = views.concat(narrow), bad = k => all.filter(v => v[k] && v[k].length).map(v => v.view + ': ' + few(v[k], 2));
+      // a window too tall for the page to scroll: the scrollbar's room is kept all the same, so the rows must be fitted
+      // to the edge they have in a window that scrolls (fitted to clientWidth they ran 15 px on, into that room)
+      const tall = [];
+      for (const w of [1440, 1400]) {
+        beat(tag + ' chart in a window ' + w + ' px wide and too tall to scroll'); await page.setViewportSize({ width: w, height: 6000 }); await page.waitForTimeout(150);
+        tall.push(...await page.evaluate(async w => {
+          const out = [];
+          for (const cmp of [false, true]) {
+            T.cfg('as it opens'); if (cmp) { document.getElementById('cmp').checked = true; setCompare(true); }
+            for (const t of T.tabs()) { T.tab(t); await T.frame(); out.push(Object.assign({ view: w + 'x6000 px / as it opens' + (cmp ? ' / Compare time' : '') + ' / ' + t }, await T.chart())); }
+          }
+          T.cfg('as it opens');
+          return out;
+        }, w));
+      }
+      // and every second width from 1380 to 1460 px in such a window, the row facts alone. A page that fits its rows
+      // to clientWidth shows it in bands 8 to 10 px wide, one band per view and per day's figures: the two widths
+      // above met one band by 2 px of a row's length on the day they were chosen (found by review)
+      const sweep = [];
+      for (let w = 1380; w <= 1460; w += 2) {
+        beat(tag + ' chart, the rows\' facts in a tall window ' + w + ' px wide'); await page.setViewportSize({ width: w, height: 6000 }); await page.waitForTimeout(60);
+        sweep.push(...await page.evaluate(async w => {
+          const out = [];
+          for (const cmp of [false, true]) {
+            T.cfg('as it opens'); if (cmp) { document.getElementById('cmp').checked = true; setCompare(true); }
+            for (const t of T.tabs()) { T.tab(t); await T.frame(); out.push(Object.assign({ view: w + 'x6000 px / as it opens' + (cmp ? ' / Compare time' : '') + ' / ' + t }, T.fit())); }
+          }
+          T.cfg('as it opens');
+          return out;
+        }, w));
+      }
+      const all = views.concat(narrow, tall), bad = k => all.filter(v => v[k] && v[k].length).map(v => v.view + ': ' + few(v[k], 2));
       const err = all.filter(v => v.error).map(v => v.view + ': ' + v.error), boxes = all.reduce((a, v) => a + (v.boxes || 0), 0);
       const pl = all.reduce((a, v) => { if (v.places) for (const k in a) a[k] += v.places[k]; return a; }, { in: 0, out: 0, mid: 0, off: 0 });
       say(!err.length && all.length > 30 && boxes > 1000, tag + ' chart: ' + all.length + ' views judged, ' + boxes + ' text boxes; inside texts ' + pl.in + ' in their bar, ' + pl.out + ' after the value, ' + pl.mid + ' on the bare track, ' + pl.off + ' not drawn' + (err.length ? ': ' + few(err) : ''));
@@ -300,10 +356,13 @@ function toolkit(detectSrc) {
       const lo = bad('lost'); say(!lo.length, tag + ' chart: no text left undrawn where its bar, or the bare track before its tick, holds it' + (lo.length ? ' — ' + lo.length + ' views: ' + few(lo) : ''));
       const mi = bad('mids'); say(!mi.length, tag + ' chart: a text on the bare track stands clear of its bar and its tick, and only where it had no other place' + (mi.length ? ' — ' + mi.length + ' views: ' + few(mi) : ''));
       const nf = bad('nofig'); say(!nf.length, tag + ' chart: no row without a bar prints an inside text' + (nf.length ? ' — ' + nf.length + ' views: ' + few(nf) : ''));
-      const sw = all.filter(v => v.over > 0).map(v => v.view + ': the page is ' + v.over + ' px wider than the window ("' + v.who + '" ends at ' + v.end + ' of ' + v.win + ')');
-      say(!sw.length, tag + ' chart: no row widens the page, at 1920, 1680, 1536, 1440 and 1380 px with the scrollbar drawn' + (sw.length ? ' — ' + sw.length + ' views: ' + few(sw) : ''));
-      const tg = all.filter(v => v.tags === 'drawn' && v.end > v.win).map(v => v.view + ' ("' + v.who + '" ends at ' + v.end + ' of ' + v.win + ')');
+      // a row past the page's edge widens the page; where the root is told to cut what leaves it (overflow-x), the page does not scroll and the row is cut: both count
+      const sw = all.concat(sweep).filter(v => v.over > 0 || v.end > v.win + 0.5).map(v => v.view + ': the page is ' + v.over + ' px wider than the window ("' + v.who + '" ends at ' + v.end + ' of ' + v.win + ')');
+      say(!sw.length, tag + ' chart: no row widens the page or ends past its edge, at 1920, 1680, 1536, 1440 and 1380 px with the scrollbar drawn and from 1380 to 1460 px in a window too tall to scroll' + (sw.length ? ' — ' + sw.length + ' views: ' + few(sw) : ''));
+      const tg = all.concat(sweep).filter(v => v.tags === 'drawn' && v.end > v.win).map(v => v.view + ' ("' + v.who + '" ends at ' + v.end + ' of ' + v.win + ')');
       say(!tg.length, tag + ' chart: where a dungeon tag is drawn no row ends past the window' + (tg.length ? ' — ' + few(tg) : ''));
+      const tl = tall.concat(sweep).filter(v => !v.error && !v.scrolls), tb = tl.filter(v => v.over > 0 || (v.tags === 'drawn' && v.end > v.win)).map(v => v.view + ' ("' + v.who + '" ends at ' + v.end + ' of ' + v.win + ', the page ' + v.over + ' px wider than the window)');
+      say(tl.length ? !tb.length : null, tag + ' chart: ' + (tl.length ? tl.length + ' views in a window too tall to scroll, every second width from 1380 to 1460 px: the rows are fitted to the page\'s edge there too, the scrollbar\'s room kept' : 'no window tried was too tall to scroll') + (tb.length ? ' — ' + tb.length + ' views: ' + few(tb) : ''));
       await page.context().close();
     }
     /* ------------------------------------------------------------ Trajectory: overlay and grid */

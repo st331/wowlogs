@@ -24,6 +24,17 @@
 // to it, at the same place on live and on the test realm at each width (a click on it reloads the page on the other
 // source, and the switch must still be under the pointer), and so are the Compare group's label, segment and the slot
 // after it; and no two buttons drawn in one segment over each other (a held button shown over "Off").
+// And the bar stands still when the page's scrollbar comes or goes (2026-12-26): at 1920x1080 the rankings scroll and
+// the Character screen does not, and in a taller window the page as it opens does not scroll until the Data Table is
+// opened; the switch, the Compare group and the bar's right edge stood 15 px further right wherever no scrollbar was
+// drawn. The page keeps the scrollbar's room now (html{scrollbar-gutter}); three windows on each source are taken
+// through those steps, a Spec Frame opened and closed and each tab of the Character screen among them (its Talents
+// tab scrolls at 1920x1080, the others do not). A window in which the scrollbar neither comes nor goes judges
+// nothing. Two more loads stand in for a browser that does not know scrollbar-color (Safari before 26.2), which draws
+// the page's own 10 px scrollbar: the page keeps that scrollbar always present there, and the stand-in applies that
+// branch of the page's style sheet with scrollbar-color taken off. The walk without a scrollbar takes the room's
+// rule off: a browser whose scrollbars lie over the page keeps no room for them, and this headless one would keep
+// it even with its scrollbars hidden.
 // PAGE=<file>: serve this local index.html in place of the site's, to check a page before it is deployed.
 // Exit 0 when every width holds, 1 when one does not, 2 on a bad call. Needs Playwright with Chromium (PLAYWRIGHT=<module
 // path> if it is not resolvable as "playwright"). Requests leave for the site's own host only.
@@ -132,22 +143,89 @@ function measure() {
     await page.waitForFunction(() => document.getElementById('app').style.display !== 'none' && !!document.getElementById('showncount').textContent, null, { timeout: 120000 });
     if (!src && offered) await page.waitForFunction(() => !document.getElementById('srcseg').hidden, null, { timeout: 15000 }).catch(() => {});
     else await page.waitForTimeout(1500);
-    const st = await page.evaluate(() => ({ me: !document.getElementById('lens-me').hidden, bar: innerWidth - document.documentElement.clientWidth }));
+    // a browser whose scrollbars lie over the page keeps no room for them, whatever html{scrollbar-gutter} says; this
+    // headless one keeps the room even with its scrollbars hidden, so the walk without a scrollbar takes the rule off
+    if (!bars) { await page.addStyleTag({ content: 'html{scrollbar-gutter:auto}' }); await page.waitForTimeout(100); }
+    const st = await page.evaluate(() => ({ me: !document.getElementById('lens-me').hidden, bar: innerWidth - document.documentElement.clientWidth, room: innerWidth - Math.round(document.documentElement.getBoundingClientRect().width) }));
     const bad = []; let widths = 0;
     if (st.me !== !!lens) bad.push('the ★ chip is ' + (st.me ? '' : 'not ') + 'drawn');
     if (bars && st.bar < 1) bad.push('this browser drew no scrollbar: the walk would not be a reader\'s');
+    if (!bars && st.room !== 0) bad.push('the page is laid out ' + st.room + ' px short of the window: the walk would not be a browser whose scrollbars lie over the page');
     for (let w = WALK.from; w <= WALK.to; w += WALK.step) {
       await page.setViewportSize({ width: w, height: 1080 }); await page.waitForTimeout(40);
       const m = await page.evaluate(measure); widths++;
       if (m.bad.length) bad.push(w + ' px: ' + m.bad.slice(0, 3).join('; '));
     }
     await ctx.close(); n++; if (bad.length) fails++;
-    console.log((bad.length ? 'FAIL ' : 'ok   ') + 'walk, ' + what + ' (scrollbar ' + st.bar + ' px): ' + widths + ' widths ' + WALK.from + '-' + WALK.to
+    console.log((bad.length ? 'FAIL ' : 'ok   ') + 'walk, ' + what + ' (scrollbar ' + st.bar + ' px, its room ' + st.room + ' px): ' + widths + ' widths ' + WALK.from + '-' + WALK.to
       + (bad.length ? ': ' + bad.length + ' with a fault: ' + bad.slice(0, 6).join(' | ') : ', one row at each'));
   };
   for (const src of offered ? ['', 'ptr'] : ['']) for (const lens of ['85', null]) await walk(src, lens, true);
+  // The scrollbar's coming and going: the bar stands where it stood. At 1920x1080 the rankings scroll and the Character
+  // screen does not; in a taller window the page as it opens does not scroll and the Data Table, opened, makes it.
+  // The bar's right half stood 15 px further right wherever no scrollbar was drawn (owner, 2026-12-26: "Fix bar
+  // shift"); the page keeps the scrollbar's room now (html{scrollbar-gutter}). One load per source and window; a
+  // window in which the scrollbar neither comes nor goes judges nothing, and one of them at least must judge.
+  let judged = 0, shifted = 0;
+  const still = async (src, W, H, standin) => {
+    const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+    const page = await ctx.newPage(); const what = (src || 'live') + ', ' + W + 'x' + H + (standin ? ', a browser that does not know scrollbar-color stood in for' : '');
+    page.on('pageerror', e => errs.push(what + ': ' + String(e).slice(0, 160)));
+    await page.route('**/*', r => { let h = ''; try { h = new URL(r.request().url()).hostname; } catch (e) {} return h === host ? r.continue() : r.abort(); });
+    if (body) await page.route(u => u.hostname === host && /\/(index\.html)?$/.test(u.pathname), r => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body }));
+    await page.goto(base + 'index.html' + (src ? '?src=' + src : ''), { waitUntil: 'load' });
+    await page.waitForFunction(() => document.getElementById('app').style.display !== 'none' && !!document.getElementById('showncount').textContent, null, { timeout: 120000 });
+    if (!src && offered) await page.waitForFunction(() => !document.getElementById('srcseg').hidden, null, { timeout: 15000 }).catch(() => {});
+    else await page.waitForTimeout(1500);
+    // Such a browser (Safari before 26.2) draws the page's own 10 px scrollbar (::-webkit-scrollbar), and the page keeps
+    // that scrollbar always present there ("@supports not (scrollbar-color:auto)"). This browser knows the property, so
+    // the branch lies dormant in it: the stand-in takes scrollbar-color off and applies the branch's own rules, read
+    // from the page's style sheet. It shows the branch holds the bar still with the page's scrollbar; it cannot show
+    // what WebKit does without the branch (this browser keeps the 10 px either way).
+    let room = null;
+    if (standin) {
+      const branch = await page.evaluate(() => { for (const sh of document.styleSheets) { let rules; try { rules = sh.cssRules; } catch (e) { continue; }
+        for (const r of rules) if (r instanceof CSSSupportsRule && /not\s*\(\s*scrollbar-color/.test(r.conditionText)) return [...r.cssRules].map(x => x.cssText).join('\n'); } return null; });
+      if (branch == null) { await ctx.close(); n++; fails++; shifted++; console.log('FAIL the scrollbar\'s coming and going, ' + what + ': the page has no rule for such a browser'); return; }
+      await page.addStyleTag({ content: 'html{scrollbar-color:auto}\n' + branch }); await page.waitForTimeout(150);
+    }
+    const pos = () => page.evaluate(() => { const de = document.documentElement, x = q => { const e = document.querySelector(q); return e && e.getClientRects().length ? +e.getBoundingClientRect().left.toFixed(2) : null; };
+      return { scrolls: de.scrollHeight > de.clientHeight, room: innerWidth - Math.round(de.getBoundingClientRect().width), at: ['#lens-grp', '#lens-read', '#archon-chip', '#dnorm-chip', '#srcseg', '#cmp-grp', '#cmpseg'].map(x).concat(+document.getElementById('lensbar').getBoundingClientRect().right.toFixed(2)) }; });
+    const steps = [['as it opens', await pos()]];
+    for (const name of ['the Data Table opened', 'folded again']) { await page.click('.sec[data-sec="breakdown"]'); await page.waitForTimeout(400); steps.push([name, await pos()]); }
+    await page.evaluate(() => openFrame(CHART_KEYS[1])); await page.waitForTimeout(400); steps.push(['a Spec Frame opened', await pos()]);
+    await page.evaluate(() => closeFrame()); await page.waitForTimeout(300); steps.push(['closed', await pos()]);
+    // the owner's own case is the rankings to the Character screen: a load in which the screen is not entered, or its
+    // builds never arrive, has not looked at it and is a fault, not a pass (it passed in silence: found by review)
+    const inScreen = await page.evaluate(() => { state.frameKey = CHART_KEYS[0]; enterScreen(); return !!state.screen; });
+    let notSeen = inScreen ? null : 'the Character screen was not entered';
+    if (inScreen) {
+      const built = await page.waitForFunction(() => typeof BUILDSC !== 'undefined' && !!BUILDSC, null, { timeout: 30000 }).then(() => true, () => false); await page.waitForTimeout(600);
+      if (!built) notSeen = 'the Character screen\'s builds did not arrive in 30 s';
+      steps.push(['the Character screen', await pos()]);
+      // each of its tabs: at 1920x1080 Talents scrolls and the others do not
+      for (const t of await page.evaluate(() => [...document.querySelectorAll('#cs-tabs button')].filter(b => b.getClientRects().length && !b.classList.contains('on')).map(b => b.dataset.t))) {
+        await page.evaluate(t => { const b = [...document.querySelectorAll('#cs-tabs button')].find(b => b.dataset.t === t); if (b) b.click(); }, t); await page.waitForTimeout(500); steps.push(['its tab ' + t, await pos()]); }
+      await page.evaluate(() => exitScreen()); await page.waitForTimeout(500); steps.push(['back on the rankings', await pos()]);
+    }
+    await ctx.close(); n++;
+    const first = steps[0][1], names = ['the lens group', 'the lens readout', 'the Archon chip', 'the ⚖ chip', 'the switch', 'the Compare group', 'the Compare segment', 'the bar\'s right edge'];
+    const moved = [];
+    for (const [name, p] of steps.slice(1)) p.at.forEach((v, i) => { if (v != null && first.at[i] != null && Math.abs(v - first.at[i]) > 0.5) moved.push(name + ': ' + names[i] + ' at ' + v + ', was at ' + first.at[i]); });
+    const flips = steps.slice(1).filter(([, p], i) => p.scrolls !== steps[i][1].scrolls).length;
+    room = [...new Set(steps.map(([, p]) => p.room))];
+    if (room.length > 1) moved.push('the scrollbar\'s room is ' + room.join(' and ') + ' px in turn');
+    if (notSeen) moved.push(notSeen);
+    const tale = steps.map(([name, p]) => name + (p.scrolls ? ' (scrolls)' : ' (does not scroll)')).join(', ');
+    if (moved.length) { fails++; shifted++; } else if (flips) judged++;
+    console.log((moved.length ? 'FAIL ' : flips ? 'ok   ' : 'not judged  ') + 'the scrollbar\'s coming and going, ' + what + ': '
+      + (moved.length ? moved.length + ' faults: ' + moved.slice(0, 4).join(' | ') : flips ? 'the bar stands still while the scrollbar comes or goes ' + flips + ' times, its room ' + room[0] + ' px throughout' : 'the scrollbar neither came nor went') + ' — ' + tale);
+  };
+  for (const src of offered ? ['', 'ptr'] : ['']) for (const [W, H] of [[1920, 1080], [1920, 1400], [2560, 1440]]) await still(src, W, H);
+  for (const [W, H] of [[1920, 1080], [2560, 1440]]) await still('', W, H, true);
+  if (!judged && !shifted) { fails++; console.log('FAIL the scrollbar\'s coming and going: in no window tried did the scrollbar come or go, so nothing was judged'); }
   await browser.close();
-  browser = await chromium.launch({ args: ARGS });   // Playwright's own default: scrollbars hidden, as a browser with overlay scrollbars lays the page out
+  browser = await chromium.launch({ args: ARGS });   // Playwright's own default: scrollbars hidden; the walk takes the rule off, as a browser whose scrollbars lie over the page lays it out
   for (const src of offered ? ['', 'ptr'] : ['']) await walk(src, null, false);
   if (errs.length) { fails++; console.log('page errors: ' + JSON.stringify(errs)); }
   console.log((fails ? 'FAIL ' : 'PASS ') + n + ' loads' + (offered ? ', the switch drawn on each' : ', no switch drawn') + '; ' + fails + ' with a fault in the bar');

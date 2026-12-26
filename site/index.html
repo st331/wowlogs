@@ -41,7 +41,20 @@
     inset 0 1px 0 rgba(255,255,255,.06);
 }
 *{box-sizing:border-box; margin:0}
-html{scrollbar-color:#3A362E var(--bg0)}
+/* The scrollbar's room is kept whether the page is long enough to scroll or not. At 1920x1080 the rankings scroll and
+   the Character screen does not, and the top bar's right half (the Live | PTR switch, the Compare group) stood 15 px
+   further right there; at 2560x1440 opening a section moved it 15 px left (owner, 2026-12-26: "Fix bar shift"). A
+   page too short to scroll shows that room as a bare strip beside the bar. Where the browser's own scrollbars lie
+   over the page (a touch screen; Chrome and Firefox on a Mac by default) there is no room to keep and nothing
+   changes. */
+html{scrollbar-color:#3A362E var(--bg0); scrollbar-gutter:stable}
+/* A browser that does not know scrollbar-color (Safari before 26.2) draws the page's own 10 px scrollbar instead (the
+   ::-webkit-scrollbar rules below), which takes its room whenever the page scrolls, on a Mac too; and WebKit keeps
+   the system scrollbar's room, not the page's: none at all where the system's lie over the page. The bar would
+   still move there, by 10 px. In such a browser the page's scrollbar is always present, so its room is always its
+   own; its track is clear, and a page too short to scroll shows the same bare strip. (By WebKit's source and by
+   this rule tried in a browser with scrollbar-color taken off; not seen in a Safari.) */
+@supports not (scrollbar-color:auto){ html{overflow-y:scroll} }
 body{color:var(--ink); font:16px/1.5 var(--font);
   -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
   background:
@@ -2662,7 +2675,7 @@ $("timedseg").querySelectorAll("button").forEach(b=>{
 if(typeof ResizeObserver!=="undefined"){
   const ro=new ResizeObserver(()=>fitInlays());
   ro.observe($("chart"));
-  ro.observe(document.documentElement);   // the page's scrollbar coming or going narrows the window with no resize event
+  ro.observe(document.documentElement);   // a browser that keeps no room for the scrollbar (html{scrollbar-gutter}): its coming or going narrows the page with no resize event
 }
 window.addEventListener("resize",()=>fitInlays());
 /* Fonts that arrive while the Character screen is open: the rankings behind it are not laid out, so nothing of theirs
@@ -8785,7 +8798,9 @@ function fitInlays(){
   const chart=$("chart");
   if(!chart||!chart.clientWidth) return;
   chart.classList.remove("notags");
-  const view=document.documentElement.clientWidth-VIEW_PAD;
+  // the edge the page's content has: the root's own box. Not the root's clientWidth: where the scrollbar's room is
+  // kept (html{scrollbar-gutter}) and no scrollbar is drawn, Chromium counts that room in it, 15 px too many
+  const view=document.documentElement.getBoundingClientRect().right-VIEW_PAD;
   const limit=Math.min(chart.parentNode.getBoundingClientRect().right,view);   // the section's body
   const jobs=[];
   let tags=true;

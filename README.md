@@ -937,6 +937,13 @@ same place on live and on the test realm at each width; where the site publishes
 the switch must not be drawn at all. The browser draws its scrollbar, as a reader's does, and after
 the loads the bar is walked through every second width from 1366 to 1700 px on each source: with a
 lens saved (the ★ chip), without one, and without one in a browser that draws no scrollbar.
+Then three windows on each source are taken through the scrollbar's coming and going (the Data
+Table opened and folded, a Spec Frame opened and closed, the Character screen entered, each of its
+tabs, and left) and the bar must stand still: the
+page keeps the scrollbar's room on a page too short to scroll (`html{scrollbar-gutter:stable}`),
+without which the bar's right half stood 15 px further right there. Two more loads stand in for a
+browser that does not know `scrollbar-color` (Safari before 26.2), where the page keeps its own
+10 px scrollbar always present: the check applies that branch of the style sheet by hand.
 Narrow-width rules leave the switch its room: the ⚖ chip shows its mark alone up to 1675 px and
 the wordmark up to 1560 px, a lens saved or not (one pair of widths for every reader: with a lower
 pair for those without a saved lens, saving one folded the title away under the pointer). (The
@@ -947,7 +954,8 @@ px, and with a lens saved at 1471-1543 and 1581-1656 px.) Run it after any chang
 `node scripts/check_text_overlap.js <site URL> [probe ...]` walks the page for text drawn over
 text, or cut where it cannot be read, in a browser that draws its scrollbars, on live and, where
 published, the test realm. Nine probes, each of which fails on the page as it was before
-2026-12-25: `chart` (the Overview chart over about 410 views at five window widths: no text over text,
+2026-12-25: `chart` (the Overview chart over about 460 views at five window widths and in two windows
+too tall to scroll, where the scrollbar's room is kept all the same: no text over text,
 no inside text wider than its bar, crossed by a tick mark where it had another place to stand, left
 undrawn where its bar or the bare track before its tick holds it, or unreadable on its ground, no
 row without a figure printing one, no row that widens the page),
@@ -959,6 +967,8 @@ drawn again when fonts arrive behind the Character screen, no card's figure cut)
 its node's chip, the change strip's cards inside their rail, the base chip's texts readable at
 rest and under the pointer) and `lean` (a row with no top piece draws its tile). A probe that
 meets nothing to judge in the day's files says so and is counted as not judged, never as passed.
+A stage whose page has not answered for 10 minutes (`STALL_MIN`) ends the check with CHECK FAILED
+TO RUN and status 1: a stalled browser, not a finding; run it again.
 It finds text over text with a detector of its own: one box per line of each text node, cut to
 what its clipping ancestors let through, two boxes overlapping when both are painted at the
 shared spot (glass counts as opaque). `PAGE=site/index.html` checks the working tree's page
