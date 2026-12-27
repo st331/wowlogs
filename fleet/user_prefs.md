@@ -1208,7 +1208,8 @@
     those settings", then "paralleize as much as possible to speed up and keep highquality.
     maximize quality and minimize time." Lesson, mine: before a fan-out of agents, say
     what it will cost of the owner's own model quota, in their units, and ask when it is
-    large; a day of this roll-out cost about 95 points of a weekly limit.
+    large; a day of this roll-out cost about 95 points of a weekly limit. (TAKEN BACK on
+    2026-12-27, on the owner's word: #59. The lesson was mine and never their instruction.)
 
     "read as many reports as available already" is the owner's word for the first read of
     everything the test zones list (#50 asks for it before any backfill). It is not a word
@@ -1342,3 +1343,16 @@
       depend on the answer.
     - On macOS 26 and later Safari paints no track for the page's scrollbar; its room shows the
       colour behind the page. The scrollbar's second colour and body's ground stay one colour.
+
+59. **NO TOKEN COSTS IN WHAT THE OWNER IS TOLD (2026-12-27: "why do you keep telling me about the
+    token costs? they mean nothing to me and I didn't ask for them.").** Said after the reports of
+    2026-12-25 and 2026-12-26 had each carried the tokens a review had used. What follows is mine:
+    - No count of tokens and no cost of any kind in a report, a status line or a question, unless
+      the owner asks for it. This takes back the lesson I drew in #54: the owner asked about
+      their limit once, on 2026-12-21, when it was nearly spent, and I made a standing rule of it.
+    - I take it to cover the "points of the weekly limit" too. They were my own estimates, made
+      from token counts, and the owner did not ask for those either. The owner has not said so
+      in as many words.
+    - The work is not made smaller for it. The owner's standing word is "maximize quality" (#54).
+    - The checklist keeps what a review used where it already says so (384, 392). That is a
+      record for later sessions, not something told to the owner.
